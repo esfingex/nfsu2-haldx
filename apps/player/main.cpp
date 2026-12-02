@@ -4,11 +4,15 @@
 #include <string>
 
 #include "player_config.h"
+#include "guest_runtime.h"
 
 int nfsu2_linux_run(const char* executable);
 
 int main(int argc, char** argv) {
     nfsu2_apply_player_config(argv[0]);
+    if (const char* language = std::getenv("NFSU2_LANGUAGE")) {
+        setGuestLanguage(language);
+    }
 
     std::string executable;
     if (argc >= 2) {

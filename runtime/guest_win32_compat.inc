@@ -234,8 +234,25 @@ void shellFolderPathRust() {
     }
 
     if (hr == 0) {
-        size_t len = std::strlen(localBuffer);
-        std::memcpy(ptr(outPath, len + 1), localBuffer, len + 1);
+        // The Rust helper returns a host path (base_dir = hostGameRoot on
+        // Linux). The guest must see a Windows path, otherwise the game builds
+        // host-absolute profile paths that gamePath() then prefixes again.
+        std::string resolved(localBuffer);
+        if (!resolved.empty() && resolved.front() == '/') {
+            std::error_code ec;
+            auto root = safe_weakly_canonical(std::filesystem::path(hostGameRoot));
+            auto relative = safe_weakly_canonical(std::filesystem::path(resolved)).lexically_relative(root);
+            std::string guest = "C:\\nfsu2";
+            if (!relative.empty() && relative != "." && relative.native().rfind("..", 0) != 0) {
+                for (const auto& part : relative) {
+                    guest += "\\";
+                    guest += part.string();
+                }
+            }
+            resolved = guest;
+        }
+        size_t len = resolved.size();
+        std::memcpy(ptr(outPath, len + 1), resolved.c_str(), len + 1);
     }
     ret(static_cast<uint32_t>(hr), 5);
 }

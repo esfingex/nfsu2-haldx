@@ -24,6 +24,7 @@ struct ConfigKey {
 // the guest runtime; the config file just gives them a stable home.
 constexpr ConfigKey configKeys[] = {
     {"game_root", "NFSU2_GAME_ROOT"},
+    {"language", "NFSU2_LANGUAGE"},
     {"skip_movies", "NFSU2_SKIP_MOVIES"},
     {"no_audio", "NFSU2_NO_AUDIO"},
     {"no_cull", "NFSU2_NO_CULL"},

@@ -11,6 +11,11 @@
 # Required unless SPEED2.EXE is passed on the command line.
 game_root = /path/to/Need for Speed Underground 2
 
+# Game language (registry value "language"). Accepted names include:
+# English UK, English, Spanish, French, German, Italian, Dutch, Swedish,
+# Danish, Japanese, Korean, Chinese (Traditional), Thai.
+# language = Spanish
+
 # Skip the EA/THX/opening movies.
 # skip_movies = 1
 

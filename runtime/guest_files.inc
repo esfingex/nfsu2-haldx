@@ -16,6 +16,16 @@ void logicalDrives(){ret(4,0);}
 void driveType(){auto path=lower(guestString(arg(0)));ret(path.empty()||path.rfind("c:",0)==0?3:1,1);}
 uint32_t fileError(){switch(errno){case ENOENT:return 2;case EACCES:case EPERM:return 5;case EEXIST:return 80;case ENOSPC:return 112;case EBADF:return 6;default:return 1;}}
 std::filesystem::path gamePath(std::string guest){
+    // Defensive: some HLE shell helpers used to return host-absolute paths.
+    // Never prefix those with the game root again; resolve them relative to it.
+    if(!guest.empty()&&guest.front()=='/'){
+        std::error_code ec;
+        auto root=safe_weakly_canonical(std::filesystem::path(hostGameRoot));
+        auto relative=safe_weakly_canonical(std::filesystem::path(guest)).lexically_relative(root);
+        if(relative.empty()||relative.native().rfind("..",0)==0)
+            throw GuestStop("Host-absolute guest path outside the game root: "+guest);
+        guest=relative.generic_string();
+    }
     static auto s_lookup = reinterpret_cast<int(*)(const char*, char*, size_t)>(
         dlsym(RTLD_DEFAULT, "rust_fs_cache_lookup")
     );
@@ -110,7 +120,7 @@ void createFile(){
     bool existed=std::filesystem::exists(path,ecExists);
     int descriptor=disposition==3&&!(access&0x40000000u)&&discCheckSwitch(path) ? ::open("/dev/null",O_RDONLY|O_CLOEXEC) : ::open(path.c_str(),options|O_CLOEXEC,0600);
     NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Guest file %s access=%x disposition=%u flags=%x",path.filename().string().c_str(),access,disposition,flags);
-    if(descriptor<0){lastError=fileError();ret(UINT32_MAX,7);return;}uint32_t handle=nextFileHandle++;fileHandles.emplace(handle,descriptor);lastError=(disposition==2||disposition==4)&&existed?183:0;ret(handle,7);
+    if(descriptor<0){lastError=fileError();NFS_RUNTIME_LOG(ANDROID_LOG_WARN,"NFSU2","Guest file open FAILED %s access=%x disposition=%u errno=%d lastError=%u",path.string().c_str(),access,disposition,errno,lastError);ret(UINT32_MAX,7);return;}uint32_t handle=nextFileHandle++;fileHandles.emplace(handle,descriptor);lastError=(disposition==2||disposition==4)&&existed?183:0;ret(handle,7);
 }
 void readFile(){
     auto file=fileHandles.find(arg(0));if(file==fileHandles.end()){lastError=6;ret(0,5);return;}

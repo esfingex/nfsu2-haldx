@@ -6,9 +6,10 @@ Este proyecto **no es la consola**. Es el cartucho: el pegamento específico del
 juego, los hooks y el C liftado desde `SPEED2.EXE`. `haldx` aporta el runtime,
 el HLE, los gráficos, el audio y el input.
 
-> Estado: **v0.1 scaffold**. El cartucho carga en `haldx-console`, valida
-> `NFSU2_GAME_ROOT` y ejecuta ticks como stub. Todavía no ejecuta el juego
-> porque `haldx` no tiene runtime invitado/HLE.
+> Estado: **v0.2 vertical slice**. El cartucho compila el runtime portable y el
+> C liftado, arranca el juego real y llega hasta el primer servicio no
+> implementado (`Direct3DCreate9`). Sin `gen/` o sin runtime sigue funcionando
+> como stub.
 
 ## Requisitos
 
@@ -23,11 +24,16 @@ el HLE, los gráficos, el audio y el input.
 cmake --install ../haldx/build/release --prefix ../haldx-install
 
 # 2. Compila el cartucho
-cmake -S . -B build -DCMAKE_PREFIX_PATH=../haldx-install
+cmake -S . -B build -DCMAKE_PREFIX_PATH=../haldx-install \
+  -DNFSU2_PCRECOMP=/path/to/pcrecomp
 cmake --build build
 ```
 
-## Ejecutar el stub
+`NFSU2_WITH_RUNTIME` se activa solo si existen `gen/recomp_funcs.h` y
+`$NFSU2_PCRECOMP/runtime/recomp32/recomp_types.h`. Si no existen, compila el
+stub sin runtime.
+
+## Ejecutar el vertical slice
 
 ```bash
 export NFSU2_GAME_ROOT="/home/esfingex/.wine/drive_c/Program Files (x86)/Need for Speed Underground 2"
@@ -36,8 +42,14 @@ export NFSU2_GAME_ROOT="/home/esfingex/.wine/drive_c/Program Files (x86)/Need fo
   --ticks 3
 ```
 
-Si `NFSU2_GAME_ROOT` no está definido, el cartucho lo avisa y corre igual como
-stub. Si está definido, comprueba que exista `SPEED2.EXE`.
+Con el runtime activo, ejecuta el CRT real, crea hilos invitados, hace HLE de
+registro/ficheros y se detiene en:
+
+```
+HLE pending: d3d9.dll!Direct3DCreate9 from 0x0063bd30
+```
+
+Sin `NFSU2_GAME_ROOT`, el cartucho lo avisa y corre como stub.
 
 ## Contenido generado (no se commitea)
 
@@ -53,6 +65,7 @@ en el repositorio.
 
 ```
 src/cartridge.cpp   implementación del ABI de cartucho
+runtime/            runtime portable + HLE (importado de NFSU2 Revived)
 config/             configuración local (rutas, offsets) — futuro
 hooks/              parches por juego — futuro
 gen/                C liftado (gitignored)
@@ -63,10 +76,11 @@ scripts/            prepare_gen.sh, check.sh
 
 ## Estado siguiente
 
-1. `haldx` necesita el runtime invitado + HLE (v0.2–v0.4).
-2. Cuando exista, `gen/` se compila dentro del cartucho y `tick` llama al
-   entry point del juego.
-3. Después: DXVK, audio, input y los hooks de NFSU2.
+1. **Separar el HLE**: mover memoria/PE/dispatch/kernel32/user32 genéricos a
+   `haldx` y dejar en el cartucho solo los parches de NFSU2.
+2. Implementar `Direct3DCreate9` (stub o DXVK) para pasar el siguiente límite.
+3. Loop interactivo: `init` no debe bloquear; el runtime va en worker.
+4. Android/Windows: backends de plataforma y builds por target.
 
 Ver [docs/ROADMAP.md](docs/ROADMAP.md) y [docs/CARTRIDGE.md](docs/CARTRIDGE.md).
 

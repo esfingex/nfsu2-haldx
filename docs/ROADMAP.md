@@ -8,14 +8,19 @@
 - [x] `find_package(haldx)` build boundary.
 - [x] Smoke check through `haldx-console`.
 
-## v0.2 — Runtime/HLE integration
+## v0.2 — Vertical slice (done)
 
-Blocked on `haldx` gaining the guest runtime and Win32 HLE.
+- [x] Compile `gen/` into the cartridge.
+- [x] Boot the guest entry point through the portable runtime.
+- [x] Performs registry/file HLE and stops at `Direct3DCreate9`.
+- [ ] Interactive worker loop (init must not block).
+- [ ] D3D9 boundary (stub or DXVK).
 
-- [ ] Compile `gen/` into the cartridge.
-- [ ] Boot the guest entry point.
-- [ ] File/resource services for the game root.
-- [ ] Deterministic tick/present loop.
+## v0.2b — HLE separation
+
+- [ ] Move generic memory/PE/dispatch/kernel32/user32 HLE to `haldx`.
+- [ ] Keep NFSU2 patches, widescreen and Extra Options in the cartridge.
+- [ ] Define the `GameProfile` boundary between console and cartridge.
 
 ## v0.3 — Graphics, audio, input
 

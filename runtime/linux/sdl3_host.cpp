@@ -33,6 +33,8 @@ int dik_from_scancode(SDL_Scancode scancode) {
         return 0x06;
     case SDL_SCANCODE_TAB:
         return 0x0F;
+    case SDL_SCANCODE_BACKSPACE:
+        return 0x0E;
     case SDL_SCANCODE_Q:
         return 0x10;
     case SDL_SCANCODE_W:

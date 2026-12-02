@@ -159,11 +159,14 @@ void dispatchMessage(){uint32_t message=arg(0);if(!message){ret(0,1);return;}ret
 void translateMessage(){
     uint32_t address=arg(0);if(!address){ret(0,1);return;}uint32_t type=read32(address+4),key=read32(address+8);
     if(type!=0x100&&type!=0x104){ret(0,1);return;}
-    if((key>='A'&&key<='Z')||(key>='0'&&key<='9')||key==13||key==9||key==32||key==8){
-        if(key>='A'&&key<='Z')key+='a'-'A';
+    // SDL3 delivers printable characters directly as WM_CHAR (TEXT_INPUT), so
+    // translating them here too would duplicate every keystroke (and lowercase
+    // it). Only control keys reach this path.
+    if(key==8||key==9||key==13||key==27){
         std::lock_guard<std::mutex> lock(messageMutex);windowMessages.push_back({read32(address),0x102,key,read32(address+12),messageTime()});
+        ret(1,1);return;
     }
-    ret(1,1);
+    ret(0,1);
 }
 void postMessage(){uint32_t hwnd=arg(0);if(hwnd&&!windows.count(hwnd)){lastError=1400;ret(0,4);return;}
     std::lock_guard<std::mutex> lock(messageMutex);windowMessages.push_back({hwnd,arg(1),arg(2),arg(3),messageTime()});ret(1,4);}

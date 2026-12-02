@@ -543,7 +543,7 @@ static void writeNativeHaltLog(const std::string& dump) {
 #ifdef __ANDROID__
                 return static_cast<int64_t>(4000);
 #else
-                return static_cast<int64_t>(30000);
+                return static_cast<int64_t>(60000);
 #endif
             }();
             if(guestPaused.load()||idle<stallLimit||reportedFor==last)continue;

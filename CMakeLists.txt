@@ -114,6 +114,7 @@ if(NFSU2_WITH_RUNTIME AND NFSU2_BUILD_PLAYER AND UNIX AND NOT APPLE)
     else()
         add_executable(nfsu2-player
             apps/player/main.cpp
+            apps/player/player_config.cpp
             runtime/linux/sdl3_host.cpp
             runtime/linux/sdl_audio.cpp
             runtime/linux/dxvk_window.cpp
@@ -156,6 +157,14 @@ if(NFSU2_WITH_RUNTIME AND NFSU2_BUILD_PLAYER AND UNIX AND NOT APPLE)
             BUILD_RPATH "${DXVK_NATIVE_ROOT}/usr/lib"
             INSTALL_RPATH "$ORIGIN/dxvk;$ORIGIN"
         )
+        # Keep a local, gitignored nfsu2-player.conf next to the binary so the
+        # player also finds it when launched from another directory.
+        if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/nfsu2-player.conf")
+            add_custom_command(TARGET nfsu2-player POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    "${CMAKE_CURRENT_SOURCE_DIR}/nfsu2-player.conf"
+                    "$<TARGET_FILE_DIR:nfsu2-player>/nfsu2-player.conf")
+        endif()
         message(STATUS "nfsu2-haldx: nfsu2-player enabled with DXVK ${DXVK_D3D9_LIB}")
     endif()
 endif()

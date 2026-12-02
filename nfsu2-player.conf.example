@@ -1,0 +1,44 @@
+# nfsu2-player configuration (copy to nfsu2-player.conf)
+#
+# The player looks for, in order:
+#   1. $NFSU2_CONFIG
+#   2. ./nfsu2-player.conf
+#   3. <directory of the player binary>/nfsu2-player.conf
+#   4. $XDG_CONFIG_HOME/nfsu2-haldx/player.conf
+#
+# Real environment variables always win over this file.
+
+# Required unless SPEED2.EXE is passed on the command line.
+game_root = /path/to/Need for Speed Underground 2
+
+# Skip the EA/THX/opening movies.
+# skip_movies = 1
+
+# Return DSERR_NODRIVER from DirectSoundCreate (silences the game).
+# no_audio = 1
+
+# Disable the front-end SRCALPHA correction (shows the raw state, white panels).
+# no_ui_srcalpha = 1
+
+# Disable the graphics-cache camera culling.
+# no_cull = 1
+
+# Honour the game's 640x480 back buffer (default) or force the window size.
+# guest_backbuffer = 0
+
+# Decode DXT textures on the CPU instead of using the GPU's BC support.
+# cpu_textures = 1
+
+# DXVK back buffers: 1 for the lowest latency, 2 (default) for throughput.
+# backbuffers = 1
+
+# Alternative renderer experiments (leave unset for DXVK Native).
+# renderer = vulkan_native
+
+# Seconds before the "no present" watchdog fires (default 30000 on desktop).
+# stall_ms = 60000
+
+# Automated front-end test aids: type "Player"+Enter at N ms, optional key taps.
+# type_name = 1
+# type_name_at = 6000
+# key_script = 20000:1c,27000:1c

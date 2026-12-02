@@ -26,5 +26,8 @@
 *.swp
 .DS_Store
 
+# Player configuration (keep the .example in git)
+/nfsu2-player.conf
+
 # Logs
 *.log

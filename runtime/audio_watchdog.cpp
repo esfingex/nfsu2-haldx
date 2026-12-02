@@ -9,6 +9,13 @@
 
 namespace nfs_audio_watchdog {
 
+static std::atomic<long long> lastCallbackUs{0};
+
+static long long steadyMicroseconds() {
+    return std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
 static void* get_graphics_cache_handle() {
     static void* handle = nullptr;
     if (!handle) {
@@ -19,6 +26,7 @@ static void* get_graphics_cache_handle() {
 }
 
 void notifyCallbackRendered() {
+    lastCallbackUs.store(steadyMicroseconds(), std::memory_order_relaxed);
     typedef void (*FnNotify)();
     static auto fn = reinterpret_cast<FnNotify>(dlsym(get_graphics_cache_handle(), "nfs_audio_watchdog_notify"));
     if (fn) fn();
@@ -36,7 +44,12 @@ void serviceSyntheticClock(PcmMixer& mixer) {
         return;
     }
     // Non-Android host without libgraphics_cache.so: advance the mixer from
-    // wall-clock time so DirectSound buffer positions keep moving.
+    // wall-clock time so DirectSound buffer positions keep moving. Never do it
+    // while a real output callback is alive, or positions advance twice.
+    const long long callbackUs = lastCallbackUs.load(std::memory_order_relaxed);
+    if (callbackUs != 0 && steadyMicroseconds() - callbackUs < 250000) {
+        return;
+    }
     static auto last = std::chrono::steady_clock::now();
     const auto now = std::chrono::steady_clock::now();
     const auto micros = std::chrono::duration_cast<std::chrono::microseconds>(now - last).count();

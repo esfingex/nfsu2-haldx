@@ -1,0 +1,30 @@
+# Build and generated content
+/build/
+/gen
+/work/
+*.so
+*.dll
+*.exe
+*.bin
+*.big
+*.bun
+*.iso
+*.vp6
+*.mad
+*.asf
+
+# Caches / isolation
+/.cache/
+/scratch/
+/.sandbox/
+/target/
+
+# Editors
+.idea/
+.vscode/
+*.user
+*.swp
+.DS_Store
+
+# Logs
+*.log

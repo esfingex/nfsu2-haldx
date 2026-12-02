@@ -89,7 +89,7 @@ if(NFSU2_WITH_RUNTIME)
         -Wall -Wextra -Wno-unused-function -Wno-unused-parameter
         -Wno-missing-field-initializers
     )
-    target_link_libraries(nfsu2_runtime PUBLIC m pthread ${CMAKE_DL_LIBS})
+    target_link_libraries(nfsu2_runtime PUBLIC haldx::haldx m pthread ${CMAKE_DL_LIBS})
 
     target_compile_definitions(nfsu2_cartridge PRIVATE NFSU2_WITH_RUNTIME=1)
     target_include_directories(nfsu2_cartridge PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/runtime")
@@ -149,6 +149,7 @@ if(NFSU2_WITH_RUNTIME AND NFSU2_BUILD_PLAYER AND UNIX AND NOT APPLE)
         )
         target_link_directories(nfsu2-player PRIVATE ${SDL3_LIBRARY_DIRS})
         target_link_libraries(nfsu2-player PRIVATE
+            haldx::haldx_port_sdl
             ${SDL3_LIBRARIES}
             "${DXVK_D3D9_LIB}"
             m pthread ${CMAKE_DL_LIBS}

@@ -535,7 +535,18 @@ static void writeNativeHaltLog(const std::string& dump) {
                 }
             }
             int64_t last=lastPresentMs.load(),idle=steadyMs()-last;
-            if(guestPaused.load()||idle<4000||reportedFor==last)continue;
+            static const int64_t stallLimit = [] {
+                const char* env = std::getenv("NFSU2_STALL_MS");
+                if (env != nullptr && env[0] != '\0') {
+                    return static_cast<int64_t>(std::strtoll(env, nullptr, 10));
+                }
+#ifdef __ANDROID__
+                return static_cast<int64_t>(4000);
+#else
+                return static_cast<int64_t>(30000);
+#endif
+            }();
+            if(guestPaused.load()||idle<stallLimit||reportedFor==last)continue;
             reportedFor=last;
             std::ostringstream ss;
             ss << "\n==================== GAME STALL HALT ====================\n";
@@ -748,7 +759,7 @@ void loadImage(const char* path) {
 uint32_t callGuest(uint32_t va, const uint32_t* args, size_t count, uint32_t cleanup, bool threadStart) {
     State saved; saved.save();
     try {
-        recomp_func_t fn=recomp_lookup_manual(va);if(!fn)fn=recomp_lookup(va);
+        recomp_func_t fn=recomp_lookup(va);if(!fn)fn=recomp_lookup_manual(va);
         if (!fn) fn=recomp_lookup_import(va);
         if (!fn) throw GuestStop("No guest function at " + hex(va));
         for (size_t i=count;i--;) { g_esp-=4; write32(g_esp,args[i]); }
@@ -1009,6 +1020,9 @@ extern "C" recomp_func_t recomp_lookup(uint32_t va) {
     return hash.find(va);
 }
 extern "C" recomp_func_t recomp_lookup_manual(uint32_t va) {
+    // A lifted function wins over the generated-callback heuristic: common
+    // prologues (push esi; mov esi,[esp+8]) match its pattern.
+    if(auto lifted = recomp_lookup(va)) return lifted;
     if(timerTestActive&&va==timerTestAddress)return timerTestCallback;
     if(generatedTestActive&&va==generatedTestTarget)return generatedTestCallback;
     if(memory&&memory->readable(va,5)&&read32(va)==0x24748b56u&&*static_cast<const uint8_t*>(ptr(va+4,1))==8){

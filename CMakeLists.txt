@@ -13,6 +13,7 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 
 option(NFSU2_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" ON)
+option(NFSU2_BUILD_PLAYER "Build the SDL2 + DXVK Native Linux player" ON)
 
 # haldx is the console; this project is only the cartridge. Install haldx once
 # and point CMAKE_PREFIX_PATH at the install prefix:
@@ -64,7 +65,7 @@ if(NFSU2_WITH_RUNTIME)
     )
     target_compile_definitions(nfsu2_guest PRIVATE RECOMP_STRICT_ICALL)
     target_compile_options(nfsu2_guest PRIVATE
-        -O0 -w -fno-strict-aliasing -fexceptions -ffp-contract=off
+        -O2 -w -fno-strict-aliasing -fexceptions -ffp-contract=off
         -include "${CMAKE_CURRENT_SOURCE_DIR}/runtime/arm64_guest.h"
     )
 
@@ -96,5 +97,67 @@ if(NFSU2_WITH_RUNTIME)
 endif()
 
 set_target_properties(nfsu2_cartridge PROPERTIES OUTPUT_NAME nfsu2_cartridge)
+
+if(NFSU2_WITH_RUNTIME AND NFSU2_BUILD_PLAYER AND UNIX AND NOT APPLE)
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(SDL3 REQUIRED sdl3)
+
+    set(DXVK_NATIVE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/work/dxvk-native" CACHE PATH
+        "Extracted dxvk-native steamrt-sniper package")
+    find_library(DXVK_D3D9_LIB NAMES dxvk_d3d9
+        PATHS "${DXVK_NATIVE_ROOT}/usr/lib" NO_DEFAULT_PATH)
+
+    if(NOT DXVK_D3D9_LIB)
+        message(WARNING
+            "DXVK Native not found under ${DXVK_NATIVE_ROOT}; nfsu2-player disabled. "
+            "Run scripts/prepare_dxvk.sh <dxvk-native.tar.gz>.")
+    else()
+        add_executable(nfsu2-player
+            apps/player/main.cpp
+            runtime/linux/sdl3_host.cpp
+            runtime/linux/sdl_audio.cpp
+            runtime/linux/dxvk_window.cpp
+            runtime/d3d9/d3d9_bridge.cpp
+            runtime/guest_runtime.cpp
+            runtime/performance_tuner.cpp
+            runtime/audio_watchdog.cpp
+            runtime/overrides.c
+            runtime/linux/headless_stubs.cpp
+            runtime/linux/adpf_stub.cpp
+            runtime/linux/widescreen_stub.cpp
+            $<TARGET_OBJECTS:nfsu2_guest>
+        )
+        target_include_directories(nfsu2-player PRIVATE
+            "${CMAKE_CURRENT_SOURCE_DIR}/runtime"
+            "${CMAKE_CURRENT_SOURCE_DIR}/runtime/d3d9"
+            "${CMAKE_CURRENT_SOURCE_DIR}/runtime/linux"
+            "${CMAKE_CURRENT_SOURCE_DIR}/runtime/linux/compat"
+            "${DXVK_NATIVE_ROOT}/usr/include/dxvk"
+            "${NFSU2_PCRECOMP}/runtime/recomp32"
+            "${NFSU2_PCRECOMP}/runtime/win32hle"
+            "${NFSU2_GEN_DIR}"
+            ${SDL3_INCLUDE_DIRS}
+        )
+        target_compile_definitions(nfsu2-player PRIVATE
+            NFS_D3D9_BACKEND=1
+            RECOMP_STRICT_ICALL
+        )
+        target_compile_options(nfsu2-player PRIVATE
+            -Wall -Wextra -Wno-unused-function -Wno-unused-parameter
+            -Wno-missing-field-initializers -Wno-unused-variable -Wno-sign-compare
+        )
+        target_link_directories(nfsu2-player PRIVATE ${SDL3_LIBRARY_DIRS})
+        target_link_libraries(nfsu2-player PRIVATE
+            ${SDL3_LIBRARIES}
+            "${DXVK_D3D9_LIB}"
+            m pthread ${CMAKE_DL_LIBS}
+        )
+        set_target_properties(nfsu2-player PROPERTIES
+            BUILD_RPATH "${DXVK_NATIVE_ROOT}/usr/lib"
+            INSTALL_RPATH "$ORIGIN/dxvk;$ORIGIN"
+        )
+        message(STATUS "nfsu2-haldx: nfsu2-player enabled with DXVK ${DXVK_D3D9_LIB}")
+    endif()
+endif()
 
 message(STATUS "nfsu2-haldx ${PROJECT_VERSION}: cartridge; lifted C ${NFSU2_GEN_DIR}; runtime ${NFSU2_WITH_RUNTIME}")

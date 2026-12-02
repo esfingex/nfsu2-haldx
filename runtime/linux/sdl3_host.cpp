@@ -1,0 +1,355 @@
+// SPDX-License-Identifier: MIT
+// SDL3 host for the Linux player. DXVK Native 3.1.1's steamrt-sniper build
+// ships the SDL3 WSI, so the window must be an SDL3 SDL_Window.
+#include <atomic>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+#include <vector>
+#include <thread>
+
+#include <SDL3/SDL.h>
+
+#include "d3d9_bridge.h"
+#include "guest_runtime.h"
+#include "linux/anative_window.h"
+
+namespace {
+
+int dik_from_scancode(SDL_Scancode scancode) {
+    switch (scancode) {
+    case SDL_SCANCODE_ESCAPE:
+        return 0x01;
+    case SDL_SCANCODE_1:
+        return 0x02;
+    case SDL_SCANCODE_2:
+        return 0x03;
+    case SDL_SCANCODE_3:
+        return 0x04;
+    case SDL_SCANCODE_4:
+        return 0x05;
+    case SDL_SCANCODE_5:
+        return 0x06;
+    case SDL_SCANCODE_TAB:
+        return 0x0F;
+    case SDL_SCANCODE_Q:
+        return 0x10;
+    case SDL_SCANCODE_W:
+        return 0x11;
+    case SDL_SCANCODE_E:
+        return 0x12;
+    case SDL_SCANCODE_R:
+        return 0x13;
+    case SDL_SCANCODE_T:
+        return 0x14;
+    case SDL_SCANCODE_Y:
+        return 0x15;
+    case SDL_SCANCODE_U:
+        return 0x16;
+    case SDL_SCANCODE_I:
+        return 0x17;
+    case SDL_SCANCODE_O:
+        return 0x18;
+    case SDL_SCANCODE_P:
+        return 0x19;
+    case SDL_SCANCODE_RETURN:
+        return 0x1C;
+    case SDL_SCANCODE_LCTRL:
+        return 0x1D;
+    case SDL_SCANCODE_A:
+        return 0x1E;
+    case SDL_SCANCODE_S:
+        return 0x1F;
+    case SDL_SCANCODE_D:
+        return 0x20;
+    case SDL_SCANCODE_F:
+        return 0x21;
+    case SDL_SCANCODE_G:
+        return 0x22;
+    case SDL_SCANCODE_H:
+        return 0x23;
+    case SDL_SCANCODE_J:
+        return 0x24;
+    case SDL_SCANCODE_K:
+        return 0x25;
+    case SDL_SCANCODE_L:
+        return 0x26;
+    case SDL_SCANCODE_LSHIFT:
+        return 0x2A;
+    case SDL_SCANCODE_Z:
+        return 0x2C;
+    case SDL_SCANCODE_X:
+        return 0x2D;
+    case SDL_SCANCODE_C:
+        return 0x2E;
+    case SDL_SCANCODE_V:
+        return 0x2F;
+    case SDL_SCANCODE_B:
+        return 0x30;
+    case SDL_SCANCODE_N:
+        return 0x31;
+    case SDL_SCANCODE_M:
+        return 0x32;
+    case SDL_SCANCODE_SPACE:
+        return 0x39;
+    case SDL_SCANCODE_F1:
+        return 0x3B;
+    case SDL_SCANCODE_F2:
+        return 0x3C;
+    case SDL_SCANCODE_F3:
+        return 0x3D;
+    case SDL_SCANCODE_F4:
+        return 0x3E;
+    case SDL_SCANCODE_F5:
+        return 0x3F;
+    case SDL_SCANCODE_F6:
+        return 0x40;
+    case SDL_SCANCODE_F7:
+        return 0x41;
+    case SDL_SCANCODE_F8:
+        return 0x42;
+    case SDL_SCANCODE_F9:
+        return 0x43;
+    case SDL_SCANCODE_F10:
+        return 0x44;
+    case SDL_SCANCODE_F11:
+        return 0x57;
+    case SDL_SCANCODE_F12:
+        return 0x58;
+    case SDL_SCANCODE_UP:
+        return 0xC8;
+    case SDL_SCANCODE_DOWN:
+        return 0xD0;
+    case SDL_SCANCODE_LEFT:
+        return 0xCB;
+    case SDL_SCANCODE_RIGHT:
+        return 0xCD;
+    case SDL_SCANCODE_INSERT:
+        return 0xD2;
+    case SDL_SCANCODE_DELETE:
+        return 0xD3;
+    case SDL_SCANCODE_HOME:
+        return 0xC7;
+    case SDL_SCANCODE_END:
+        return 0xCF;
+    case SDL_SCANCODE_PAGEUP:
+        return 0xC9;
+    case SDL_SCANCODE_PAGEDOWN:
+        return 0xD1;
+    default:
+        return 0;
+    }
+}
+
+void send_text(const char* utf8) {
+    std::vector<uint32_t> characters;
+    const auto* p = reinterpret_cast<const unsigned char*>(utf8);
+    while (p != nullptr && *p != 0) {
+        uint32_t code = *p++;
+        if (code >= 0xC0) {
+            int extra = (code >= 0xF0) ? 3 : (code >= 0xE0) ? 2 : 1;
+            code &= (extra == 3) ? 0x07 : (extra == 2) ? 0x0F : 0x1F;
+            for (int i = 0; i < extra && *p != 0; ++i) {
+                code = (code << 6) | (*p++ & 0x3F);
+            }
+        }
+        characters.push_back(code);
+    }
+    if (!characters.empty()) {
+        typeGuestText(characters);
+    }
+}
+
+} // namespace
+
+int nfsu2_linux_run(const char* executable) {
+    if (executable == nullptr || executable[0] == '\0') {
+        std::fprintf(stderr, "nfsu2-player: no executable given\n");
+        return 2;
+    }
+
+    // The shipped DXVK Native build contains the SDL3 WSI.
+    setenv("DXVK_WSI_DRIVER", "SDL3", 1);
+
+    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) {
+        std::fprintf(stderr, "nfsu2-player: SDL_Init failed: %s\n", SDL_GetError());
+        return 1;
+    }
+
+    SDL_Window* window =
+        SDL_CreateWindow("Need for Speed: Underground 2 - haldx", 1280, 720,
+                         SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE);
+    if (window == nullptr) {
+        std::fprintf(stderr, "nfsu2-player: SDL_CreateWindow failed: %s\n", SDL_GetError());
+        SDL_Quit();
+        return 1;
+    }
+
+    SDL_RaiseWindow(window);
+    SDL_StartTextInput(window);
+    ANativeWindow native_window{window};
+    setD3D9HostWindow(&native_window);
+    setD3D9RenderSize(1280, 720);
+    setGuestDisplaySize(1280, 720);
+
+    std::string status;
+    std::atomic<bool> done{false};
+    std::thread guest([&] {
+        try {
+            status = connectGuestRuntime(executable);
+        } catch (const std::exception& error) {
+            status = std::string("exception: ") + error.what();
+        } catch (...) {
+            status = "unknown exception";
+        }
+        done.store(true, std::memory_order_release);
+    });
+
+    bool running = true;
+    bool surface_acknowledged = false;
+    bool reported = false;
+    int key_count = 0;
+    bool name_injected = false;
+    const bool inject_name = std::getenv("NFSU2_TYPE_NAME") != nullptr;
+    long long name_inject_ms = 6000;
+    if (const char* at = std::getenv("NFSU2_TYPE_NAME_AT")) {
+        const long long parsed = std::atoll(at);
+        if (parsed >= 0) name_inject_ms = parsed;
+    }
+    struct ScriptedKey { long long at_ms; unsigned scan; bool sent = false; long long release_ms = -1; };
+    std::vector<ScriptedKey> scripted_keys;
+    if (const char* script = std::getenv("NFSU2_KEY_SCRIPT")) {
+        std::string remaining(script);
+        size_t position = 0;
+        while (position < remaining.size()) {
+            const size_t comma = remaining.find(',', position);
+            const std::string entry = remaining.substr(
+                position, comma == std::string::npos ? std::string::npos : comma - position);
+            const size_t colon = entry.find(':');
+            if (colon != std::string::npos) {
+                const long long at = std::atoll(entry.substr(0, colon).c_str());
+                const unsigned scan =
+                    static_cast<unsigned>(std::strtoul(entry.substr(colon + 1).c_str(), nullptr, 16));
+                if (at >= 0 && scan < 256) scripted_keys.push_back({at, scan});
+            }
+            if (comma == std::string::npos) break;
+            position = comma + 1;
+        }
+    }
+    const auto started = std::chrono::steady_clock::now();
+    int window_width = 1280;
+    int window_height = 720;
+
+    while (running) {
+        SDL_Event event;
+        while (SDL_PollEvent(&event)) {
+            switch (event.type) {
+            case SDL_EVENT_QUIT:
+                running = false;
+                break;
+            case SDL_EVENT_KEY_DOWN:
+            case SDL_EVENT_KEY_UP: {
+                if (!event.key.repeat) {
+                    const int dik = dik_from_scancode(event.key.scancode);
+                    if (dik != 0) {
+                        setGuestKey(static_cast<unsigned>(dik),
+                                    event.type == SDL_EVENT_KEY_DOWN);
+                    }
+                }
+                break;
+            }
+            case SDL_EVENT_TEXT_INPUT:
+                send_text(event.text.text);
+                break;
+            case SDL_EVENT_MOUSE_MOTION:
+                if (window_width > 0 && window_height > 0) {
+                    setGuestPointer(event.motion.x / static_cast<float>(window_width),
+                                    event.motion.y / static_cast<float>(window_height), 1);
+                }
+                break;
+            case SDL_EVENT_MOUSE_BUTTON_DOWN:
+            case SDL_EVENT_MOUSE_BUTTON_UP: {
+                const bool down = event.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
+                const float x = window_width > 0
+                                    ? event.button.x / static_cast<float>(window_width)
+                                    : 0.0f;
+                const float y = window_height > 0
+                                    ? event.button.y / static_cast<float>(window_height)
+                                    : 0.0f;
+                if (event.button.button == SDL_BUTTON_LEFT) {
+                    setGuestPointer(x, y, down ? 0 : 2);
+                } else if (event.button.button == SDL_BUTTON_MIDDLE) {
+                    setGuestPointerMiddle(x, y, down ? 0 : 2, 0, 0);
+                }
+                break;
+            }
+            case SDL_EVENT_WINDOW_RESIZED:
+                window_width = event.window.data1;
+                window_height = event.window.data2;
+                setGuestDisplaySize(static_cast<unsigned>(window_width),
+                                    static_cast<unsigned>(window_height));
+                setD3D9RenderSize(static_cast<unsigned>(window_width),
+                                  static_cast<unsigned>(window_height));
+                break;
+            default:
+                break;
+            }
+        }
+
+        if (!surface_acknowledged && d3d9RequestsSurface()) {
+            acknowledgeD3D9Surface(true);
+            surface_acknowledged = true;
+        }
+
+        const long long elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - started).count();
+        if (inject_name && !name_injected && elapsed_ms > name_inject_ms) {
+            send_text("Player");
+            setGuestKey(0x1C, true);
+            setGuestKey(0x1C, false);
+            name_injected = true;
+            std::fprintf(stderr, "nfsu2-player: synthetic profile name\n");
+        } else if (!inject_name && key_count < 12 &&
+            std::chrono::steady_clock::now() - started > std::chrono::seconds(5 * (key_count + 1))) {
+            const unsigned key = (key_count % 2 == 0) ? 0x1C : 0x01; // Enter, Escape
+            setGuestKey(key, true);
+            setGuestKey(key, false);
+            ++key_count;
+            std::fprintf(stderr, "nfsu2-player: synthetic key %u (%d)\n", key, key_count);
+        }
+        for (auto& key : scripted_keys) {
+            if (!key.sent && elapsed_ms >= key.at_ms) {
+                setGuestKey(key.scan, true);
+                key.release_ms = elapsed_ms + 120;
+                key.sent = true;
+                std::fprintf(stderr, "nfsu2-player: scripted key down scan=%02x at=%lldms\n",
+                             key.scan, key.at_ms);
+            } else if (key.sent && key.release_ms >= 0 && elapsed_ms >= key.release_ms) {
+                setGuestKey(key.scan, false);
+                key.release_ms = -1;
+                std::fprintf(stderr, "nfsu2-player: scripted key up scan=%02x\n", key.scan);
+            }
+        }
+
+        if (done.load(std::memory_order_acquire) && !reported) {
+            std::fprintf(stderr, "nfsu2-player: guest stopped: %s\n", status.c_str());
+            reported = true;
+        }
+
+        SDL_Delay(1);
+    }
+
+    requestGuestRuntimeStop();
+    if (guest.joinable()) {
+        guest.join();
+    }
+    setD3D9HostWindow(nullptr);
+    SDL_DestroyWindow(window);
+    SDL_Quit();
+
+    if (!reported) {
+        std::fprintf(stderr, "nfsu2-player: guest stopped: %s\n", status.c_str());
+    }
+    return 0;
+}

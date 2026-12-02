@@ -165,8 +165,17 @@ void serviceGuestSound(){
 #else
 std::atomic<bool> soundStreamRestartPending{false};
 std::atomic<bool> guestAudioMuted{false};
+extern "C" bool nfsu2_linux_audio_start(PcmMixer*) __attribute__((weak));
+extern "C" void nfsu2_linux_audio_stop() __attribute__((weak));
 [[maybe_unused]] void serviceGuestSound(){}
-bool startSoundStream(){return true;} // Host tests inspect the mixer; no physical audio output.
+bool startSoundStream(){
+    // Desktop players render the mixer from SDL3. When the host does not provide
+    // an output (headless tests, haldx-console) fall back to the synthetic clock
+    // so DirectSound buffer positions still advance.
+    if(nfsu2_linux_audio_start&&nfsu2_linux_audio_start(&soundMixer))return true;
+    nfs_audio_watchdog::startWatchdogThread(soundMixer);
+    return true;
+}
 inline void closeSoundStreamOnly(){}
 inline bool restartSoundStreamOnly(){return true;}
 #endif
@@ -174,6 +183,8 @@ void shutdownGuestSound(){
     nfs_audio_watchdog::stopWatchdogThread();
 #ifdef __ANDROID__
     closeSoundStreamOnly();
+#else
+    if(nfsu2_linux_audio_stop)nfsu2_linux_audio_stop();
 #endif
     for(auto& item:soundObjects){auto& object=item.second;if(object.voice)soundMixer.remove(object.voice);
         if(object.guestSamples)heaps->free(GuestHeaps::process,object.guestSamples);
@@ -193,6 +204,7 @@ bool soundFormat(uint32_t address,PcmVoice& voice){
     voice.channels=channels;voice.rate=voice.frequency=rate;voice.bits=bits;return true;
 }
 void directSoundCreate(){
+    if(std::getenv("NFSU2_NO_AUDIO")){ret(0x88780078,3);return;}
     if(!arg(1)){ret(0x80004003,3);return;}write32(arg(1),0);
     if(arg(2)){ret(0x80040110,3);return;}
     if(arg(0)){ret(0x88780078,3);return;} // Only the default playback device is exposed.

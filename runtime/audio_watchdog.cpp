@@ -2,6 +2,8 @@
 #include "audio_watchdog.h"
 #include <dlfcn.h>
 #include <thread>
+#include <chrono>
+#include <algorithm>
 #include <pthread.h>
 #include <android/log.h>
 
@@ -31,6 +33,21 @@ void serviceSyntheticClock(PcmMixer& mixer) {
         if (missed > 0) {
             mixer.advance(missed);
         }
+        return;
+    }
+    // Non-Android host without libgraphics_cache.so: advance the mixer from
+    // wall-clock time so DirectSound buffer positions keep moving.
+    static auto last = std::chrono::steady_clock::now();
+    const auto now = std::chrono::steady_clock::now();
+    const auto micros = std::chrono::duration_cast<std::chrono::microseconds>(now - last).count();
+    if (micros <= 0) {
+        return;
+    }
+    last = now;
+    const uint32_t rate = mixer.rate ? mixer.rate : 48000;
+    const uint64_t frames = (uint64_t)rate * (uint64_t)micros / 1000000ull;
+    if (frames > 0) {
+        mixer.advance(static_cast<unsigned>(std::min<uint64_t>(frames, 4096)));
     }
 }
 

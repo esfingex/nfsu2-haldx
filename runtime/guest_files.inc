@@ -97,6 +97,12 @@ void longPath(){
     if(arg(2)<=result.size()){ret(result.size()+1,3);return;}std::memcpy(ptr(arg(1),result.size()+1),result.c_str(),result.size()+1);ret(result.size(),3);
 }
 void createFile(){
+    if(std::getenv("NFSU2_SKIP_MOVIES")){
+        std::string requested=lower(guestString(arg(0)));
+        if(requested.size()>=4&&requested.compare(requested.size()-4,4,".vp6")==0){
+            lastError=2;ret(UINT32_MAX,7);return;
+        }
+    }
     auto path=gamePath(guestString(arg(0)));uint32_t access=arg(1),disposition=arg(4),flags=arg(5);
     int options=access&0x40000000u?(access&0x80000000u?O_RDWR:O_WRONLY):O_RDONLY;
     switch(disposition){case 1:options|=O_CREAT|O_EXCL;break;case 2:options|=O_CREAT|O_TRUNC;break;case 3:break;case 4:options|=O_CREAT;break;case 5:options|=O_TRUNC;break;default:lastError=87;ret(UINT32_MAX,7);return;}

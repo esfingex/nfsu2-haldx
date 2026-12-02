@@ -1,3 +1,12 @@
+static bool rustResourcesEnabled(){
+#ifdef __ANDROID__
+    return true;
+#else
+    const char* env=std::getenv("NFSU2_USE_RUST_RESOURCES");
+    return env!=nullptr&&env[0]=='1';
+#endif
+}
+
 // SPDX-License-Identifier: MIT
 struct ResourceRecord {uint32_t address,size;};
 std::map<uint32_t,ResourceRecord> resourceHandles;
@@ -36,7 +45,7 @@ void findResource(){
     static auto s_rust_find = reinterpret_cast<uint32_t(*)(size_t,uint32_t,uint32_t)>(
         dlsym(RTLD_DEFAULT, "rust_shim_find_resource")
     );
-    if (s_rust_find && (!arg(0) || arg(0) == imageBase)) {
+    if (s_rust_find && rustResourcesEnabled() && (!arg(0) || arg(0) == imageBase)) {
         uint32_t r = s_rust_find(imageBase, arg(1), arg(2));
         if (r) {
             ret(r, 3);
@@ -50,7 +59,7 @@ void loadResource(){
     static auto s_rust_load = reinterpret_cast<uint32_t(*)(size_t,uint32_t)>(
         dlsym(RTLD_DEFAULT, "rust_shim_load_resource")
     );
-    if (s_rust_load && (!arg(0) || arg(0) == imageBase)) {
+    if (s_rust_load && rustResourcesEnabled() && (!arg(0) || arg(0) == imageBase)) {
         uint32_t r = s_rust_load(imageBase, arg(1));
         if (r) {
             loadedResources.emplace(r, 0);
@@ -67,7 +76,7 @@ void resourceSizeShim(){
     static auto s_rust_sizeof = reinterpret_cast<uint32_t(*)(uint32_t)>(
         dlsym(RTLD_DEFAULT, "rust_shim_sizeof_resource")
     );
-    if (s_rust_sizeof && (!arg(0) || arg(0) == imageBase)) {
+    if (s_rust_sizeof && rustResourcesEnabled() && (!arg(0) || arg(0) == imageBase)) {
         uint32_t r = s_rust_sizeof(arg(1));
         if (r) {
             ret(r, 2);

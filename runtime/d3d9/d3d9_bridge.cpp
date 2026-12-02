@@ -136,6 +136,17 @@ template<class T>T* nativeObject(uint32_t address){
     auto native=dynamic_cast<T*>(entry->native);return native;
 }
 uint32_t wrapTexture(IDirect3DBaseTexture9* texture){if(!texture)return 0;switch(texture->GetType()){case D3DRTYPE_TEXTURE:return wrap(texture,Kind::Texture);case D3DRTYPE_CUBETEXTURE:return wrap(texture,Kind::Cube);case D3DRTYPE_VOLUMETEXTURE:return wrap(texture,Kind::VolumeTexture);default:throw std::runtime_error("Unknown D3D9 base texture type");}}
+static bool samplerWrapClampEnabled(){
+    static const bool enabled=[]{
+        const char* value=std::getenv("NFSU2_SAMPLER_CLAMP");
+        return value&&*value&&std::strcmp(value,"0")!=0;
+    }();
+    return enabled;
+}
+static uint32_t effectiveSamplerValue(uint32_t sampler,uint32_t type,uint32_t value){
+    if(samplerWrapClampEnabled()&&sampler<4&&(type==1||type==2)&&value==D3DTADDRESS_WRAP)return D3DTADDRESS_CLAMP;
+    return value;
+}
 struct FastD3D9Filter {
     uint32_t rs[256];
     uint8_t rs_valid[256];
@@ -229,8 +240,7 @@ struct FastD3D9Filter {
             *count = 4;
             uint32_t smp = args[1], type = args[2];
             if (smp < 16 && type < 16) {
-                uint32_t val = args[3];
-                if ((type == 1 || type == 2) && val == 1 && smp < 4) val = 3; // Clamp
+                uint32_t val = effectiveSamplerValue(smp, type, args[3]);
                 if (ss_valid[smp][type] && ss[smp][type] == val) return true;
                 ss[smp][type] = val;
                 ss_valid[smp][type] = 1;
@@ -325,6 +335,14 @@ struct FastD3D9Filter {
     }
 };
 static FastD3D9Filter s_fast_d3d9_filter{};
+// D3D9 records SetRenderState/SetTexture/... inside BeginStateBlock..EndStateBlock
+// instead of applying them. The dedup caches must stay out of the way while a
+// block is being recorded, otherwise they cache values DXVK never applied and
+// later swallow the real updates.
+static std::atomic<int> s_stateBlockRecording{0};
+static float s_fast_tf_cache[264][16];
+static uint8_t s_fast_tf_valid[264] = {0};
+static void forgetTransformCache(){std::memset(s_fast_tf_valid,0,sizeof(s_fast_tf_valid));}
 
 void retireGuestObject(uint32_t address){
     clearObjectCache();
@@ -357,7 +375,6 @@ CompressedView compressionView(uint32_t address){auto found=objects.find(address
 // back buffers allow DXVK's default latency of 3; the game only ever reads
 // back buffer 0, so the extra buffers are invisible to it.
 // Launcher "CPU/GPU Sync": 2 (default) or 1 for the lowest input latency.
-std::atomic<uint32_t> s_trackSrc{99};
 std::atomic<uint32_t> configuredBackBuffers{2};
 static uint32_t desktopBackBufferOverride(){
     static const uint32_t value=[]{
@@ -617,7 +634,8 @@ extern "C" void nfs_d3d9_set_enhanced_contrast_ramp(int enable) {
 uint32_t dispatchGuestD3D9(uint32_t token,const uint32_t* args,uint32_t* argumentCount){
     uint32_t kind=(token-methodBase)/4096,method=((token-methodBase)%4096)/16;
     if(kind==2){
-        if(s_fast_d3d9_filter.filter(method, args, argumentCount)){
+        if(s_stateBlockRecording.load(std::memory_order_relaxed)==0&&
+           s_fast_d3d9_filter.filter(method, args, argumentCount)){
             return D3D_OK;
         }
     }
@@ -791,6 +809,7 @@ uint32_t dispatchGuestD3D9(uint32_t token,const uint32_t* args,uint32_t* argumen
         case 13:{*argumentCount=3;auto p=presentation(args[1]);IDirect3DSwapChain9* result=nullptr;HRESULT status=device->CreateAdditionalSwapChain(&p,&result);write(args[2],SUCCEEDED(status)?wrap(result,Kind::SwapChain):0);return status;}
         case 16:{*argumentCount=2;auto p=presentation(args[1]);HRESULT status=D3DERR_DEVICELOST;
             s_fast_d3d9_filter.forget();
+            forgetTransformCache();
             static auto s_filter_forget = reinterpret_cast<void(*)()>(dlsym(RTLD_DEFAULT,"nfs_d3d9_filter_forget_shadow"));
             if(s_filter_forget) s_filter_forget();
             static auto s_rs_reset = reinterpret_cast<void(*)()>(dlsym(RTLD_DEFAULT,"nfs_rain_splatter_reset"));

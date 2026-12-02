@@ -199,8 +199,6 @@ case 44:{*argumentCount=3;
         if(!s_cull_world) s_cull_world = reinterpret_cast<void(*)(const float*)>(resolveGraphicsCacheSymbol("nfs_camera_cull_update_world"));
         if(s_cull_world) s_cull_world(reinterpret_cast<const float*>(matrix));
     }
-    static float s_fast_tf_cache[264][16];
-    static uint8_t s_fast_tf_valid[264] = {0};
     if (args[1] < 264 && matrix) {
         if (s_fast_tf_valid[args[1]] && std::memcmp(s_fast_tf_cache[args[1]], matrix, sizeof(float) * 16) == 0) {
             return D3D_OK;
@@ -221,7 +219,11 @@ case 44:{*argumentCount=3;
     }
     return device->SetTransform(static_cast<D3DTRANSFORMSTATETYPE>(args[1]),matrix);}
 case 45:{*argumentCount=3;return device->GetTransform(static_cast<D3DTRANSFORMSTATETYPE>(args[1]),static_cast<D3DMATRIX*>(pointer(args[2])));}
-case 46:{*argumentCount=3;return device->MultiplyTransform(static_cast<D3DTRANSFORMSTATETYPE>(args[1]),static_cast<const D3DMATRIX*>(pointer(args[2])));}
+case 46:{*argumentCount=3;
+    forgetTransformCache();
+    static auto s_forget_tf = reinterpret_cast<void(*)()>(dlsym(RTLD_DEFAULT,"nfs_d3d9_filter_forget_shadow"));
+    if(s_forget_tf) s_forget_tf();
+    return device->MultiplyTransform(static_cast<D3DTRANSFORMSTATETYPE>(args[1]),static_cast<const D3DMATRIX*>(pointer(args[2])));}
 case 47:{*argumentCount=2;
     static int(*s_filter_vp)(const uint32_t*) = nullptr;
     if(!s_filter_vp) s_filter_vp = reinterpret_cast<int(*)(const uint32_t*)>(resolveGraphicsCacheSymbol("nfs_d3d9_filter_viewport"));
@@ -268,12 +270,11 @@ case 57:{*argumentCount=3;
         static auto s_gles_rs = reinterpret_cast<int(*)(uint32_t,uint32_t)>(resolveGraphicsCacheSymbol("nfs_native_gles_set_render_state"));
         if(s_gles_rs && s_gles_rs(static_cast<D3DRENDERSTATETYPE>(args[1]), static_cast<DWORD>(args[2])) == 0) return D3D_OK;
     }
-    if(args[1]==D3DRS_SRCBLEND)s_trackSrc=args[2];
     return device->SetRenderState(static_cast<D3DRENDERSTATETYPE>(args[1]),static_cast<DWORD>(args[2]));}
 case 58:{*argumentCount=3;return device->GetRenderState(static_cast<D3DRENDERSTATETYPE>(args[1]),static_cast<DWORD*>(pointer(args[2])));}
 case 59:{*argumentCount=3;IDirect3DStateBlock9* object2=nullptr;HRESULT status=device->CreateStateBlock(static_cast<D3DSTATEBLOCKTYPE>(args[1]),args[2]?&object2:nullptr);if(args[2])write(args[2],SUCCEEDED(status)?wrap(object2,Kind::StateBlock):0);return status;}
-case 60:{*argumentCount=1;return device->BeginStateBlock();}
-case 61:{*argumentCount=2;IDirect3DStateBlock9* object1=nullptr;HRESULT status=device->EndStateBlock(args[1]?&object1:nullptr);if(args[1])write(args[1],SUCCEEDED(status)?wrap(object1,Kind::StateBlock):0);return status;}
+case 60:{*argumentCount=1;s_stateBlockRecording.fetch_add(1,std::memory_order_relaxed);HRESULT status=device->BeginStateBlock();if(FAILED(status))s_stateBlockRecording.fetch_sub(1,std::memory_order_relaxed);return status;}
+case 61:{*argumentCount=2;IDirect3DStateBlock9* object1=nullptr;HRESULT status=device->EndStateBlock(args[1]?&object1:nullptr);if(args[1])write(args[1],SUCCEEDED(status)?wrap(object1,Kind::StateBlock):0);if(s_stateBlockRecording.load(std::memory_order_relaxed)>0)s_stateBlockRecording.fetch_sub(1,std::memory_order_relaxed);return status;}
 case 62:{*argumentCount=2;return device->SetClipStatus(static_cast<const D3DCLIPSTATUS9*>(pointer(args[1])));}
 case 63:{*argumentCount=2;return device->GetClipStatus(static_cast<D3DCLIPSTATUS9*>(pointer(args[1])));}
 case 64:{*argumentCount=3;IDirect3DBaseTexture9* object2=nullptr;HRESULT status=device->GetTexture(static_cast<DWORD>(args[1]),args[2]?&object2:nullptr);if(args[2])write(args[2],SUCCEEDED(status)?wrapTexture(object2):0);return status;}
@@ -306,9 +307,7 @@ case 69:{*argumentCount=4;
     DWORD sampler = static_cast<DWORD>(args[1]);
     D3DSAMPLERSTATETYPE state = static_cast<D3DSAMPLERSTATETYPE>(args[2]);
     DWORD val = static_cast<DWORD>(args[3]);
-    if((state == D3DSAMP_ADDRESSU || state == D3DSAMP_ADDRESSV) && val == D3DTADDRESS_WRAP && sampler < 4){
-        val = D3DTADDRESS_CLAMP;
-    }
+    val = effectiveSamplerValue(sampler, static_cast<uint32_t>(state), val);
     return device->SetSamplerState(sampler, state, val);}
 case 70:{*argumentCount=2;return device->ValidateDevice(static_cast<DWORD*>(pointer(args[1])));}
 case 71:{*argumentCount=3;return device->SetPaletteEntries(static_cast<UINT>(args[1]),static_cast<const PALETTEENTRY*>(pointer(args[2])));}
@@ -359,22 +358,7 @@ case 83:{*argumentCount=5;
         static auto s_gles_draw_up = reinterpret_cast<int(*)(uint32_t,uint32_t,const void*,uint32_t)>(resolveGraphicsCacheSymbol("nfs_native_gles_draw_primitive_up"));
         if(s_gles_draw_up && s_gles_draw_up(static_cast<uint32_t>(args[1]), static_cast<uint32_t>(args[2]), static_cast<const void*>(pointer(args[3])), static_cast<uint32_t>(args[4])) == 0) return D3D_OK;
     }
-    // The front end records its UI state blocks with SRCBLEND=ONE; on D3D9 the
-    // sprites then render additively (white panels, washed dialog backgrounds).
-    // The same draws want SRCALPHA. Only touch small screen-space quads so the
-    // 3D car/showroom passes keep the blend state the game asked for.
-    bool restore_srcblend=false;
-    if(!std::getenv("NFSU2_NO_UI_SRCALPHA")&&args[3]){
-        DWORD fvf=0,blend=0,src=0;device->GetFVF(&fvf);device->GetRenderState(D3DRS_ALPHABLENDENABLE,&blend);device->GetRenderState(D3DRS_SRCBLEND,&src);
-        float px=0.0f,py=0.0f;std::memcpy(&px,pointer(args[3]),4);std::memcpy(&py,static_cast<const uint8_t*>(pointer(args[3]))+4,4);
-        const bool clipSpace=(px>=-1.5f&&px<=1.5f&&py>=-1.5f&&py<=1.5f);
-        if(fvf==0x142&&uint32_t(args[2])<=4&&clipSpace&&blend&&src==D3DBLEND_ONE&&s_trackSrc.load()==D3DBLEND_SRCALPHA){
-            device->SetRenderState(D3DRS_SRCBLEND,D3DBLEND_SRCALPHA);restore_srcblend=true;
-        }
-    }
-    HRESULT draw_status=device->DrawPrimitiveUP(static_cast<D3DPRIMITIVETYPE>(args[1]),static_cast<UINT>(args[2]),static_cast<const void*>(pointer(args[3])),static_cast<UINT>(args[4]));
-    if(restore_srcblend)device->SetRenderState(D3DRS_SRCBLEND,D3DBLEND_ONE);
-    return draw_status;}
+    return device->DrawPrimitiveUP(static_cast<D3DPRIMITIVETYPE>(args[1]),static_cast<UINT>(args[2]),static_cast<const void*>(pointer(args[3])),static_cast<UINT>(args[4]));}
 case 84:{*argumentCount=9;
     static int(*s_cull_test)() = nullptr;
     if(!s_cull_test) s_cull_test = reinterpret_cast<int(*)()>(resolveGraphicsCacheSymbol("nfs_camera_cull_test_draw"));

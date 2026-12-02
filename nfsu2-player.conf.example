@@ -17,9 +17,6 @@ game_root = /path/to/Need for Speed Underground 2
 # Return DSERR_NODRIVER from DirectSoundCreate (silences the game).
 # no_audio = 1
 
-# Disable the front-end SRCALPHA correction (shows the raw state, white panels).
-# no_ui_srcalpha = 1
-
 # Disable the graphics-cache camera culling.
 # no_cull = 1
 
@@ -38,7 +35,8 @@ game_root = /path/to/Need for Speed Underground 2
 # Seconds before the "no present" watchdog fires (default 30000 on desktop).
 # stall_ms = 60000
 
-# Automated front-end test aids: type "Player"+Enter at N ms, optional key taps.
-# type_name = 1
+# Automated front-end test aids (off by default).
+# synthetic_keys = 1        # Enter/Escape every 5 s (only for smoke tests)
+# type_name = 1             # type "Player"+Enter
 # type_name_at = 6000
 # key_script = 20000:1c,27000:1c

@@ -81,6 +81,11 @@ if(kind==11){auto resource=static_cast<IDirect3DStateBlock9*>(object);switch(met
 case 3:{*argumentCount=2;IDirect3DDevice9* result1=nullptr;HRESULT status=resource->GetDevice(args[1]?&result1:nullptr);if(args[1])write(args[1],SUCCEEDED(status)?wrap(result1,Kind::Device):0);return status;}
 case 4:{*argumentCount=1;return resource->Capture();}
 case 5:{*argumentCount=1;
+    // Apply mutates render/texture/sampler/stream state outside the dispatch
+    // choke point: every dedup cache must be dropped or it will swallow the
+    // game's next (identical) call and keep the state the block left behind.
+    s_fast_d3d9_filter.forget();
+    forgetTransformCache();
     static auto s_filter_forget = reinterpret_cast<void(*)()>(dlsym(RTLD_DEFAULT,"nfs_d3d9_filter_forget_shadow"));
     if(s_filter_forget) s_filter_forget();
     return resource->Apply();}

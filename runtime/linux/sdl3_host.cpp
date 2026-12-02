@@ -312,7 +312,7 @@ int nfsu2_linux_run(const char* executable) {
             setGuestKey(0x1C, false);
             name_injected = true;
             std::fprintf(stderr, "nfsu2-player: synthetic profile name\n");
-        } else if (!inject_name && key_count < 12 &&
+        } else if (!inject_name && std::getenv("NFSU2_SYNTHETIC_KEYS") && key_count < 12 &&
             std::chrono::steady_clock::now() - started > std::chrono::seconds(5 * (key_count + 1))) {
             const unsigned key = (key_count % 2 == 0) ? 0x1C : 0x01; // Enter, Escape
             setGuestKey(key, true);

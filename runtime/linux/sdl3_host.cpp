@@ -10,6 +10,9 @@
 #include <thread>
 #include <unordered_map>
 #include <cctype>
+#include <ctime>
+#include <filesystem>
+#include <fstream>
 
 #include <SDL3/SDL.h>
 
@@ -239,6 +242,43 @@ InputRemap parseInputRemap() {
     return remap;
 }
 
+void logKeyEvent(const char* name, int dik, bool down) {
+    static std::ofstream file = [] {
+        std::error_code error;
+        const std::string directory = std::filesystem::is_directory("work", error) ? "work/" : "";
+        return std::ofstream(directory + "input.log", std::ios::app);
+    }();
+    if (file) {
+        file << (down ? "down " : "up   ") << name << " DIK " << std::hex << dik << std::dec << "\n";
+        file.flush();
+    }
+}
+
+void captureScreenshot(SDL_Window* window) {
+    SDL_PropertiesID properties = SDL_GetWindowProperties(window);
+    const Sint64 xid = SDL_GetNumberProperty(properties, SDL_PROP_WINDOW_X11_WINDOW_NUMBER, 0);
+    const char* display = std::getenv("DISPLAY");
+    if (display == nullptr || display[0] == '\0') display = ":0";
+    std::error_code error;
+    const std::string directory = std::filesystem::is_directory("work", error) ? "work/" : "";
+    const std::string path = directory + "screenshot-" + std::to_string(std::time(nullptr)) + ".png";
+    std::string command;
+    if (xid != 0) {
+        command = std::string("import -display ") + display + " -window " + std::to_string(xid) + " " + path;
+    } else {
+        int x = 0, y = 0, width = 0, height = 0;
+        SDL_GetWindowPosition(window, &x, &y);
+        SDL_GetWindowSize(window, &width, &height);
+        command = "ffmpeg -loglevel error -y -f x11grab -video_size " + std::to_string(width) + "x" +
+                  std::to_string(height) + " -i " + display + ".0+" + std::to_string(x) + "," +
+                  std::to_string(y) + " -frames:v 1 " + path;
+    }
+    std::fprintf(stderr, "nfsu2-player: screenshot %s\n", path.c_str());
+    if (std::system(command.c_str()) != 0) {
+        std::fprintf(stderr, "nfsu2-player: screenshot command failed: %s\n", command.c_str());
+    }
+}
+
 } // namespace
 
 int nfsu2_linux_run(const char* executable) {
@@ -335,6 +375,10 @@ int nfsu2_linux_run(const char* executable) {
                 break;
             case SDL_EVENT_KEY_DOWN:
             case SDL_EVENT_KEY_UP: {
+                if (!event.key.repeat && event.type == SDL_EVENT_KEY_DOWN &&
+                    event.key.scancode == SDL_SCANCODE_F12) {
+                    captureScreenshot(window);
+                }
                 if (!event.key.repeat) {
                     const bool down = event.type == SDL_EVENT_KEY_DOWN;
                     int dik = dik_from_scancode(event.key.scancode);
@@ -342,9 +386,10 @@ int nfsu2_linux_run(const char* executable) {
                         dik = mapped->second;
                     }
                     if (remap.log) {
+                        const char* name = SDL_GetScancodeName(event.key.scancode);
                         std::fprintf(stderr, "nfsu2-player: key %s -> DIK %02x (%s)\n",
-                                     SDL_GetScancodeName(event.key.scancode), dik,
-                                     down ? "down" : "up");
+                                     name, dik, down ? "down" : "up");
+                        logKeyEvent(name, dik, down);
                     }
                     if (dik != 0) {
                         setGuestKey(static_cast<unsigned>(dik), down);
@@ -421,6 +466,9 @@ int nfsu2_linux_run(const char* executable) {
         }
         for (auto& key : scripted_keys) {
             if (!key.sent && elapsed_ms >= key.at_ms) {
+                if (key.scan == 0x58) {
+                    captureScreenshot(window);
+                }
                 setGuestKey(key.scan, true);
                 key.release_ms = elapsed_ms + 120;
                 key.sent = true;

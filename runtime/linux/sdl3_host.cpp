@@ -261,7 +261,9 @@ void captureScreenshot(SDL_Window* window) {
     if (display == nullptr || display[0] == '\0') display = ":0";
     std::error_code error;
     const std::string directory = std::filesystem::is_directory("work", error) ? "work/" : "";
-    const std::string path = directory + "screenshot-" + std::to_string(std::time(nullptr)) + ".png";
+    const auto stamp = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+    const std::string path = directory + "screenshot-" + std::to_string(stamp) + ".png";
     std::string command;
     if (xid != 0) {
         command = std::string("import -display ") + display + " -window " + std::to_string(xid) + " " + path;
@@ -310,6 +312,12 @@ int nfsu2_linux_run(const char* executable) {
     setD3D9HostWindow(&native_window);
     setD3D9RenderSize(1280, 720);
     setGuestDisplaySize(1280, 720);
+
+    long long autoShotMs = 0;
+    if (const char* value = std::getenv("NFSU2_AUTO_SHOT_MS")) {
+        autoShotMs = std::atoll(value);
+    }
+    auto lastShot = std::chrono::steady_clock::now();
 
     const InputRemap remap = parseInputRemap();
     if (!remap.pad.empty()) {
@@ -376,7 +384,9 @@ int nfsu2_linux_run(const char* executable) {
             case SDL_EVENT_KEY_DOWN:
             case SDL_EVENT_KEY_UP: {
                 if (!event.key.repeat && event.type == SDL_EVENT_KEY_DOWN &&
-                    event.key.scancode == SDL_SCANCODE_F12) {
+                    (event.key.scancode == SDL_SCANCODE_F11 ||
+                     event.key.scancode == SDL_SCANCODE_F12 ||
+                     event.key.scancode == SDL_SCANCODE_PRINTSCREEN)) {
                     captureScreenshot(window);
                 }
                 if (!event.key.repeat) {
@@ -463,6 +473,12 @@ int nfsu2_linux_run(const char* executable) {
             setGuestKey(key, false);
             ++key_count;
             std::fprintf(stderr, "nfsu2-player: synthetic key %u (%d)\n", key, key_count);
+        }
+        if (autoShotMs > 0 &&
+            std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now() - lastShot).count() >= autoShotMs) {
+            captureScreenshot(window);
+            lastShot = std::chrono::steady_clock::now();
         }
         for (auto& key : scripted_keys) {
             if (!key.sent && elapsed_ms >= key.at_ms) {

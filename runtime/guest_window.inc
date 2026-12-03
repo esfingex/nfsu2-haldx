@@ -96,17 +96,20 @@ void enqueueGuestKey(unsigned scan,bool down){
     uint32_t key=0;
     switch(scan){case 1:key=0x1b;break;case 0xe:key=8;break;case 0x1c:key=13;break;case 0xf:key=9;break;case 0x39:key=32;break;case 0x2a:key=16;break;case 0x1d:key=17;break;case 0x38:key=18;break;
         case 0xc8:key=0x26;break;case 0xd0:key=0x28;break;case 0xcb:key=0x25;break;case 0xcd:key=0x27;break;
+        case 0x3b:key=0x70;break;case 0x3c:key=0x71;break;case 0x3d:key=0x72;break;case 0x3e:key=0x73;break;
+        case 0x3f:key=0x74;break;case 0x40:key=0x75;break;case 0x41:key=0x76;break;case 0x42:key=0x77;break;
+        case 0x43:key=0x78;break;case 0x44:key=0x79;break;case 0x57:key=0x7a;break;case 0x58:key=0x7b;break;
         default:{const unsigned letters[]={0x1e,0x30,0x2e,0x20,0x12,0x21,0x22,0x23,0x17,0x24,0x25,0x26,0x32,0x31,0x18,0x19,0x10,0x13,0x1f,0x14,0x16,0x2f,0x11,0x2d,0x15,0x2c};
             for(unsigned i=0;i<26;++i)if(scan==letters[i])key='A'+i;
             if(scan>=2&&scan<=0xb)key=scan==0xb?'0':'1'+scan-2;break;}}
     if(!key)return;uint32_t flags=1|((scan&0x7f)<<16)|((scan&0x80)?1u<<24:0)|(!down?0xc0000000u:0);
-    std::lock_guard<std::mutex> lock(messageMutex);windowMessages.push_back({0,down?0x100u:0x101u,key,flags,messageTime()});
+    std::lock_guard<std::mutex> lock(messageMutex);windowMessages.push_back({activeWindow,down?0x100u:0x101u,key,flags,messageTime()});
 }
 // Android text entry: the game's window procedure reads typed text from WM_CHAR
 // (wParam is the character as-is, 8 = backspace), so post the characters directly.
 void enqueueGuestText(const std::vector<uint32_t>& characters){
     std::lock_guard<std::mutex> lock(messageMutex);
-    for(uint32_t ch:characters)windowMessages.push_back({0,0x102u,ch,1u,messageTime()});
+    for(uint32_t ch:characters)windowMessages.push_back({activeWindow,0x102u,ch,1u,messageTime()});
 }
 // Touch as mouse: Android writes the pointer as a fraction of the game view; it is
 // turned into client coordinates of the active window under the machine lock.
@@ -121,15 +124,15 @@ std::pair<int32_t,int32_t> pointerInWindow(){
 }
 void enqueueGuestPointer(int phase){  // 0 down, 1 move, 2 up
     std::lock_guard<std::mutex> lock(messageMutex);
-    windowMessages.push_back({0,0x200u,phase==2?0u:1u,pointerPending,messageTime()});
-    if(phase==0)windowMessages.push_back({0,0x201u,1u,pointerPending,messageTime()});
-    if(phase==2)windowMessages.push_back({0,0x202u,0u,pointerPending,messageTime()});
+    windowMessages.push_back({activeWindow,0x200u,phase==2?0u:1u,pointerPending,messageTime()});
+    if(phase==0)windowMessages.push_back({activeWindow,0x201u,1u,pointerPending,messageTime()});
+    if(phase==2)windowMessages.push_back({activeWindow,0x202u,0u,pointerPending,messageTime()});
 }
 void enqueueGuestPointerMiddle(int phase){  // 0 down, 1 move, 2 up
     std::lock_guard<std::mutex> lock(messageMutex);
-    windowMessages.push_back({0,0x200u,phase==2?0u:0x10u,pointerPending,messageTime()});
-    if(phase==0)windowMessages.push_back({0,0x207u,0x10u,pointerPending,messageTime()});
-    if(phase==2)windowMessages.push_back({0,0x208u,0u,pointerPending,messageTime()});
+    windowMessages.push_back({activeWindow,0x200u,phase==2?0u:0x10u,pointerPending,messageTime()});
+    if(phase==0)windowMessages.push_back({activeWindow,0x207u,0x10u,pointerPending,messageTime()});
+    if(phase==2)windowMessages.push_back({activeWindow,0x208u,0u,pointerPending,messageTime()});
 }
 void setCapture(){uint32_t old=captureWindow;captureWindow=windows.count(arg(0))?arg(0):0;ret(old,1);}
 void releaseCapture(){captureWindow=0;ret(1,0);}

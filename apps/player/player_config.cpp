@@ -23,6 +23,10 @@ constexpr haldx::port::ConfigKey configKeys[] = {
     {"type_name_at", "NFSU2_TYPE_NAME_AT"},
     {"key_script", "NFSU2_KEY_SCRIPT"},
     {"use_rust_resources", "NFSU2_USE_RUST_RESOURCES"},
+    {"keymap", "NFSU2_KEYMAP"},
+    {"padmap", "NFSU2_PADMAP"},
+    {"log_keys", "NFSU2_LOG_KEYS"},
+    {"virtual_pad", "NFSU2_VIRTUAL_PAD"},
 };
 
 } // namespace

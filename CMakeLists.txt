@@ -112,6 +112,13 @@ if(NFSU2_WITH_RUNTIME AND NFSU2_BUILD_PLAYER AND UNIX AND NOT APPLE)
             "DXVK Native not found under ${DXVK_NATIVE_ROOT}; nfsu2-player disabled. "
             "Run scripts/prepare_dxvk.sh <dxvk-native.tar.gz>.")
     else()
+        add_executable(nfsu2-input
+            apps/input_mapper/main.cpp
+        )
+        target_include_directories(nfsu2-input PRIVATE ${SDL3_INCLUDE_DIRS})
+        target_link_directories(nfsu2-input PRIVATE ${SDL3_LIBRARY_DIRS})
+        target_link_libraries(nfsu2-input PRIVATE ${SDL3_LIBRARIES})
+
         add_executable(nfsu2-player
             apps/player/main.cpp
             apps/player/player_config.cpp

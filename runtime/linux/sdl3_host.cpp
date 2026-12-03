@@ -8,6 +8,8 @@
 #include <string>
 #include <vector>
 #include <thread>
+#include <unordered_map>
+#include <cctype>
 
 #include <SDL3/SDL.h>
 
@@ -163,6 +165,80 @@ void send_text(const char* utf8) {
     }
 }
 
+std::string trimCopy(std::string value) {
+    size_t first = 0;
+    while (first < value.size() && std::isspace(static_cast<unsigned char>(value[first]))) ++first;
+    size_t last = value.size();
+    while (last > first && std::isspace(static_cast<unsigned char>(value[last - 1]))) --last;
+    return value.substr(first, last - first);
+}
+
+int padButtonFromName(const std::string& name) {
+    const std::string upper = [&] {
+        std::string result = name;
+        for (char& c : result) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        return result;
+    }();
+    if (upper == "A") return 0;
+    if (upper == "B") return 1;
+    if (upper == "X") return 2;
+    if (upper == "Y") return 3;
+    if (upper == "LB") return 4;
+    if (upper == "RB") return 5;
+    if (upper == "BACK") return 6;
+    if (upper == "START") return 7;
+    if (upper == "LS") return 8;
+    if (upper == "RS") return 9;
+    return -1;
+}
+
+struct InputRemap {
+    std::unordered_map<int, int> keys; // physical SDL scancode -> guest DIK
+    std::unordered_map<int, int> pad;  // physical SDL scancode -> pad button bit
+    bool log = false;
+};
+
+void parseRemapList(const char* text, bool pad, InputRemap& remap) {
+    if (text == nullptr) return;
+    std::string rest(text);
+    size_t position = 0;
+    while (position < rest.size()) {
+        const size_t comma = rest.find(',', position);
+        const std::string entry = rest.substr(position, comma == std::string::npos ? std::string::npos : comma - position);
+        const size_t colon = entry.find(':');
+        if (colon != std::string::npos) {
+            const std::string name = trimCopy(entry.substr(0, colon));
+            const std::string value = trimCopy(entry.substr(colon + 1));
+            const SDL_Scancode scancode = SDL_GetScancodeFromName(name.c_str());
+            if (scancode == SDL_SCANCODE_UNKNOWN) {
+                std::fprintf(stderr, "nfsu2-player: unknown key name '%s' in %s\n",
+                             name.c_str(), pad ? "padmap" : "keymap");
+            } else if (pad) {
+                const int button = padButtonFromName(value);
+                if (button >= 0) remap.pad[scancode] = button;
+                else std::fprintf(stderr, "nfsu2-player: unknown pad button '%s'\n", value.c_str());
+            } else {
+                char* end = nullptr;
+                const unsigned long dik = std::strtoul(value.c_str(), &end, 16);
+                if (end != value.c_str() && dik > 0 && dik < 256) remap.keys[scancode] = static_cast<int>(dik);
+                else std::fprintf(stderr, "nfsu2-player: invalid DIK '%s' (use hex, e.g. 1c)\n", value.c_str());
+            }
+        }
+        if (comma == std::string::npos) break;
+        position = comma + 1;
+    }
+}
+
+InputRemap parseInputRemap() {
+    InputRemap remap;
+    parseRemapList(std::getenv("NFSU2_KEYMAP"), false, remap);
+    parseRemapList(std::getenv("NFSU2_PADMAP"), true, remap);
+    remap.log = std::getenv("NFSU2_LOG_KEYS") != nullptr;
+    if (!remap.keys.empty()) std::fprintf(stderr, "nfsu2-player: %zu key remaps\n", remap.keys.size());
+    if (!remap.pad.empty()) std::fprintf(stderr, "nfsu2-player: %zu pad remaps\n", remap.pad.size());
+    return remap;
+}
+
 } // namespace
 
 int nfsu2_linux_run(const char* executable) {
@@ -194,6 +270,13 @@ int nfsu2_linux_run(const char* executable) {
     setD3D9HostWindow(&native_window);
     setD3D9RenderSize(1280, 720);
     setGuestDisplaySize(1280, 720);
+
+    const InputRemap remap = parseInputRemap();
+    if (!remap.pad.empty()) {
+        // The user asked for pad buttons; advertise the virtual pad so the game
+        // accepts them (Android touch overlay does the same).
+        setGuestPadConnected(true);
+    }
 
     std::string status;
     std::atomic<bool> done{false};
@@ -253,10 +336,21 @@ int nfsu2_linux_run(const char* executable) {
             case SDL_EVENT_KEY_DOWN:
             case SDL_EVENT_KEY_UP: {
                 if (!event.key.repeat) {
-                    const int dik = dik_from_scancode(event.key.scancode);
+                    const bool down = event.type == SDL_EVENT_KEY_DOWN;
+                    int dik = dik_from_scancode(event.key.scancode);
+                    if (auto mapped = remap.keys.find(event.key.scancode); mapped != remap.keys.end()) {
+                        dik = mapped->second;
+                    }
+                    if (remap.log) {
+                        std::fprintf(stderr, "nfsu2-player: key %s -> DIK %02x (%s)\n",
+                                     SDL_GetScancodeName(event.key.scancode), dik,
+                                     down ? "down" : "up");
+                    }
                     if (dik != 0) {
-                        setGuestKey(static_cast<unsigned>(dik),
-                                    event.type == SDL_EVENT_KEY_DOWN);
+                        setGuestKey(static_cast<unsigned>(dik), down);
+                    }
+                    if (auto mapped = remap.pad.find(event.key.scancode); mapped != remap.pad.end()) {
+                        setGuestPadButton(static_cast<unsigned>(mapped->second), down);
                     }
                 }
                 break;

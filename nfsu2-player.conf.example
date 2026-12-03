@@ -40,6 +40,14 @@ game_root = /path/to/Need for Speed Underground 2
 # Seconds before the "no present" watchdog fires (default 30000 on desktop).
 # stall_ms = 60000
 
+# Input remapping (PC). Physical key = guest DIK (hex).
+# The graphical editor is ./build/bin/nfsu2-input.
+# keymap = e:1c,f:3b,w:c8,s:d0,a:cb,d:cd
+# Map a physical key to a virtual-pad button (A/B/X/Y/LB/RB/START/BACK).
+# padmap = e:A
+# Print each pressed key's SDL name and guest DIK (discovery aid).
+# log_keys = 1
+
 # Automated front-end test aids (off by default).
 # synthetic_keys = 1        # Enter/Escape every 5 s (only for smoke tests)
 # type_name = 1             # type "Player"+Enter

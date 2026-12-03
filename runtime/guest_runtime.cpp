@@ -1261,6 +1261,11 @@ void setGuestPad(const float axes[6],uint32_t buttons,int hatX,int hatY){
     for(unsigned i=0;i<6;++i)inputPad.axis[i]=std::max(-1.f,std::min(1.f,axes[i]));
     inputPad.buttons=buttons;inputPad.hatX=hatX;inputPad.hatY=hatY;
 }
+void setGuestPadButton(unsigned bit,bool down){
+    if(bit>=16)return;
+    std::lock_guard<std::mutex> lock(inputMutex);
+    if(down)inputPad.buttons|=1u<<bit;else inputPad.buttons&=~(1u<<bit);
+}
 void setGuestPadConnected(bool connected){
     std::lock_guard<std::mutex> lock(inputMutex);
     if(connected!=inputPadConnected)NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Gamepad %s",connected?"connected":"disconnected");

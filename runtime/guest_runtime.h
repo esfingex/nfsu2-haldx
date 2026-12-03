@@ -15,6 +15,9 @@ bool guestDrivingControls();
 // Physical gamepad seen by the game as a DirectInput joystick: axes X, Y, Z
 // (triggers), Rx, Ry, Rz in -1..1; buttons A B X Y LB RB Back Start LS RS as bits.
 void setGuestPad(const float axes[6],uint32_t buttons,int hatX,int hatY);
+// Press/release one virtual-pad button (bit 0=A, 1=B, 2=X, 3=Y, 4=LB, 5=RB,
+// 6=Back, 7=Start, 8=LS, 9=RS) without disturbing axes/hat.
+void setGuestPadButton(unsigned bit,bool down);
 void setGuestPadConnected(bool connected);
 // True while the game has the joystick acquired (then the pad stops emulating keys).
 bool guestGamepadInUse();

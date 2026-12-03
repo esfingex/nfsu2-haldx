@@ -32,6 +32,18 @@ struct InputObject {
 // stick, Rz centred; buttons A B X Y LB RB Back Start LS RS; one POV hat.
 struct InputPad {float axis[6]{};uint32_t buttons=0;int hatX=0,hatY=0;};
 InputPad inputPad;bool inputPadConnected=false;
+// A virtual pad is only advertised when the host actually has one (or the
+// Android touch overlay asks for it). NFSU2 switches prompts/actions to the
+// pad when it sees one, so a permanently-neutral phantom pad makes in-world
+// actions such as "enter shop" wait for a button that never comes.
+bool virtualPadAvailable(){
+#ifdef __ANDROID__
+    return true;
+#else
+    if(std::getenv("NFSU2_VIRTUAL_PAD"))return true;
+    return inputPadConnected;
+#endif
+}
 std::atomic<bool> padPlayStationNames{false};
 std::atomic<int> inputPadAcquired{0};
 std::array<uint8_t,16> directInputGuid(uint32_t data1){
@@ -359,7 +371,7 @@ void inputDispatch(){
     if(kind==1){
         switch(method){
         case 3:{uint32_t output=arg(2);if(!output){ret(0x80004003,4);return;}write32(output,0);
-            uint32_t device=inputGuidEquals(arg(1),keyboardGuid)?2:inputGuidEquals(arg(1),mouseGuid)?3:inputGuidEquals(arg(1),padGuid)?4:0;
+            uint32_t device=inputGuidEquals(arg(1),keyboardGuid)?2:inputGuidEquals(arg(1),mouseGuid)?3:inputGuidEquals(arg(1),padGuid)&&virtualPadAvailable()?4:0;
             if(inputGuidEquals(arg(1),padGuid))NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","DirectInput CreateDevice gamepad: %s",device?"created":"not connected");
             if(arg(3)){ret(0x80040110,4);return;}if(!device){ret(0x80070002,4);return;}
             write32(output,createInputObject(device));ret(0,4);return;}
@@ -368,7 +380,7 @@ void inputDispatch(){
             NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","DirectInput EnumDevices type=%u flags=%x gamepad=1",type,flags);
             uint32_t instance=allocate(580);
             try{for(uint32_t device:{2u,3u,4u}){
-                if(device==4&&(flags&0x100u))continue;  // no force feedback
+                if(device==4&&(!virtualPadAvailable()||(flags&0x100u)))continue;  // no phantom pad / force feedback
                 uint32_t deviceType=device==2?0x13:device==3?0x12:0x15;
                 uint32_t deviceClass=device==2?3:device==3?2:4;
                 if(type!=0&&(type!=1||device==4)&&type!=deviceClass&&(type&0xff)!=deviceType)continue;

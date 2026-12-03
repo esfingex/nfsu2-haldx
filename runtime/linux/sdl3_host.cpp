@@ -286,6 +286,11 @@ int nfsu2_linux_run(const char* executable) {
                 }
                 break;
             }
+            case SDL_EVENT_WINDOW_FOCUS_LOST:
+                // Releases held keys; otherwise a lost key-up leaves Enter or a
+                // steering key stuck and later presses are ignored.
+                clearGuestInput();
+                break;
             case SDL_EVENT_WINDOW_RESIZED:
                 window_width = event.window.data1;
                 window_height = event.window.data2;

@@ -50,6 +50,12 @@ game_root = /path/to/Need for Speed Underground 2
 # Print each pressed key's SDL name and guest DIK (discovery aid).
 # log_keys = 1
 
+# AntiMicroX .amgp profile. The player reads it directly; AntiMicroX is only
+# the editor. If AntiMicroX is running, live mode disables the reader and lets
+# AntiMicroX inject the keys; closing it switches back to the .amgp file.
+# antimicrox_profile = /home/user/Games/game.gamecontroller.amgp
+# antimicrox_live = auto   # auto | 1 (force live) | 0 (force .amgp)
+
 # Automated front-end test aids (off by default).
 # synthetic_keys = 1        # Enter/Escape every 5 s (only for smoke tests)
 # type_name = 1             # type "Player"+Enter

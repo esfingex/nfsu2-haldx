@@ -30,6 +30,7 @@ constexpr haldx::port::ConfigKey configKeys[] = {
     {"padbuttonmap", "NFSU2_PADBUTTONMAP"},
     {"gamepad", "NFSU2_GAMEPAD"},
     {"antimicrox_profile", "NFSU2_ANTIMICROX_PROFILE"},
+    {"antimicrox_live", "NFSU2_ANTIMICROX_LIVE"},
     {"auto_shot_ms", "NFSU2_AUTO_SHOT_MS"},
     {"video_driver", "SDL_VIDEODRIVER"},
     {"virtual_pad", "NFSU2_VIRTUAL_PAD"},

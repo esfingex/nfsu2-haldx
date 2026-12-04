@@ -11,6 +11,7 @@
 #include <thread>
 #include <unordered_map>
 #include <cctype>
+#include <cmath>
 #include <ctime>
 #include <filesystem>
 #include <fstream>
@@ -171,6 +172,21 @@ void send_text(const char* utf8) {
     }
 }
 
+bool antimicroxRunning() {
+    std::error_code error;
+    for (const auto& entry : std::filesystem::directory_iterator("/proc", error)) {
+        const std::string name = entry.path().filename().string();
+        if (name.empty() || !std::isdigit(static_cast<unsigned char>(name[0]))) continue;
+        std::ifstream comm(entry.path() / "comm");
+        std::string line;
+        if (std::getline(comm, line)) {
+            while (!line.empty() && (line.back() == '\n' || line.back() == '\r')) line.pop_back();
+            if (line == "antimicrox") return true;
+        }
+    }
+    return false;
+}
+
 void logKeyEvent(const char* name, int dik, bool down) {
     static std::ofstream file = [] {
         std::error_code error;
@@ -236,11 +252,24 @@ int nfsu2_linux_run(const char* executable) {
     // NFSU2_GAMEPAD=0 disables our SDL bridge so AntiMicroX (pad -> keyboard)
     // is the only input source and the game does not see the pad twice.
     const char* gamepadSetting = std::getenv("NFSU2_GAMEPAD");
-    const bool gamepadEnabled = !(gamepadSetting && std::strcmp(gamepadSetting, "0") == 0);
+    const bool gamepadAllowed = !(gamepadSetting && std::strcmp(gamepadSetting, "0") == 0);
+    const char* liveSetting = std::getenv("NFSU2_ANTIMICROX_LIVE");
+    auto liveRequested = [&] {
+        if (liveSetting != nullptr && liveSetting[0] != '\0') {
+            return std::strcmp(liveSetting, "0") != 0;
+        }
+        return antimicroxRunning();
+    };
+    bool liveMode = liveRequested();
+    bool gamepadEnabled = gamepadAllowed && !liveMode;
+    if (liveMode) {
+        std::fprintf(stderr, "nfsu2-player: AntiMicroX running -> live mode (profile reader off)\n");
+    }
     if (gamepadEnabled && !SDL_InitSubSystem(SDL_INIT_GAMEPAD)) {
         std::fprintf(stderr, "nfsu2-player: gamepad subsystem unavailable: %s\n", SDL_GetError());
     } else if (!gamepadEnabled) {
-        std::fprintf(stderr, "nfsu2-player: SDL gamepad bridge disabled (NFSU2_GAMEPAD=0)\n");
+        std::fprintf(stderr, "nfsu2-player: SDL gamepad bridge disabled%s\n",
+                     liveMode ? " (live AntiMicroX)" : " (NFSU2_GAMEPAD=0)");
     }
 
     SDL_Window* window =
@@ -321,13 +350,16 @@ int nfsu2_linux_run(const char* executable) {
         auto stamp = std::filesystem::last_write_time(profilePath, error);
         if (error) return;
         profileTime = stamp;
-        amProfile = haldx::port::loadAntimicroxProfile(profilePath);
-        if (amProfile.valid) {
+        auto next = haldx::port::loadAntimicroxProfile(profilePath);
+        if (next.valid) {
+            amProfile = std::move(next);
             std::fprintf(stderr, "nfsu2-player: AntiMicroX profile %s (%zu buttons, %zu dpad)\n",
                          profilePath.c_str(), amProfile.buttons.size(), amProfile.dpad.size());
+        } else {
+            std::fprintf(stderr, "nfsu2-player: ignoring invalid/partial profile %s\n", profilePath.c_str());
         }
     };
-    reloadProfile();
+    if (!liveMode) reloadProfile();
     auto profileChecked = std::chrono::steady_clock::now();
     if (!remap.pad.empty()) {
         // The user asked for pad buttons; advertise the virtual pad so the game
@@ -449,10 +481,12 @@ int nfsu2_linux_run(const char* executable) {
                 if (gamepadEnabled) openPad(event.gdevice.which);
                 break;
             case SDL_EVENT_GAMEPAD_REMOVED:
-                closePad();
+                if (gamepadEnabled) closePad();
                 break;
             case SDL_EVENT_GAMEPAD_AXIS_MOTION: {
-                const float value = static_cast<float>(event.gaxis.value) / 32767.0f;
+                if (!gamepadEnabled) break;
+                float value = static_cast<float>(event.gaxis.value) / 32767.0f;
+                if (std::fabs(value) < 0.10f) value = 0.0f;
                 switch (event.gaxis.axis) {
                 case SDL_GAMEPAD_AXIS_LEFTX: padAxes[0] = value; break;
                 case SDL_GAMEPAD_AXIS_LEFTY: padAxes[1] = value; break;
@@ -474,6 +508,7 @@ int nfsu2_linux_run(const char* executable) {
             }
             case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
             case SDL_EVENT_GAMEPAD_BUTTON_UP: {
+                if (!gamepadEnabled) break;
                 const bool down = event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN;
                 int antiButton = 0;
                 switch (event.gbutton.button) {
@@ -548,6 +583,7 @@ int nfsu2_linux_run(const char* executable) {
                     default: break;
                     }
                 }
+                if (padDebug && mapped) logPadState("profile", event.gbutton.button, antiButton, down);
                 if (padDebug) logPadState("button", event.gbutton.button, mapped ? -1 : antiButton, down);
                 publishPad();
                 break;
@@ -591,7 +627,41 @@ int nfsu2_linux_run(const char* executable) {
             ++key_count;
             std::fprintf(stderr, "nfsu2-player: synthetic key %u (%d)\n", key, key_count);
         }
-        if (!profilePath.empty()) {
+        {
+            const auto now = std::chrono::steady_clock::now();
+            static auto modeChecked = now;
+            if (std::chrono::duration_cast<std::chrono::milliseconds>(now - modeChecked).count() >= 1500) {
+                modeChecked = now;
+                const bool nowLive = liveRequested();
+                if (nowLive != liveMode) {
+                    liveMode = nowLive;
+                    if (liveMode) {
+                        closePad();
+                        gamepadEnabled = false;
+                        amProfile = haldx::port::AntimicroxProfile{};
+                        std::fprintf(stderr, "nfsu2-player: AntiMicroX detected -> live mode\n");
+                    } else {
+                        gamepadEnabled = gamepadAllowed;
+                        reloadProfile();
+                        int count = 0;
+                        SDL_JoystickID* ids = SDL_GetGamepads(&count);
+                        if (ids != nullptr) {
+                            if (count > 0) openPad(ids[0]);
+                            SDL_free(ids);
+                        }
+                        std::fprintf(stderr, "nfsu2-player: AntiMicroX closed -> static .amgp mode\n");
+                    }
+                } else if (!liveMode && gamepadEnabled && gamepad == nullptr) {
+                    int count = 0;
+                    SDL_JoystickID* ids = SDL_GetGamepads(&count);
+                    if (ids != nullptr) {
+                        if (count > 0) openPad(ids[0]);
+                        SDL_free(ids);
+                    }
+                }
+            }
+        }
+        if (!liveMode && !profilePath.empty()) {
             const auto now = std::chrono::steady_clock::now();
             if (std::chrono::duration_cast<std::chrono::milliseconds>(now - profileChecked).count() >= 1000) {
                 profileChecked = now;

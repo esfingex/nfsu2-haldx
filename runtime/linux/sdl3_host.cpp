@@ -269,8 +269,8 @@ void captureScreenshot(SDL_Window* window) {
     // match for the title), which is the one import can capture.
     (void)xid;
     std::string command = "wid=$(xdotool search --name 'Need for Speed' 2>/dev/null | tail -1); "
-                          "if [ -n \"$wid\" ]; then import -display " + std::string(display) +
-                          " -window \"$wid\" " + path + "; fi";
+                          "if [ -n \"$wid\" ]; then timeout 3 import -display " + std::string(display) +
+                          " -window \"$wid\" " + path + " >/dev/null 2>&1; fi";
     std::fprintf(stderr, "nfsu2-player: screenshot %s\n", path.c_str());
     if (std::system(command.c_str()) != 0) {
         std::fprintf(stderr, "nfsu2-player: screenshot command failed: %s\n", command.c_str());
@@ -309,9 +309,12 @@ int nfsu2_linux_run(const char* executable) {
     setD3D9RenderSize(1280, 720);
     setGuestDisplaySize(1280, 720);
 
+    const bool screenshotsEnabled = std::getenv("NFSU2_SCREENSHOTS") != nullptr;
     long long autoShotMs = 0;
-    if (const char* value = std::getenv("NFSU2_AUTO_SHOT_MS")) {
-        autoShotMs = std::atoll(value);
+    if (screenshotsEnabled) {
+        if (const char* value = std::getenv("NFSU2_AUTO_SHOT_MS")) {
+            autoShotMs = std::atoll(value);
+        }
     }
     auto lastShot = std::chrono::steady_clock::now();
 
@@ -379,7 +382,8 @@ int nfsu2_linux_run(const char* executable) {
                 break;
             case SDL_EVENT_KEY_DOWN:
             case SDL_EVENT_KEY_UP: {
-                if (!event.key.repeat && event.type == SDL_EVENT_KEY_DOWN &&
+                if (screenshotsEnabled && !event.key.repeat &&
+                    event.type == SDL_EVENT_KEY_DOWN &&
                     (event.key.scancode == SDL_SCANCODE_F11 ||
                      event.key.scancode == SDL_SCANCODE_F12 ||
                      event.key.scancode == SDL_SCANCODE_PRINTSCREEN)) {
@@ -478,7 +482,7 @@ int nfsu2_linux_run(const char* executable) {
         }
         for (auto& key : scripted_keys) {
             if (!key.sent && elapsed_ms >= key.at_ms) {
-                if (key.scan == 0x58) {
+                if (screenshotsEnabled && key.scan == 0x58) {
                     captureScreenshot(window);
                 }
                 setGuestKey(key.scan, true);

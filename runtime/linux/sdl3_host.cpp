@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 #include <vector>
 #include <thread>
@@ -19,6 +20,7 @@
 #include "d3d9_bridge.h"
 #include "guest_runtime.h"
 #include <haldx/port/input_remap.h>
+#include <haldx/port/antimicrox.h>
 #include "linux/anative_window.h"
 
 namespace {
@@ -231,8 +233,14 @@ int nfsu2_linux_run(const char* executable) {
         return 1;
     }
     // Gamepads are optional: a missing udev/permission must not stop the game.
-    if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD)) {
+    // NFSU2_GAMEPAD=0 disables our SDL bridge so AntiMicroX (pad -> keyboard)
+    // is the only input source and the game does not see the pad twice.
+    const char* gamepadSetting = std::getenv("NFSU2_GAMEPAD");
+    const bool gamepadEnabled = !(gamepadSetting && std::strcmp(gamepadSetting, "0") == 0);
+    if (gamepadEnabled && !SDL_InitSubSystem(SDL_INIT_GAMEPAD)) {
         std::fprintf(stderr, "nfsu2-player: gamepad subsystem unavailable: %s\n", SDL_GetError());
+    } else if (!gamepadEnabled) {
+        std::fprintf(stderr, "nfsu2-player: SDL gamepad bridge disabled (NFSU2_GAMEPAD=0)\n");
     }
 
     SDL_Window* window =
@@ -286,7 +294,7 @@ int nfsu2_linux_run(const char* executable) {
             setGuestPadConnected(false);
         }
     };
-    {
+    if (gamepadEnabled) {
         int count = 0;
         SDL_JoystickID* ids = SDL_GetGamepads(&count);
         if (ids != nullptr) {
@@ -300,6 +308,27 @@ int nfsu2_linux_run(const char* executable) {
         std::getenv("NFSU2_KEYMAP"), std::getenv("NFSU2_PADMAP"),
         std::getenv("NFSU2_PADBUTTONMAP"),
         std::getenv("NFSU2_LOG_KEYS") != nullptr);
+
+    // AntiMicroX is used as the editor; the player reads the same .amgp and
+    // injects the mapped guest keys. Reloaded when the file changes.
+    const char* profilePathRaw = std::getenv("NFSU2_ANTIMICROX_PROFILE");
+    const std::string profilePath = profilePathRaw ? profilePathRaw : "";
+    haldx::port::AntimicroxProfile amProfile;
+    std::filesystem::file_time_type profileTime{};
+    auto reloadProfile = [&] {
+        if (profilePath.empty()) return;
+        std::error_code error;
+        auto stamp = std::filesystem::last_write_time(profilePath, error);
+        if (error) return;
+        profileTime = stamp;
+        amProfile = haldx::port::loadAntimicroxProfile(profilePath);
+        if (amProfile.valid) {
+            std::fprintf(stderr, "nfsu2-player: AntiMicroX profile %s (%zu buttons, %zu dpad)\n",
+                         profilePath.c_str(), amProfile.buttons.size(), amProfile.dpad.size());
+        }
+    };
+    reloadProfile();
+    auto profileChecked = std::chrono::steady_clock::now();
     if (!remap.pad.empty()) {
         // The user asked for pad buttons; advertise the virtual pad so the game
         // accepts them (Android touch overlay does the same).
@@ -417,7 +446,7 @@ int nfsu2_linux_run(const char* executable) {
                 break;
             }
             case SDL_EVENT_GAMEPAD_ADDED:
-                openPad(event.gdevice.which);
+                if (gamepadEnabled) openPad(event.gdevice.which);
                 break;
             case SDL_EVENT_GAMEPAD_REMOVED:
                 closePad();
@@ -446,38 +475,80 @@ int nfsu2_linux_run(const char* executable) {
             case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
             case SDL_EVENT_GAMEPAD_BUTTON_UP: {
                 const bool down = event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN;
-                int bit = -1;
+                int antiButton = 0;
                 switch (event.gbutton.button) {
-                case SDL_GAMEPAD_BUTTON_SOUTH: bit = 0; break;
-                case SDL_GAMEPAD_BUTTON_EAST:  bit = 1; break;
-                case SDL_GAMEPAD_BUTTON_WEST:  bit = 2; break;
-                case SDL_GAMEPAD_BUTTON_NORTH: bit = 3; break;
-                case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER:  bit = 4; break;
-                case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: bit = 5; break;
-                case SDL_GAMEPAD_BUTTON_BACK:  bit = 6; break;
-                case SDL_GAMEPAD_BUTTON_START: bit = 7; break;
-                case SDL_GAMEPAD_BUTTON_LEFT_STICK:  bit = 8; break;
-                case SDL_GAMEPAD_BUTTON_RIGHT_STICK: bit = 9; break;
-                case SDL_GAMEPAD_BUTTON_DPAD_UP:    bit = 12; break;
-                case SDL_GAMEPAD_BUTTON_DPAD_DOWN:  bit = 13; break;
-                case SDL_GAMEPAD_BUTTON_DPAD_LEFT:  bit = 14; break;
-                case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: bit = 15; break;
+                case SDL_GAMEPAD_BUTTON_SOUTH: antiButton = 1; break;
+                case SDL_GAMEPAD_BUTTON_EAST:  antiButton = 2; break;
+                case SDL_GAMEPAD_BUTTON_WEST:  antiButton = 3; break;
+                case SDL_GAMEPAD_BUTTON_NORTH: antiButton = 4; break;
+                case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER:  antiButton = 5; break;
+                case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: antiButton = 6; break;
+                case SDL_GAMEPAD_BUTTON_BACK:  antiButton = 7; break;
+                case SDL_GAMEPAD_BUTTON_START: antiButton = 8; break;
+                case SDL_GAMEPAD_BUTTON_LEFT_STICK:  antiButton = 9; break;
+                case SDL_GAMEPAD_BUTTON_RIGHT_STICK: antiButton = 10; break;
                 default: break;
                 }
-                if (auto mapped = remap.padButtons.find(event.gbutton.button); mapped != remap.padButtons.end()) {
-                    bit = mapped->second;
-                }
-                if (bit >= 0) setPadBit(static_cast<unsigned>(bit), down);
-                // D-pad directions also drive the POV hat, independently of
-                // any button remap.
+                int dpadIndex = 0;
                 switch (event.gbutton.button) {
-                case SDL_GAMEPAD_BUTTON_DPAD_UP:    padHatY = down ? -1 : 0; break;
-                case SDL_GAMEPAD_BUTTON_DPAD_DOWN:  padHatY = down ? 1 : 0; break;
-                case SDL_GAMEPAD_BUTTON_DPAD_LEFT:  padHatX = down ? -1 : 0; break;
-                case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: padHatX = down ? 1 : 0; break;
+                case SDL_GAMEPAD_BUTTON_DPAD_UP:    dpadIndex = 1; break;
+                case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: dpadIndex = 2; break;
+                case SDL_GAMEPAD_BUTTON_DPAD_DOWN:  dpadIndex = 3; break;
+                case SDL_GAMEPAD_BUTTON_DPAD_LEFT:  dpadIndex = 4; break;
                 default: break;
                 }
-                if (padDebug) logPadState("button", event.gbutton.button, bit, down);
+                bool mapped = false;
+                if (antiButton != 0) {
+                    auto entry = amProfile.buttons.find(antiButton);
+                    if (entry != amProfile.buttons.end()) {
+                        const int dik = haldx::port::qtKeyToDik(entry->second);
+                        if (dik != 0) {
+                            setGuestKey(static_cast<unsigned>(dik), down);
+                            mapped = true;
+                        }
+                    }
+                } else if (dpadIndex != 0) {
+                    auto entry = amProfile.dpad.find(dpadIndex);
+                    if (entry != amProfile.dpad.end()) {
+                        const int dik = haldx::port::qtKeyToDik(entry->second);
+                        if (dik != 0) {
+                            setGuestKey(static_cast<unsigned>(dik), down);
+                            mapped = true;
+                        }
+                    }
+                }
+                if (!mapped) {
+                    int bit = -1;
+                    switch (event.gbutton.button) {
+                    case SDL_GAMEPAD_BUTTON_SOUTH: bit = 0; break;
+                    case SDL_GAMEPAD_BUTTON_EAST:  bit = 1; break;
+                    case SDL_GAMEPAD_BUTTON_WEST:  bit = 2; break;
+                    case SDL_GAMEPAD_BUTTON_NORTH: bit = 3; break;
+                    case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER:  bit = 4; break;
+                    case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: bit = 5; break;
+                    case SDL_GAMEPAD_BUTTON_BACK:  bit = 6; break;
+                    case SDL_GAMEPAD_BUTTON_START: bit = 7; break;
+                    case SDL_GAMEPAD_BUTTON_LEFT_STICK:  bit = 8; break;
+                    case SDL_GAMEPAD_BUTTON_RIGHT_STICK: bit = 9; break;
+                    case SDL_GAMEPAD_BUTTON_DPAD_UP:    bit = 12; break;
+                    case SDL_GAMEPAD_BUTTON_DPAD_DOWN:  bit = 13; break;
+                    case SDL_GAMEPAD_BUTTON_DPAD_LEFT:  bit = 14; break;
+                    case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: bit = 15; break;
+                    default: break;
+                    }
+                    if (auto overrideBit = remap.padButtons.find(event.gbutton.button); overrideBit != remap.padButtons.end()) {
+                        bit = overrideBit->second;
+                    }
+                    if (bit >= 0) setPadBit(static_cast<unsigned>(bit), down);
+                    switch (event.gbutton.button) {
+                    case SDL_GAMEPAD_BUTTON_DPAD_UP:    padHatY = down ? -1 : 0; break;
+                    case SDL_GAMEPAD_BUTTON_DPAD_DOWN:  padHatY = down ? 1 : 0; break;
+                    case SDL_GAMEPAD_BUTTON_DPAD_LEFT:  padHatX = down ? -1 : 0; break;
+                    case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: padHatX = down ? 1 : 0; break;
+                    default: break;
+                    }
+                }
+                if (padDebug) logPadState("button", event.gbutton.button, mapped ? -1 : antiButton, down);
                 publishPad();
                 break;
             }
@@ -519,6 +590,15 @@ int nfsu2_linux_run(const char* executable) {
             setGuestKey(key, false);
             ++key_count;
             std::fprintf(stderr, "nfsu2-player: synthetic key %u (%d)\n", key, key_count);
+        }
+        if (!profilePath.empty()) {
+            const auto now = std::chrono::steady_clock::now();
+            if (std::chrono::duration_cast<std::chrono::milliseconds>(now - profileChecked).count() >= 1000) {
+                profileChecked = now;
+                std::error_code error;
+                auto stamp = std::filesystem::last_write_time(profilePath, error);
+                if (!error && stamp != profileTime) reloadProfile();
+            }
         }
         if (autoShotMs > 0 &&
             std::chrono::duration_cast<std::chrono::milliseconds>(

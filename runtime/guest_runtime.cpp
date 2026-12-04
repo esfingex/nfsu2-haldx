@@ -251,7 +251,10 @@ void checkGuestProgressInternal() {
     static unsigned checkpoints=0;
     if((++checkpoints&63u)==0){
         auto now=std::chrono::steady_clock::now();
-        if(now>bootDeadline)throw GuestStop("CRT bring-up time budget reached at "+hex(g_cur_func));
+        if(now>bootDeadline){
+            if(lastPresentMs.load(std::memory_order_relaxed)!=0)bootDeadline=std::chrono::steady_clock::time_point::max();
+            else throw GuestStop("CRT bring-up time budget reached at "+hex(g_cur_func));
+        }
         auto slice=renderThread?std::chrono::microseconds(50000):std::chrono::microseconds(2000);
         if(now-machine.acquired>=slice&&machine.hasWaiters()){
             yieldGuestMachine();
@@ -398,6 +401,10 @@ void d3dDispatch(){
         updateDumbAIState();
         serviceGuestSound();
         lastPresentMs=steadyMs();
+        // The boot watchdog only covers CRT bring-up. Once a frame is
+        // presented the game is running; a long menu/idle session must not
+        // be aborted by the 5-minute boot budget.
+        bootDeadline=std::chrono::steady_clock::time_point::max();
         startStallWatch();
     }
     if(token==0x7e002110u){

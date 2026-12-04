@@ -33,6 +33,7 @@ std::vector<Target> targets = {
     {"Accion F1", 0x3B, "F1"},
     {"Nitrous", 0x31, "N"},
     {"Camara", 0x2E, "C"},
+    {"Mapa", 0x32, "M"},
     {"Mirar atras", 0x30, "B"},
     {"Pausa", 0x01, "Escape"},
     {"Bocina", 0x23, "H"},

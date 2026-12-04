@@ -298,6 +298,7 @@ int nfsu2_linux_run(const char* executable) {
     const bool padDebug = std::getenv("NFSU2_PAD_DEBUG") != nullptr;
     const haldx::port::InputRemap remap = haldx::port::parseInputRemap(
         std::getenv("NFSU2_KEYMAP"), std::getenv("NFSU2_PADMAP"),
+        std::getenv("NFSU2_PADBUTTONMAP"),
         std::getenv("NFSU2_LOG_KEYS") != nullptr);
     if (!remap.pad.empty()) {
         // The user asked for pad buttons; advertise the virtual pad so the game
@@ -445,28 +446,38 @@ int nfsu2_linux_run(const char* executable) {
             case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
             case SDL_EVENT_GAMEPAD_BUTTON_UP: {
                 const bool down = event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+                int bit = -1;
                 switch (event.gbutton.button) {
-                case SDL_GAMEPAD_BUTTON_SOUTH: down ? (padButtons |= 1u << 0) : (padButtons &= ~(1u << 0)); break;
-                case SDL_GAMEPAD_BUTTON_EAST:  down ? (padButtons |= 1u << 1) : (padButtons &= ~(1u << 1)); break;
-                case SDL_GAMEPAD_BUTTON_WEST:  down ? (padButtons |= 1u << 2) : (padButtons &= ~(1u << 2)); break;
-                case SDL_GAMEPAD_BUTTON_NORTH: down ? (padButtons |= 1u << 3) : (padButtons &= ~(1u << 3)); break;
-                case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER:  down ? (padButtons |= 1u << 4) : (padButtons &= ~(1u << 4)); break;
-                case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: down ? (padButtons |= 1u << 5) : (padButtons &= ~(1u << 5)); break;
-                case SDL_GAMEPAD_BUTTON_BACK:  down ? (padButtons |= 1u << 6) : (padButtons &= ~(1u << 6)); break;
-                case SDL_GAMEPAD_BUTTON_START: down ? (padButtons |= 1u << 7) : (padButtons &= ~(1u << 7)); break;
-                case SDL_GAMEPAD_BUTTON_LEFT_STICK:  down ? (padButtons |= 1u << 8) : (padButtons &= ~(1u << 8)); break;
-                case SDL_GAMEPAD_BUTTON_RIGHT_STICK: down ? (padButtons |= 1u << 9) : (padButtons &= ~(1u << 9)); break;
-                case SDL_GAMEPAD_BUTTON_DPAD_UP:
-                    padHatY = down ? -1 : 0; setPadBit(12, down); break;
-                case SDL_GAMEPAD_BUTTON_DPAD_DOWN:
-                    padHatY = down ? 1 : 0; setPadBit(13, down); break;
-                case SDL_GAMEPAD_BUTTON_DPAD_LEFT:
-                    padHatX = down ? -1 : 0; setPadBit(14, down); break;
-                case SDL_GAMEPAD_BUTTON_DPAD_RIGHT:
-                    padHatX = down ? 1 : 0; setPadBit(15, down); break;
+                case SDL_GAMEPAD_BUTTON_SOUTH: bit = 0; break;
+                case SDL_GAMEPAD_BUTTON_EAST:  bit = 1; break;
+                case SDL_GAMEPAD_BUTTON_WEST:  bit = 2; break;
+                case SDL_GAMEPAD_BUTTON_NORTH: bit = 3; break;
+                case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER:  bit = 4; break;
+                case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: bit = 5; break;
+                case SDL_GAMEPAD_BUTTON_BACK:  bit = 6; break;
+                case SDL_GAMEPAD_BUTTON_START: bit = 7; break;
+                case SDL_GAMEPAD_BUTTON_LEFT_STICK:  bit = 8; break;
+                case SDL_GAMEPAD_BUTTON_RIGHT_STICK: bit = 9; break;
+                case SDL_GAMEPAD_BUTTON_DPAD_UP:    bit = 12; break;
+                case SDL_GAMEPAD_BUTTON_DPAD_DOWN:  bit = 13; break;
+                case SDL_GAMEPAD_BUTTON_DPAD_LEFT:  bit = 14; break;
+                case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: bit = 15; break;
                 default: break;
                 }
-                if (padDebug) logPadState("button", event.gbutton.button, 0, down);
+                if (auto mapped = remap.padButtons.find(event.gbutton.button); mapped != remap.padButtons.end()) {
+                    bit = mapped->second;
+                }
+                if (bit >= 0) setPadBit(static_cast<unsigned>(bit), down);
+                // D-pad directions also drive the POV hat, independently of
+                // any button remap.
+                switch (event.gbutton.button) {
+                case SDL_GAMEPAD_BUTTON_DPAD_UP:    padHatY = down ? -1 : 0; break;
+                case SDL_GAMEPAD_BUTTON_DPAD_DOWN:  padHatY = down ? 1 : 0; break;
+                case SDL_GAMEPAD_BUTTON_DPAD_LEFT:  padHatX = down ? -1 : 0; break;
+                case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: padHatX = down ? 1 : 0; break;
+                default: break;
+                }
+                if (padDebug) logPadState("button", event.gbutton.button, bit, down);
                 publishPad();
                 break;
             }

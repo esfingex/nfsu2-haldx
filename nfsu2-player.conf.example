@@ -45,6 +45,8 @@ game_root = /path/to/Need for Speed Underground 2
 # keymap = e:1c,f:3b,w:c8,s:d0,a:cb,d:cd
 # Map a physical key to a virtual-pad button (A/B/X/Y/LB/RB/START/BACK).
 # padmap = e:A
+# Physical gamepad button -> guest pad button (A/B/X/Y/LB/RB/Back/Start/LS/RS).
+# padbuttonmap = y:6, b:0
 # Print each pressed key's SDL name and guest DIK (discovery aid).
 # log_keys = 1
 

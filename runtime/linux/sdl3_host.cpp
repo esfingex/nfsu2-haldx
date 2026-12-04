@@ -181,6 +181,17 @@ void logKeyEvent(const char* name, int dik, bool down) {
     }
 }
 
+void logPadState(const char* what, int index, int value, bool down) {
+    static std::ofstream file = [] {
+        std::error_code error;
+        const std::string directory = std::filesystem::is_directory("work", error) ? "work/" : "";
+        return std::ofstream(directory + "pad.log", std::ios::app);
+    }();
+    if (!file) return;
+    file << what << " index=" << index << " value=" << value << (down ? " down" : " up") << "\n";
+    file.flush();
+}
+
 void captureScreenshot(SDL_Window* window) {
     SDL_PropertiesID properties = SDL_GetWindowProperties(window);
     const Sint64 xid = SDL_GetNumberProperty(properties, SDL_PROP_WINDOW_X11_WINDOW_NUMBER, 0);
@@ -256,6 +267,10 @@ int nfsu2_linux_run(const char* executable) {
     auto publishPad = [&] {
         setGuestPad(padAxes, padButtons, padHatX, padHatY);
     };
+    auto setPadBit = [&](unsigned bit, bool down) {
+        if (down) padButtons |= 1u << bit;
+        else padButtons &= ~(1u << bit);
+    };
     auto openPad = [&](SDL_JoystickID id) {
         if (gamepad != nullptr) return;
         gamepad = SDL_OpenGamepad(id);
@@ -280,6 +295,7 @@ int nfsu2_linux_run(const char* executable) {
         }
     }
 
+    const bool padDebug = std::getenv("NFSU2_PAD_DEBUG") != nullptr;
     const haldx::port::InputRemap remap = haldx::port::parseInputRemap(
         std::getenv("NFSU2_KEYMAP"), std::getenv("NFSU2_PADMAP"),
         std::getenv("NFSU2_LOG_KEYS") != nullptr);
@@ -412,10 +428,17 @@ int nfsu2_linux_run(const char* executable) {
                 case SDL_GAMEPAD_AXIS_LEFTY: padAxes[1] = value; break;
                 case SDL_GAMEPAD_AXIS_RIGHTX: padAxes[3] = value; break;
                 case SDL_GAMEPAD_AXIS_RIGHTY: padAxes[4] = value; break;
-                case SDL_GAMEPAD_AXIS_LEFT_TRIGGER: padAxes[2] = -value; break;
-                case SDL_GAMEPAD_AXIS_RIGHT_TRIGGER: padAxes[2] = value; break;
+                case SDL_GAMEPAD_AXIS_LEFT_TRIGGER:
+                    padAxes[2] = -value;
+                    setPadBit(10, value > 0.5f);
+                    break;
+                case SDL_GAMEPAD_AXIS_RIGHT_TRIGGER:
+                    padAxes[2] = value;
+                    setPadBit(11, value > 0.5f);
+                    break;
                 default: break;
                 }
+                if (padDebug) logPadState("axis", event.gaxis.axis, event.gaxis.value, true);
                 publishPad();
                 break;
             }
@@ -433,12 +456,17 @@ int nfsu2_linux_run(const char* executable) {
                 case SDL_GAMEPAD_BUTTON_START: down ? (padButtons |= 1u << 7) : (padButtons &= ~(1u << 7)); break;
                 case SDL_GAMEPAD_BUTTON_LEFT_STICK:  down ? (padButtons |= 1u << 8) : (padButtons &= ~(1u << 8)); break;
                 case SDL_GAMEPAD_BUTTON_RIGHT_STICK: down ? (padButtons |= 1u << 9) : (padButtons &= ~(1u << 9)); break;
-                case SDL_GAMEPAD_BUTTON_DPAD_UP:    padHatY = down ? -1 : 0; break;
-                case SDL_GAMEPAD_BUTTON_DPAD_DOWN:  padHatY = down ? 1 : 0; break;
-                case SDL_GAMEPAD_BUTTON_DPAD_LEFT:  padHatX = down ? -1 : 0; break;
-                case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: padHatX = down ? 1 : 0; break;
+                case SDL_GAMEPAD_BUTTON_DPAD_UP:
+                    padHatY = down ? -1 : 0; setPadBit(12, down); break;
+                case SDL_GAMEPAD_BUTTON_DPAD_DOWN:
+                    padHatY = down ? 1 : 0; setPadBit(13, down); break;
+                case SDL_GAMEPAD_BUTTON_DPAD_LEFT:
+                    padHatX = down ? -1 : 0; setPadBit(14, down); break;
+                case SDL_GAMEPAD_BUTTON_DPAD_RIGHT:
+                    padHatX = down ? 1 : 0; setPadBit(15, down); break;
                 default: break;
                 }
+                if (padDebug) logPadState("button", event.gbutton.button, 0, down);
                 publishPad();
                 break;
             }

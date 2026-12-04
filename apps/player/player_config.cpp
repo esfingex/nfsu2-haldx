@@ -26,6 +26,7 @@ constexpr haldx::port::ConfigKey configKeys[] = {
     {"keymap", "NFSU2_KEYMAP"},
     {"padmap", "NFSU2_PADMAP"},
     {"log_keys", "NFSU2_LOG_KEYS"},
+    {"pad_debug", "NFSU2_PAD_DEBUG"},
     {"auto_shot_ms", "NFSU2_AUTO_SHOT_MS"},
     {"video_driver", "SDL_VIDEODRIVER"},
     {"virtual_pad", "NFSU2_VIRTUAL_PAD"},

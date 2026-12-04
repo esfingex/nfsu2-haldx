@@ -29,6 +29,7 @@ constexpr haldx::port::ConfigKey configKeys[] = {
     {"pad_debug", "NFSU2_PAD_DEBUG"},
     {"padbuttonmap", "NFSU2_PADBUTTONMAP"},
     {"gamepad", "NFSU2_GAMEPAD"},
+    {"no_network", "NFSU2_NO_NETWORK"},
     {"antimicrox_profile", "NFSU2_ANTIMICROX_PROFILE"},
     {"antimicrox_live", "NFSU2_ANTIMICROX_LIVE"},
     {"auto_shot_ms", "NFSU2_AUTO_SHOT_MS"},

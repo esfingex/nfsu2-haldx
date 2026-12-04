@@ -1,5 +1,19 @@
 // SPDX-License-Identifier: MIT
 // DirectInput 8 ANSI ABI. Guest pointers and vtables remain 32-bit offsets.
+#include <fstream>
+#include <cstdarg>
+inline void inputActionLog(const char* format,...){
+    static std::ofstream file=[]{
+        std::error_code error;
+        const bool hasWork=std::filesystem::is_directory("work",error);
+        return std::ofstream((hasWork?"work/":"")+std::string("action.log"),std::ios::app);
+    }();
+    if(!file)return;
+    char buffer[512];va_list args;va_start(args,format);
+    std::vsnprintf(buffer,sizeof(buffer),format,args);va_end(args);
+    file<<buffer<<"\n";file.flush();
+}
+inline bool loggedActionScan(unsigned scan){return scan==0x01||scan==0x0f||scan==0x1c||scan==0x32;}
 constexpr uint32_t inputMethodBase=0x7d000000;
 constexpr uint32_t diInvalid=0x80070057,diNotAcquired=0x8007000c;
 std::mutex inputMutex;
@@ -441,6 +455,11 @@ void inputDispatch(){
             else *static_cast<uint8_t*>(ptr(arg(2)+item.offset,1))=inputMouseButtons[index];
         }
         if(kind==3)inputMouseX=inputMouseY=inputMouseZ=0;
+        if(kind==2){static auto lastLog=std::chrono::steady_clock::now();auto now=std::chrono::steady_clock::now();
+            if(std::chrono::duration_cast<std::chrono::milliseconds>(now-lastLog).count()>=500){
+                bool any=false;for(unsigned scan:{1u,0x0fu,0x1cu,0x32u})if(inputKeys[scan])any=true;
+                if(any){lastLog=now;inputActionLog("state size=%u M=%02x Enter=%02x Esc=%02x Tab=%02x",object.size,inputKeys[0x32],inputKeys[0x1c],inputKeys[0x01],inputKeys[0x0f]);}
+            }}
         ret(0,3);return;}
     case 10:{uint32_t bytes=arg(1),out=arg(2),count=arg(3),flags=arg(4);
         if(!object.bufferSize){ret(0x80040207,5);return;}if(!object.acquired){ret(diNotAcquired,5);return;}
@@ -451,6 +470,7 @@ void inputDispatch(){
         for(auto event:inputKeyEvents){if(event.sequence<=object.sequence)continue;
             for(auto item:object.format){if(((item.type>>8)&0xffff)!=event.scan)continue;
                 if(object.pending.size()>=object.bufferSize){object.pending.pop_front();object.overflow=true;}
+                if(loggedActionScan(event.scan))inputActionLog("data scan=%02x offset=%u data=%02x user=%u size=%u buffer=%u",event.scan,item.offset,event.data,item.user,object.size,object.bufferSize);
                 object.pending.push_back({item.offset,event.data,event.time,uint32_t(event.sequence),item.user});
             }
         }object.sequence=inputSequence;

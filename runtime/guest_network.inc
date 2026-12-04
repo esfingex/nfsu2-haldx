@@ -305,6 +305,7 @@ void socketAccept(){
     ret(net::newHandle(fd,inherit),3);
 }
 void socketConnect(){
+    if(std::getenv("NFSU2_NO_NETWORK")){lastError=10061;ret(net::socketError,3);return;} // WSAECONNREFUSED
     uint32_t handle=arg(0);
     auto* socket=net::find(handle);if(!socket){ret(net::fail(net::wsaEnotsock),3);return;}
     sockaddr_storage address;socklen_t length=net::guestAddress(arg(1),arg(2),address);
@@ -601,6 +602,7 @@ void socketSelect(){
 }
 // gethostbyname: one guest HOSTENT {name, aliases, short type, short length, addr_list}.
 void hostByName(){
+    if(std::getenv("NFSU2_NO_NETWORK")){lastError=net::wsaHostNotFound;ret(0,1);return;}
     std::string requested=guestString(arg(0)),name=lower(requested);
     std::vector<in_addr> addresses;
     if(net::localName(name))addresses=net::interfaceAddresses(name=="localhost");

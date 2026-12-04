@@ -288,9 +288,13 @@ int nfsu2_linux_run(const char* executable) {
     // The shipped DXVK Native build contains the SDL3 WSI.
     setenv("DXVK_WSI_DRIVER", "SDL3", 1);
 
-    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_GAMEPAD)) {
+    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) {
         std::fprintf(stderr, "nfsu2-player: SDL_Init failed: %s\n", SDL_GetError());
         return 1;
+    }
+    // Gamepads are optional: a missing udev/permission must not stop the game.
+    if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD)) {
+        std::fprintf(stderr, "nfsu2-player: gamepad subsystem unavailable: %s\n", SDL_GetError());
     }
 
     SDL_Window* window =

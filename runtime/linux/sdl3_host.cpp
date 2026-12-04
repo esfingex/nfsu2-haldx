@@ -187,6 +187,18 @@ bool antimicroxRunning() {
     return false;
 }
 
+void logFocus(const char* what) {
+    static std::ofstream file = [] {
+        std::error_code error;
+        const std::string directory = std::filesystem::is_directory("work", error) ? "work/" : "";
+        return std::ofstream(directory + "input.log", std::ios::app);
+    }();
+    if (file) {
+        file << what << "\n";
+        file.flush();
+    }
+}
+
 void logKeyEvent(const char* name, int dik, bool down) {
     static std::ofstream file = [] {
         std::error_code error;
@@ -255,15 +267,20 @@ int nfsu2_linux_run(const char* executable) {
     const bool gamepadAllowed = !(gamepadSetting && std::strcmp(gamepadSetting, "0") == 0);
     const char* liveSetting = std::getenv("NFSU2_ANTIMICROX_LIVE");
     auto liveRequested = [&] {
+        // AntiMicroX is the editor: by default the player reads the .amgp
+        // itself. Live mode (AntiMicroX injecting) is opt-in so a running
+        // editor does not silently disable the game's own input.
         if (liveSetting != nullptr && liveSetting[0] != '\0') {
             return std::strcmp(liveSetting, "0") != 0;
         }
-        return antimicroxRunning();
+        return false;
     };
     bool liveMode = liveRequested();
     bool gamepadEnabled = gamepadAllowed && !liveMode;
     if (liveMode) {
-        std::fprintf(stderr, "nfsu2-player: AntiMicroX running -> live mode (profile reader off)\n");
+        std::fprintf(stderr, "nfsu2-player: live AntiMicroX mode (profile reader off)\n");
+    } else if (antimicroxRunning()) {
+        std::fprintf(stderr, "nfsu2-player: WARNING AntiMicroX is running; close it or set antimicrox_live=1 to avoid double input\n");
     }
     if (gamepadEnabled && !SDL_InitSubSystem(SDL_INIT_GAMEPAD)) {
         std::fprintf(stderr, "nfsu2-player: gamepad subsystem unavailable: %s\n", SDL_GetError());
@@ -591,7 +608,11 @@ int nfsu2_linux_run(const char* executable) {
             case SDL_EVENT_WINDOW_FOCUS_LOST:
                 // Releases held keys; otherwise a lost key-up leaves Enter or a
                 // steering key stuck and later presses are ignored.
+                logFocus("focus lost");
                 clearGuestInput();
+                break;
+            case SDL_EVENT_WINDOW_FOCUS_GAINED:
+                logFocus("focus gained");
                 break;
             case SDL_EVENT_WINDOW_RESIZED:
                 window_width = event.window.data1;

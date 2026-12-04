@@ -18,6 +18,7 @@
 
 #include "d3d9_bridge.h"
 #include "guest_runtime.h"
+#include <haldx/port/input_remap.h>
 #include "linux/anative_window.h"
 
 namespace {
@@ -168,80 +169,6 @@ void send_text(const char* utf8) {
     }
 }
 
-std::string trimCopy(std::string value) {
-    size_t first = 0;
-    while (first < value.size() && std::isspace(static_cast<unsigned char>(value[first]))) ++first;
-    size_t last = value.size();
-    while (last > first && std::isspace(static_cast<unsigned char>(value[last - 1]))) --last;
-    return value.substr(first, last - first);
-}
-
-int padButtonFromName(const std::string& name) {
-    const std::string upper = [&] {
-        std::string result = name;
-        for (char& c : result) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-        return result;
-    }();
-    if (upper == "A") return 0;
-    if (upper == "B") return 1;
-    if (upper == "X") return 2;
-    if (upper == "Y") return 3;
-    if (upper == "LB") return 4;
-    if (upper == "RB") return 5;
-    if (upper == "BACK") return 6;
-    if (upper == "START") return 7;
-    if (upper == "LS") return 8;
-    if (upper == "RS") return 9;
-    return -1;
-}
-
-struct InputRemap {
-    std::unordered_map<int, int> keys; // physical SDL scancode -> guest DIK
-    std::unordered_map<int, int> pad;  // physical SDL scancode -> pad button bit
-    bool log = false;
-};
-
-void parseRemapList(const char* text, bool pad, InputRemap& remap) {
-    if (text == nullptr) return;
-    std::string rest(text);
-    size_t position = 0;
-    while (position < rest.size()) {
-        const size_t comma = rest.find(',', position);
-        const std::string entry = rest.substr(position, comma == std::string::npos ? std::string::npos : comma - position);
-        const size_t colon = entry.find(':');
-        if (colon != std::string::npos) {
-            const std::string name = trimCopy(entry.substr(0, colon));
-            const std::string value = trimCopy(entry.substr(colon + 1));
-            const SDL_Scancode scancode = SDL_GetScancodeFromName(name.c_str());
-            if (scancode == SDL_SCANCODE_UNKNOWN) {
-                std::fprintf(stderr, "nfsu2-player: unknown key name '%s' in %s\n",
-                             name.c_str(), pad ? "padmap" : "keymap");
-            } else if (pad) {
-                const int button = padButtonFromName(value);
-                if (button >= 0) remap.pad[scancode] = button;
-                else std::fprintf(stderr, "nfsu2-player: unknown pad button '%s'\n", value.c_str());
-            } else {
-                char* end = nullptr;
-                const unsigned long dik = std::strtoul(value.c_str(), &end, 16);
-                if (end != value.c_str() && dik > 0 && dik < 256) remap.keys[scancode] = static_cast<int>(dik);
-                else std::fprintf(stderr, "nfsu2-player: invalid DIK '%s' (use hex, e.g. 1c)\n", value.c_str());
-            }
-        }
-        if (comma == std::string::npos) break;
-        position = comma + 1;
-    }
-}
-
-InputRemap parseInputRemap() {
-    InputRemap remap;
-    parseRemapList(std::getenv("NFSU2_KEYMAP"), false, remap);
-    parseRemapList(std::getenv("NFSU2_PADMAP"), true, remap);
-    remap.log = std::getenv("NFSU2_LOG_KEYS") != nullptr;
-    if (!remap.keys.empty()) std::fprintf(stderr, "nfsu2-player: %zu key remaps\n", remap.keys.size());
-    if (!remap.pad.empty()) std::fprintf(stderr, "nfsu2-player: %zu pad remaps\n", remap.pad.size());
-    return remap;
-}
-
 void logKeyEvent(const char* name, int dik, bool down) {
     static std::ofstream file = [] {
         std::error_code error;
@@ -353,7 +280,9 @@ int nfsu2_linux_run(const char* executable) {
         }
     }
 
-    const InputRemap remap = parseInputRemap();
+    const haldx::port::InputRemap remap = haldx::port::parseInputRemap(
+        std::getenv("NFSU2_KEYMAP"), std::getenv("NFSU2_PADMAP"),
+        std::getenv("NFSU2_LOG_KEYS") != nullptr);
     if (!remap.pad.empty()) {
         // The user asked for pad buttons; advertise the virtual pad so the game
         // accepts them (Android touch overlay does the same).

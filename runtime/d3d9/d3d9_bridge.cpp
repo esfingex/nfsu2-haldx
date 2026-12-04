@@ -58,7 +58,7 @@ namespace {
 constexpr uint32_t methodBase=0x7e000000;
 enum class Kind:uint32_t {D3D9=1,Device=2,Texture=3,Cube=4,Surface=5,VertexBuffer=6,IndexBuffer=7,
     VertexShader=8,PixelShader=9,Declaration=10,StateBlock=11,Query=12,SwapChain=13,VolumeTexture=14,Volume=15};
-struct Object {IUnknown* native;Kind kind;uint32_t references=1;CompressedView compressed;uint32_t parent=0;uint32_t children=0;};
+struct Object {IUnknown* native;Kind kind;uint32_t references=1;CompressedView compressed;uint32_t parent=0;uint32_t children=0;bool losable=false;};
 std::unordered_map<uint32_t,Object> objects;
 // Multi-slot MRU cache to avoid hash table lookups when alternating between
 // device, active textures, vertex buffers, and index buffers (~40k calls/frame).
@@ -362,9 +362,10 @@ void attachTextureSurface(uint32_t texture,uint32_t surface){
 // Underground 2 copies its initial depth surface from 0x870854 into the first
 // render surface descriptor at 0x86e774, then releases both on device Reset.
 // The copy does not call AddRef, so account for that owned descriptor here.
+uint32_t g_retainedDepthAddress=0;
 void retainInitialDepthDescriptor(uint32_t outputAddress,uint32_t surfaceAddress){
     if(outputAddress!=0x870854||!surfaceAddress)return;
-    auto& surface=objects.at(surfaceAddress);surface.native->AddRef();++surface.references;
+    auto& surface=objects.at(surfaceAddress);surface.native->AddRef();++surface.references;g_retainedDepthAddress=surfaceAddress;
 }
 float floatValue(uint32_t bits){float value;std::memcpy(&value,&bits,4);return value;}
 uint32_t floatBits(float value){uint32_t bits;std::memcpy(&bits,&value,4);return bits;}
@@ -820,7 +821,7 @@ uint32_t dispatchGuestD3D9(uint32_t token,const uint32_t* args,uint32_t* argumen
             if(s_rs_reset) s_rs_reset();
             status = device->Reset(&p);
             if(status == D3DERR_INVALIDCALL){
-                unsigned textures=0,cubes=0,surfaces=0,others=0;
+                unsigned textures=0,cubes=0,surfaces=0,others=0,losables=0,logged=0;
                 for(const auto& item:objects){
                     switch(item.second.kind){
                     case Kind::Texture:++textures;break;
@@ -828,11 +829,29 @@ uint32_t dispatchGuestD3D9(uint32_t token,const uint32_t* args,uint32_t* argumen
                     case Kind::Surface:++surfaces;break;
                     default:++others;break;
                     }
+                    if(item.second.losable){
+                        ++losables;
+                        if(logged++<8)NFS_RUNTIME_LOG(ANDROID_LOG_WARN,"NFSU2","D3D9 alive losable kind=%u address=%08x guestRefs=%u",uint32_t(item.second.kind),item.first,item.second.references);
+                    }
                 }
-                NFS_RUNTIME_LOG(ANDROID_LOG_WARN,"NFSU2","D3D9 Reset ignored: alive objects textures=%u cubes=%u surfaces=%u others=%u",textures,cubes,surfaces,others);
-                // DXVK still counts a losable resource; keep the current
-                // swapchain instead of letting the game retry forever.
-                status = D3D_OK;
+                NFS_RUNTIME_LOG(ANDROID_LOG_WARN,"NFSU2","D3D9 Reset failed: alive textures=%u cubes=%u surfaces=%u others=%u losables=%u",textures,cubes,surfaces,others,losables);
+                // The initial depth descriptor is AddRef'd manually; release
+                // that extra reference and retry once so the device can reset.
+                if(g_retainedDepthAddress){
+                    auto depth=objects.find(g_retainedDepthAddress);
+                    if(depth!=objects.end()&&depth->second.references>1){
+                        depth->second.native->Release();
+                        --depth->second.references;
+                        NFS_RUNTIME_LOG(ANDROID_LOG_WARN,"NFSU2","D3D9 released retained depth %08x before Reset",g_retainedDepthAddress);
+                        status = device->Reset(&p);
+                    }
+                    g_retainedDepthAddress=0;
+                }
+                if(status == D3DERR_INVALIDCALL){
+                    // Still a game-owned losable resource: keep the current
+                    // swapchain instead of letting the game retry forever.
+                    status = D3D_OK;
+                }
             }
             deviceResetPending = (status == D3DERR_DEVICELOST);
             NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","D3D9 Reset backbuffer %ux%u result=%08x",p.BackBufferWidth,p.BackBufferHeight,uint32_t(status));return status;}
@@ -842,6 +861,7 @@ uint32_t dispatchGuestD3D9(uint32_t token,const uint32_t* args,uint32_t* argumen
             uint32_t address=SUCCEEDED(status)?wrap(texture,Kind::Texture):0;
             {static std::set<uint64_t> seen;uint64_t key=(uint64_t(args[5])<<32)^(uint64_t(args[1])<<16)^uint64_t(args[2]);
              if(seen.insert(key).second){NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","D3D9 CreateTexture %ux%u levels=%u usage=%08x format=%u pool=%u status=%08x address=%08x",args[1],args[2],args[3],args[4],args[5],args[6],uint32_t(status),address);}}
+            if(address){objects.at(address).losable=(args[6]==0)||(args[4]&(D3DUSAGE_RENDERTARGET|D3DUSAGE_DEPTHSTENCIL));}
             if(address&&format!=original){objects.at(address).compressed.texture=std::make_shared<CompressedTexture>(original,args[1],args[2],texture->GetLevelCount(),1);NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","CPU DXT fallback texture %ux%u format=%u",args[1],args[2],original);}
             write(args[7],address);return status;}
         case 25:{*argumentCount=8;if(args[7])throw std::runtime_error("Shared cube handle pending");if(!args[6])return D3DERR_INVALIDCALL;
@@ -849,6 +869,7 @@ uint32_t dispatchGuestD3D9(uint32_t token,const uint32_t* args,uint32_t* argumen
             HRESULT status=device->CreateCubeTexture(args[1],args[2],args[3],format,static_cast<D3DPOOL>(args[5]),&texture,nullptr);
             NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","D3D9 CreateCubeTexture edge=%u levels=%u usage=%08x format=%u nativeFormat=%u pool=%u status=%08x output=%08x",args[1],args[2],args[3],unsigned(original),unsigned(format),args[5],uint32_t(status),args[6]);
             uint32_t address=SUCCEEDED(status)?wrap(texture,Kind::Cube):0;
+            if(address){objects.at(address).losable=(args[5]==0)||(args[3]&(D3DUSAGE_RENDERTARGET|D3DUSAGE_DEPTHSTENCIL));}
             if(address&&format!=original)objects.at(address).compressed.texture=std::make_shared<CompressedTexture>(original,args[1],args[1],texture->GetLevelCount(),6);
             write(args[6],address);return status;}
 #include "d3d9_device_methods.inc"

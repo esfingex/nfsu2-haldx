@@ -726,7 +726,29 @@ uint32_t dispatchGuestD3D9(uint32_t token,const uint32_t* args,uint32_t* argumen
         auto nativeReferences=object->Release();uint32_t references=--entry->references;
         if(kind==5)NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Surface Release object=%08x guestRefs=%u nativeRefs=%u",args[0],references,uint32_t(nativeReferences));
         if(!references){
-            if(entry->children)return uint32_t(nativeReferences);
+            if(entry->children){
+                // A texture/cube was released while some GetSurfaceLevel /
+                // GetCubeMapSurface wrappers were still alive. Keeping the
+                // parent wrapper made DXVK count it as a losable resource and
+                // blocked Device Reset. The game invalidates those subresources
+                // on Reset anyway, so drop the orphan children and the parent.
+                std::vector<uint32_t> children;
+                for(const auto& item:objects)if(item.second.parent==args[0])children.push_back(item.first);
+                for(uint32_t child:children){
+                    auto childEntry=objects.find(child);
+                    if(childEntry!=objects.end()){
+                        childEntry->second.native->Release();
+                        retireGuestObject(child);
+                    }
+                }
+                auto parent=entry->parent;
+                retireGuestObject(args[0]);
+                if(parent){
+                    auto owner=objects.find(parent);
+                    if(owner!=objects.end()&&!--owner->second.children&&!owner->second.references)retireGuestObject(parent);
+                }
+                return 0;
+            }
             auto parent=entry->parent;retireGuestObject(args[0]);
             if(parent){auto owner=objects.find(parent);if(owner!=objects.end()&&!--owner->second.children&&!owner->second.references)retireGuestObject(parent);}
         }

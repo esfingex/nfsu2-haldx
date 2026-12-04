@@ -11,7 +11,8 @@ inline void inputActionLog(const char* format,...){
     if(!file)return;
     char buffer[512];va_list args;va_start(args,format);
     std::vsnprintf(buffer,sizeof(buffer),format,args);va_end(args);
-    file<<buffer<<"\n";file.flush();
+    const auto now=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+    file<<now<<" "<<buffer<<"\n";file.flush();
 }
 inline bool loggedActionScan(unsigned scan){return scan==0x01||scan==0x0f||scan==0x1c||scan==0x32;}
 constexpr uint32_t inputMethodBase=0x7d000000;

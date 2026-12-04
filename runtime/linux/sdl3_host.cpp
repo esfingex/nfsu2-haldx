@@ -194,7 +194,9 @@ void logFocus(const char* what) {
         return std::ofstream(directory + "input.log", std::ios::app);
     }();
     if (file) {
-        file << what << "\n";
+        const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count();
+        file << now << " " << what << "\n";
         file.flush();
     }
 }
@@ -206,7 +208,9 @@ void logKeyEvent(const char* name, int dik, bool down) {
         return std::ofstream(directory + "input.log", std::ios::app);
     }();
     if (file) {
-        file << (down ? "down " : "up   ") << name << " DIK " << std::hex << dik << std::dec << "\n";
+        const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count();
+        file << now << " " << (down ? "down " : "up   ") << name << " DIK " << std::hex << dik << std::dec << "\n";
         file.flush();
     }
 }
@@ -305,7 +309,8 @@ int nfsu2_linux_run(const char* executable) {
     setD3D9RenderSize(1280, 720);
     setGuestDisplaySize(1280, 720);
 
-    const bool screenshotsEnabled = std::getenv("NFSU2_SCREENSHOTS") != nullptr;
+    const bool screenshotsEnabled = std::getenv("NFSU2_SCREENSHOTS") != nullptr ||
+                                    std::getenv("NFSU2_AUTO_SHOT_MS") != nullptr;
     long long autoShotMs = 0;
     if (screenshotsEnabled) {
         if (const char* value = std::getenv("NFSU2_AUTO_SHOT_MS")) {

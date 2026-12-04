@@ -288,7 +288,7 @@ int nfsu2_linux_run(const char* executable) {
     // The shipped DXVK Native build contains the SDL3 WSI.
     setenv("DXVK_WSI_DRIVER", "SDL3", 1);
 
-    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) {
+    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_GAMEPAD)) {
         std::fprintf(stderr, "nfsu2-player: SDL_Init failed: %s\n", SDL_GetError());
         return 1;
     }
@@ -317,6 +317,37 @@ int nfsu2_linux_run(const char* executable) {
         }
     }
     auto lastShot = std::chrono::steady_clock::now();
+
+    SDL_Gamepad* gamepad = nullptr;
+    float padAxes[6] = {0, 0, 0, 0, 0, 0};
+    uint32_t padButtons = 0;
+    int padHatX = 0, padHatY = 0;
+    auto publishPad = [&] {
+        setGuestPad(padAxes, padButtons, padHatX, padHatY);
+    };
+    auto openPad = [&](SDL_JoystickID id) {
+        if (gamepad != nullptr) return;
+        gamepad = SDL_OpenGamepad(id);
+        if (gamepad != nullptr) {
+            setGuestPadConnected(true);
+            std::fprintf(stderr, "nfsu2-player: gamepad %s\n", SDL_GetGamepadName(gamepad));
+        }
+    };
+    auto closePad = [&] {
+        if (gamepad != nullptr) {
+            SDL_CloseGamepad(gamepad);
+            gamepad = nullptr;
+            setGuestPadConnected(false);
+        }
+    };
+    {
+        int count = 0;
+        SDL_JoystickID* ids = SDL_GetGamepads(&count);
+        if (ids != nullptr) {
+            if (count > 0) openPad(ids[0]);
+            SDL_free(ids);
+        }
+    }
 
     const InputRemap remap = parseInputRemap();
     if (!remap.pad.empty()) {
@@ -433,6 +464,49 @@ int nfsu2_linux_run(const char* executable) {
                 } else if (event.button.button == SDL_BUTTON_MIDDLE) {
                     setGuestPointerMiddle(x, y, down ? 0 : 2, 0, 0);
                 }
+                break;
+            }
+            case SDL_EVENT_GAMEPAD_ADDED:
+                openPad(event.gdevice.which);
+                break;
+            case SDL_EVENT_GAMEPAD_REMOVED:
+                closePad();
+                break;
+            case SDL_EVENT_GAMEPAD_AXIS_MOTION: {
+                const float value = static_cast<float>(event.gaxis.value) / 32767.0f;
+                switch (event.gaxis.axis) {
+                case SDL_GAMEPAD_AXIS_LEFTX: padAxes[0] = value; break;
+                case SDL_GAMEPAD_AXIS_LEFTY: padAxes[1] = value; break;
+                case SDL_GAMEPAD_AXIS_RIGHTX: padAxes[3] = value; break;
+                case SDL_GAMEPAD_AXIS_RIGHTY: padAxes[4] = value; break;
+                case SDL_GAMEPAD_AXIS_LEFT_TRIGGER: padAxes[2] = -value; break;
+                case SDL_GAMEPAD_AXIS_RIGHT_TRIGGER: padAxes[2] = value; break;
+                default: break;
+                }
+                publishPad();
+                break;
+            }
+            case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+            case SDL_EVENT_GAMEPAD_BUTTON_UP: {
+                const bool down = event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+                switch (event.gbutton.button) {
+                case SDL_GAMEPAD_BUTTON_SOUTH: down ? (padButtons |= 1u << 0) : (padButtons &= ~(1u << 0)); break;
+                case SDL_GAMEPAD_BUTTON_EAST:  down ? (padButtons |= 1u << 1) : (padButtons &= ~(1u << 1)); break;
+                case SDL_GAMEPAD_BUTTON_WEST:  down ? (padButtons |= 1u << 2) : (padButtons &= ~(1u << 2)); break;
+                case SDL_GAMEPAD_BUTTON_NORTH: down ? (padButtons |= 1u << 3) : (padButtons &= ~(1u << 3)); break;
+                case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER:  down ? (padButtons |= 1u << 4) : (padButtons &= ~(1u << 4)); break;
+                case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: down ? (padButtons |= 1u << 5) : (padButtons &= ~(1u << 5)); break;
+                case SDL_GAMEPAD_BUTTON_BACK:  down ? (padButtons |= 1u << 6) : (padButtons &= ~(1u << 6)); break;
+                case SDL_GAMEPAD_BUTTON_START: down ? (padButtons |= 1u << 7) : (padButtons &= ~(1u << 7)); break;
+                case SDL_GAMEPAD_BUTTON_LEFT_STICK:  down ? (padButtons |= 1u << 8) : (padButtons &= ~(1u << 8)); break;
+                case SDL_GAMEPAD_BUTTON_RIGHT_STICK: down ? (padButtons |= 1u << 9) : (padButtons &= ~(1u << 9)); break;
+                case SDL_GAMEPAD_BUTTON_DPAD_UP:    padHatY = down ? -1 : 0; break;
+                case SDL_GAMEPAD_BUTTON_DPAD_DOWN:  padHatY = down ? 1 : 0; break;
+                case SDL_GAMEPAD_BUTTON_DPAD_LEFT:  padHatX = down ? -1 : 0; break;
+                case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: padHatX = down ? 1 : 0; break;
+                default: break;
+                }
+                publishPad();
                 break;
             }
             case SDL_EVENT_WINDOW_FOCUS_LOST:

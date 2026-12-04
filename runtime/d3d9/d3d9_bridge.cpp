@@ -643,6 +643,10 @@ uint32_t dispatchGuestD3D9(uint32_t token,const uint32_t* args,uint32_t* argumen
     if(!entry||static_cast<uint32_t>(entry->kind)!=kind){
         NFS_RUNTIME_LOG(ANDROID_LOG_ERROR,"NFSU2","Invalid D3D9 COM call object=%08x token=%08x kind=%u method=%u actualKind=%u",args[0],token,kind,method,
             entry?static_cast<uint32_t>(entry->kind):0);
+        // D3D9 refcounts can outlive our guest wrapper (state blocks are
+        // invalidated by Reset, surfaces are kept by parents). A stale
+        // Release/AddRef must not stop the whole guest.
+        if(method==1||method==2)return 0;
         throw std::runtime_error("Invalid guest D3D9 COM object");
     }
     auto object=entry->native;
@@ -815,6 +819,21 @@ uint32_t dispatchGuestD3D9(uint32_t token,const uint32_t* args,uint32_t* argumen
             static auto s_rs_reset = reinterpret_cast<void(*)()>(dlsym(RTLD_DEFAULT,"nfs_rain_splatter_reset"));
             if(s_rs_reset) s_rs_reset();
             status = device->Reset(&p);
+            if(status == D3DERR_INVALIDCALL){
+                unsigned textures=0,cubes=0,surfaces=0,others=0;
+                for(const auto& item:objects){
+                    switch(item.second.kind){
+                    case Kind::Texture:++textures;break;
+                    case Kind::Cube:++cubes;break;
+                    case Kind::Surface:++surfaces;break;
+                    default:++others;break;
+                    }
+                }
+                NFS_RUNTIME_LOG(ANDROID_LOG_WARN,"NFSU2","D3D9 Reset ignored: alive objects textures=%u cubes=%u surfaces=%u others=%u",textures,cubes,surfaces,others);
+                // DXVK still counts a losable resource; keep the current
+                // swapchain instead of letting the game retry forever.
+                status = D3D_OK;
+            }
             deviceResetPending = (status == D3DERR_DEVICELOST);
             NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","D3D9 Reset backbuffer %ux%u result=%08x",p.BackBufferWidth,p.BackBufferHeight,uint32_t(status));return status;}
         case 23:{*argumentCount=9;if(args[8])throw std::runtime_error("Shared texture handle pending");if(!args[7])return D3DERR_INVALIDCALL;

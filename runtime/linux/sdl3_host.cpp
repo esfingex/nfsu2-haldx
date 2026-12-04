@@ -264,17 +264,13 @@ void captureScreenshot(SDL_Window* window) {
     const auto stamp = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::system_clock::now().time_since_epoch()).count();
     const std::string path = directory + "screenshot-" + std::to_string(stamp) + ".png";
-    std::string command;
-    if (xid != 0) {
-        command = std::string("import -display ") + display + " -window " + std::to_string(xid) + " " + path;
-    } else {
-        int x = 0, y = 0, width = 0, height = 0;
-        SDL_GetWindowPosition(window, &x, &y);
-        SDL_GetWindowSize(window, &width, &height);
-        command = "ffmpeg -loglevel error -y -f x11grab -video_size " + std::to_string(width) + "x" +
-                  std::to_string(height) + " -i " + display + ".0+" + std::to_string(x) + "," +
-                  std::to_string(y) + " -frames:v 1 " + path;
-    }
+    // DXVK presents through Vulkan and the SDL top-level/frame reads back
+    // black or off-screen. xdotool finds the visible client window (the last
+    // match for the title), which is the one import can capture.
+    (void)xid;
+    std::string command = "wid=$(xdotool search --name 'Need for Speed' 2>/dev/null | tail -1); "
+                          "if [ -n \"$wid\" ]; then import -display " + std::string(display) +
+                          " -window \"$wid\" " + path + "; fi";
     std::fprintf(stderr, "nfsu2-player: screenshot %s\n", path.c_str());
     if (std::system(command.c_str()) != 0) {
         std::fprintf(stderr, "nfsu2-player: screenshot command failed: %s\n", command.c_str());

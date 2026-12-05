@@ -11,6 +11,10 @@ haldx_console="${HALD_X_CONSOLE:-../haldx/build/release/bin/haldx-console}"
 cmake -S . -B build -DCMAKE_PREFIX_PATH="$haldx_prefix"
 cmake --build build --parallel
 
+if [[ -f build/bin/nfsu2-player ]]; then
+    ctest --test-dir build --output-on-failure
+fi
+
 if [[ ! -x "$haldx_console" ]]; then
     echo "check: haldx-console not found at $haldx_console" >&2
     echo "       install haldx or set HALD_X_CONSOLE" >&2

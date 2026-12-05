@@ -177,4 +177,7 @@ if(NFSU2_WITH_RUNTIME AND NFSU2_BUILD_PLAYER AND UNIX AND NOT APPLE)
     endif()
 endif()
 
+enable_testing()
+add_subdirectory(tests)
+
 message(STATUS "nfsu2-haldx ${PROJECT_VERSION}: cartridge; lifted C ${NFSU2_GEN_DIR}; runtime ${NFSU2_WITH_RUNTIME}")

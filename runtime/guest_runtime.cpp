@@ -1017,6 +1017,11 @@ extern "C" int guest_is_readable(uint32_t va, uint32_t bytes) {
     if (!memory) return 0;
     return memory->readable(va, bytes) ? 1 : 0;
 }
+extern "C" void guest_input_trace(unsigned* gate, unsigned* mode) {
+    if (!memory || !memory->readable(0x870768, 1) || !memory->readable(0x874f7c, 4)) { *gate = 0xffffffffu; *mode = 0xffffffffu; return; }
+    *gate = *static_cast<uint8_t*>(ptr(0x870768, 1));
+    *mode = read32(0x874f7c);
+}
 extern "C" recomp_func_t recomp_lookup(uint32_t va) {
     // Sound/input/D3D COM and import stubs resolve in recomp_lookup_import.
     // Avoid an always-failing hash probe on every native method call. The
@@ -1303,7 +1308,7 @@ void setGuestFrameLimit(unsigned framesPerSecond){
 #endif
     NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Android frame limit %u FPS (0 means uncapped)",frameLimit.load());
 }
-void setGuestKey(unsigned scan,bool down){if(scan>=256)return;std::lock_guard<std::mutex> lock(inputMutex);if(bool(inputKeys[scan])==down)return;inputKeys[scan]=down?0x80:0;if(loggedActionScan(scan))inputActionLog("host scan=%02x down=%d",scan,down?1:0);recordInputKey(scan,down);enqueueGuestKey(scan,down);}
+void setGuestKey(unsigned scan,bool down){if(scan>=256)return;forceInputGate();std::lock_guard<std::mutex> lock(inputMutex);if(bool(inputKeys[scan])==down)return;inputKeys[scan]=down?0x80:0;if(loggedActionScan(scan))inputActionLog("host scan=%02x down=%d",scan,down?1:0);recordInputKey(scan,down);enqueueGuestKey(scan,down);}
 void clearGuestInput(){std::lock_guard<std::mutex> lock(inputMutex);for(unsigned scan=0;scan<256;++scan)if(inputKeys[scan]){recordInputKey(scan,false);enqueueGuestKey(scan,false);}inputKeys.fill(0);inputMouseButtons.fill(0);inputMouseX=inputMouseY=inputMouseZ=0;}
 void setGuestPointer(float x,float y,int phase){guestPointerX=std::clamp(x,0.f,1.f);guestPointerY=std::clamp(y,0.f,1.f);if(phase!=1){std::lock_guard<std::mutex> lock(inputMutex);inputMouseButtons[0]=phase==0?0x80:0;}enqueueGuestPointer(phase);}
 void setGuestPointerMiddle(float x,float y,int phase,float dx,float dy){

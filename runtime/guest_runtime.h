@@ -39,6 +39,8 @@ void setGuestFrameLimit(unsigned framesPerSecond);
 void setGuestAudioMuted(bool muted);
 void requestGuestAudioRestart();
 void checkGuestProgress();
+/** Input-gate diagnostic: the game's input-pump gate byte and the input mode. */
+extern "C" void guest_input_trace(unsigned* gate, unsigned* mode);
 struct android_app;
 android_app* getActiveAndroidApp();
 

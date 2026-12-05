@@ -1,5 +1,13 @@
 // SPDX-License-Identifier: MIT
 // DirectInput 8 ANSI ABI. Guest pointers and vtables remain 32-bit offsets.
+// The game gates its buffered-event processing on the byte at 0x870768 (the
+// input pump checks it after GetDeviceData and drops everything when it is 0).
+// The screen system enables it via mode writes; when that init does not run,
+// NFSU2_FORCE_INPUT=1 keeps the gate open so keyboard taps reach the game.
+inline void forceInputGate(){
+    static const bool enabled=std::getenv("NFSU2_FORCE_INPUT")!=nullptr;
+    if(enabled&&memory&&memory->readable(0x870768,1)&&!*static_cast<uint8_t*>(ptr(0x870768,1)))*static_cast<uint8_t*>(ptr(0x870768,1))=1;
+}
 #include <fstream>
 #include <cstdarg>
 inline void inputActionLog(const char* format,...){
@@ -462,7 +470,7 @@ void inputDispatch(){
                 if(any){lastLog=now;inputActionLog("state size=%u M=%02x Enter=%02x Esc=%02x Tab=%02x",object.size,inputKeys[0x32],inputKeys[0x1c],inputKeys[0x01],inputKeys[0x0f]);}
             }}
         ret(0,3);return;}
-    case 10:{uint32_t bytes=arg(1),out=arg(2),count=arg(3),flags=arg(4);
+    case 10:{forceInputGate();uint32_t bytes=arg(1),out=arg(2),count=arg(3),flags=arg(4);
         if(!object.bufferSize){ret(0x80040207,5);return;}if(!object.acquired){ret(diNotAcquired,5);return;}
         if((bytes!=16&&bytes!=20)||!count||!memory->writable(count,4)||(flags&~1u)){ret(diInvalid,5);return;}
         if(kind!=2)throw GuestStop("Buffered mouse data pending");
@@ -471,7 +479,7 @@ void inputDispatch(){
         for(auto event:inputKeyEvents){if(event.sequence<=object.sequence)continue;
             for(auto item:object.format){if(((item.type>>8)&0xffff)!=event.scan)continue;
                 if(object.pending.size()>=object.bufferSize){object.pending.pop_front();object.overflow=true;}
-                if(loggedActionScan(event.scan))inputActionLog("data scan=%02x offset=%u data=%02x user=%u size=%u buffer=%u",event.scan,item.offset,event.data,item.user,object.size,object.bufferSize);
+                if(loggedActionScan(event.scan))inputActionLog("data scan=%02x offset=%u data=%02x user=%u size=%u buffer=%u gate=%02x mode=%u pumpstate=%02x",event.scan,item.offset,event.data,item.user,object.size,object.bufferSize,*static_cast<uint8_t*>(ptr(0x870768,1)),read32(0x874f7c),*static_cast<uint8_t*>(ptr(0x870785,1)));
                 object.pending.push_back({item.offset,event.data,event.time,uint32_t(event.sequence),item.user});
             }
         }object.sequence=inputSequence;
@@ -513,8 +521,12 @@ void inputDispatch(){
     case 29:{if(!validActionFormat(arg(1))||(arg(3)!=0&&arg(3)!=1&&arg(3)!=2&&arg(3)!=4)){ret(diInvalid,4);return;}
         if(kind!=2){ret(0x80004001,4);return;}auto mapped=buildKeyboardActions(arg(1));
         NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Keyboard BuildActionMap mapped %u actions",mapped);ret(0,4);return;}
-    case 30:{uint32_t format=arg(1);if(object.acquired){ret(0x800700aa,4);return;}
+    case 30:{uint32_t format=arg(1);
         if(!validActionFormat(format)||(arg(3)&~3u)){ret(diInvalid,4);return;}if(kind!=2){ret(0x80004001,4);return;}
+        // Real DirectInput accepts SetActionMap on an acquired device: the
+        // action map is re-initialized in place. The game switches between
+        // the frontend and driving maps on live devices; rejecting the call
+        // with DIERR_ACQUIRED left stale key offsets on every screen switch.
         // DIDSAM_FORCESAVE (2) still installs the mapping. The game uses it
         // when switching from frontend keys to the driving action format.
         // Persistence stays in the guest profile; no host user database exists.
@@ -561,7 +573,7 @@ void testGuestInput(){
     for(unsigned i=0;i<2;++i){setGuestKey(1,true);setGuestKey(1,false);}write32(eventCount,4);
     if(invoke(10,{20,output,eventCount,0})!=1||read32(eventCount)!=2||read32(output+4)!=0x80||read32(output+24))throw GuestStop("Keyboard buffered overflow/order failed");
     write32(eventCount,4);if(invoke(10,{20,output,eventCount,0})||read32(eventCount))throw GuestStop("Keyboard buffered drain failed");
-    if(invoke(30,{format,0,2})!=0x800700aa)throw GuestStop("Keyboard acquired remapping guard failed");
+    if(invoke(30,{format,0,2}))throw GuestStop("Keyboard live remap while acquired failed");
     invoke(8,{});write32(items,3);write32(items+4,0x810004c8);
     std::memset(ptr(items+16,24),0,24);
     if(invoke(29,{format,0,2})||invoke(30,{format,0,2})||invoke(7,{}))throw GuestStop("Keyboard FORCESAVE action switch failed");
@@ -571,7 +583,7 @@ void testGuestInput(){
     if(invoke(10,{20,output,eventCount,0})||read32(eventCount)!=1||read32(output+4))throw GuestStop("Keyboard driving remap release failed");
     clearGuestInput();invoke(8,{});invoke(2,{});for(uint32_t address:{format,items,output,eventCount})heaps->free(GuestHeaps::process,address);
     {std::lock_guard<std::mutex> lock(messageMutex);windowMessages.clear();}
-    NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","DirectInput ABI check passed: offsets, guard, press/release, acquisition and stack cleanup");
+    NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","DirectInput ABI check passed: offsets, live remap, press/release, acquisition and stack cleanup");
     NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Keyboard action mapping passed: Escape/Enter DWORD state, unmapped action, guard and release");
     NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Keyboard buffered input passed: press/release, offsets, user data, peek, consume, overflow and guard");
     NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Keyboard action switch passed: acquired guard, FORCESAVE remap, driving press/release");

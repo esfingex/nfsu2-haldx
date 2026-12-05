@@ -116,10 +116,32 @@ void createThread(){
     if(error){heaps->free(GuestHeaps::process,thread->stack);heaps->free(GuestHeaps::process,thread->tib);lastError=8;ret(0,6);return;}
     thread->started=true;guestThreads.push_back(thread);threadHandles.emplace(thread->handle,thread);
     if(idOut)write32(idOut,thread->id);
-    NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Created guest thread %u at %08x suspended=%u",thread->id,thread->start,thread->suspended);
+    NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Created guest thread %u at %08x task=%08x parameter=%08x suspended=%u",thread->id,thread->start,thread->start,thread->parameter,thread->suspended);
+    if(thread->parameter&&memory&&memory->readable(thread->parameter,84)){
+        std::ostringstream dump;
+        for(unsigned i=0;i<21;++i)dump<<std::hex<<std::setw(8)<<std::setfill('0')<<read32(thread->parameter+i*4)<<' ';
+        NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Guest thread %u task struct(+0x50): %s",thread->id,dump.str().c_str());
+        uint32_t context=read32(thread->parameter+0x50);
+        if(context&&memory->readable(context,12)){
+            NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Guest thread %u context %08x: fn=%08x arg=%08x first=%08x",thread->id,context,read32(context+4),read32(context+8),read32(context));
+        }
+    }
     ret(thread->handle,6);
 }
 void resumeThread(){auto thread=threadHandles.find(arg(0));if(thread==threadHandles.end()){lastError=6;ret(UINT32_MAX,1);return;}uint32_t old=thread->second->suspended;if(old)--thread->second->suspended;ret(old,1);}
+void debugDumpWorkers(){
+    if(!memory)return;
+    std::ostringstream dump;
+    for(auto& entry:threadHandles){
+        auto& thread=*entry.second;
+        if(!thread.parameter||!memory->readable(thread.parameter,0x84))continue;
+        dump<<" h="<<entry.first<<" id="<<thread.id<<" susp="<<thread.suspended
+            <<" qhead="<<std::hex<<read32(thread.parameter+0x10)
+            <<" cur="<<read32(thread.parameter+0x0c)
+            <<" obj="<<std::hex<<thread.parameter;
+    }
+    if(dump.tellp()>0)NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Worker queues:%s",dump.str().c_str());
+}
 void setThreadPriority(){
     uint32_t handle=arg(0);int32_t priority=static_cast<int32_t>(arg(1));
     if(priority< -2&&priority!= -15){lastError=87;ret(0,2);return;}if(priority>2&&priority!=15){lastError=87;ret(0,2);return;}

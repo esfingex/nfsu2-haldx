@@ -92,6 +92,18 @@ struct GuestMessage {uint32_t hwnd,message,wparam,lparam,time;int32_t x=0,y=0;};
 std::mutex messageMutex;
 std::deque<GuestMessage> windowMessages;
 uint32_t messageTime(){return uint32_t(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());}
+// NFSU2_INPUT_ACTIVATE=1: queue the window activation message sequence for
+// the guest's own PeekMessage (never call the WNDPROC from the host thread:
+// the machine lease belongs to the guest).
+void debugPostWindowActivation(){
+    if(!activeWindow)return;
+    NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Queuing window activation to %08x",activeWindow);
+    std::lock_guard<std::mutex> lock(messageMutex);
+    const uint32_t stamp=messageTime();
+    windowMessages.push_back({activeWindow,0x1c,1,(uint32_t)guestThreadId,stamp}); // WM_ACTIVATEAPP
+    windowMessages.push_back({activeWindow,6,1,0,stamp});                          // WM_ACTIVATE (WA_ACTIVE)
+    windowMessages.push_back({activeWindow,7,1,0,stamp});                          // WM_SETFOCUS
+}
 void enqueueGuestKey(unsigned scan,bool down){
     uint32_t key=0;
     switch(scan){case 1:key=0x1b;break;case 0xe:key=8;break;case 0x1c:key=13;break;case 0xf:key=9;break;case 0x39:key=32;break;case 0x2a:key=16;break;case 0x1d:key=17;break;case 0x38:key=18;break;

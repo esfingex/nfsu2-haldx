@@ -772,7 +772,14 @@ uint32_t callGuest(uint32_t va, const uint32_t* args, size_t count, uint32_t cle
         for (size_t i=count;i--;) { g_esp-=4; write32(g_esp,args[i]); }
         g_esp-=4; write32(g_esp,RECOMP_RETADDR);
         fn(); g_esp+=cleanup;
-        if (g_esp!=saved.esp&&!(threadStart&&g_esp+4u*uint32_t(count)==saved.esp)) throw GuestStop("Guest call stack imbalance at " + hex(va));
+        if (g_esp!=saved.esp&&!(threadStart&&g_esp+4u*uint32_t(count)==saved.esp)) {
+            std::ostringstream stack;
+            for (unsigned i=0;i<16&&memory&&memory->readable(g_esp+i*4,4);++i)
+                stack<<' '<<hex(read32(g_esp+i*4));
+            std::ostringstream argumentList;
+            for (size_t i=0;i<count;++i) argumentList<<' '<<hex(args[i]);
+            throw GuestStop("Guest call stack imbalance at " + hex(va) + " (delta " + std::to_string(int64_t(g_esp)-int64_t(saved.esp)) + " count=" + std::to_string(count) + " cleanup=" + std::to_string(cleanup) + " threadStart=" + std::to_string(threadStart) + " args:" + argumentList.str() + " guest stack after callee:" + stack.str() + ")");
+        }
         uint32_t result=g_eax; saved.load(); return result;
     } catch (...) { saved.load(); throw; }
 }
@@ -1017,10 +1024,8 @@ extern "C" int guest_is_readable(uint32_t va, uint32_t bytes) {
     if (!memory) return 0;
     return memory->readable(va, bytes) ? 1 : 0;
 }
-extern "C" void guest_input_trace(unsigned* gate, unsigned* mode) {
-    if (!memory || !memory->readable(0x870768, 1) || !memory->readable(0x874f7c, 4)) { *gate = 0xffffffffu; *mode = 0xffffffffu; return; }
-    *gate = *static_cast<uint8_t*>(ptr(0x870768, 1));
-    *mode = read32(0x874f7c);
+extern "C" void guest_post_window_activation() {
+    debugPostWindowActivation();
 }
 extern "C" recomp_func_t recomp_lookup(uint32_t va) {
     // Sound/input/D3D COM and import stubs resolve in recomp_lookup_import.

@@ -281,6 +281,7 @@ int nfsu2_linux_run(const char* executable) {
     bool reported = false;
     int key_count = 0;
     bool name_injected = false;
+    bool windowActivationPosted = false;
     const bool inject_name = std::getenv("NFSU2_TYPE_NAME") != nullptr;
     long long name_inject_ms = 6000;
     if (const char* at = std::getenv("NFSU2_TYPE_NAME_AT")) {
@@ -576,20 +577,10 @@ int nfsu2_linux_run(const char* executable) {
             captureScreenshot(window);
             lastShot = std::chrono::steady_clock::now();
         }
-        if (std::getenv("NFSU2_INPUT_TRACE")) {
-            static unsigned lastGate = 0xffffffffu, lastMode = 0xffffffffu, lastLogged = 0;
-            unsigned gate = 0, mode = 0;
-            guest_input_trace(&gate, &mode);
-            const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
-                std::chrono::steady_clock::now().time_since_epoch()).count();
-            if ((gate != lastGate || mode != lastMode) && gate != 0xffffffffu) {
-                std::fprintf(stderr, "nfsu2-player: input trace gate=%u mode=%u at=%lldms\n", gate, mode, now);
-                lastGate = gate; lastMode = mode; lastLogged = 0;
-            } else if (now - lastLogged > 10000) {
-                std::fprintf(stderr, "nfsu2-player: input trace gate=%u mode=%u at=%lldms (steady)\n", gate, mode, now);
-                lastLogged = 0;
-            }
-            lastLogged = static_cast<unsigned>(now);
+        if (std::getenv("NFSU2_INPUT_ACTIVATE") && !windowActivationPosted &&
+            elapsed_ms > 15000) {
+            windowActivationPosted = true;
+            guest_post_window_activation();
         }
         for (auto& key : scripted_keys) {
             if (!key.sent && elapsed_ms >= key.at_ms) {

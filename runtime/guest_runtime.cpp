@@ -1032,14 +1032,6 @@ extern "C" recomp_func_t recomp_lookup(uint32_t va) {
     // Avoid an always-failing hash probe on every native method call. The
     // table constructor checks that no lifted module occupies this range.
     if(va-0x7c000000u<0x04000000u)return nullptr;
-    // Input-gate hunt: did the screen system ever invoke the input-enable
-    // wrappers (0x4ACFC0 block, 72 sites) or the enabler itself? One log
-    // line per address, guest thread only.
-    if(va-0x004ACF80u<0x480u||va==0x005C2100u){
-        static std::map<uint32_t,int> seen;
-        if(seen.find(va)==seen.end()){seen.emplace(va,1);
-            NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Input enable path reached: %08x",va);}
-    }
     if(auto ov = nfs_override_lookup(va)) return ov;
     static const DispatchHash hash;
     return hash.find(va);

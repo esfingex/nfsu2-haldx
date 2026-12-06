@@ -479,7 +479,7 @@ void inputDispatch(){
         for(auto event:inputKeyEvents){if(event.sequence<=object.sequence)continue;
             for(auto item:object.format){if(((item.type>>8)&0xffff)!=event.scan)continue;
                 if(object.pending.size()>=object.bufferSize){object.pending.pop_front();object.overflow=true;}
-                if(loggedActionScan(event.scan))inputActionLog("data scan=%02x offset=%u data=%02x user=%u size=%u buffer=%u gate=%02x mode=%u pumpstate=%02x",event.scan,item.offset,event.data,item.user,object.size,object.bufferSize,*static_cast<uint8_t*>(ptr(0x870768,1)),read32(0x874f7c),*static_cast<uint8_t*>(ptr(0x870785,1)));
+                if(loggedActionScan(event.scan))inputActionLog("data scan=%02x offset=%u data=%02x user=%u size=%u buffer=%u gate=%02x mode=%u flow=%u pumpstate=%02x",event.scan,item.offset,event.data,item.user,object.size,object.bufferSize,*static_cast<uint8_t*>(ptr(0x870768,1)),read32(0x874f7c),read32(0x8654a4),*static_cast<uint8_t*>(ptr(0x870785,1)));
                 object.pending.push_back({item.offset,event.data,event.time,uint32_t(event.sequence),item.user});
             }
         }object.sequence=inputSequence;

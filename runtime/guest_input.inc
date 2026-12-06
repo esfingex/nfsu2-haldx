@@ -528,7 +528,6 @@ void inputDispatch(){
         // game recovers from the rejection with its own
         // Unacquire/Build/Set/Acquire dance, so the guard is restored while
         // the freeze is investigated.
-        // with DIERR_ACQUIRED left stale key offsets on every screen switch.
         // DIDSAM_FORCESAVE (2) still installs the mapping. The game uses it
         // when switching from frontend keys to the driving action format.
         // Persistence stays in the guest profile; no host user database exists.
@@ -575,7 +574,7 @@ void testGuestInput(){
     for(unsigned i=0;i<2;++i){setGuestKey(1,true);setGuestKey(1,false);}write32(eventCount,4);
     if(invoke(10,{20,output,eventCount,0})!=1||read32(eventCount)!=2||read32(output+4)!=0x80||read32(output+24))throw GuestStop("Keyboard buffered overflow/order failed");
     write32(eventCount,4);if(invoke(10,{20,output,eventCount,0})||read32(eventCount))throw GuestStop("Keyboard buffered drain failed");
-    if(invoke(30,{format,0,2}))throw GuestStop("Keyboard live remap while acquired failed");
+    if(invoke(30,{format,0,2})!=0x800700aa)throw GuestStop("Keyboard acquired remapping guard failed");
     invoke(8,{});write32(items,3);write32(items+4,0x810004c8);
     std::memset(ptr(items+16,24),0,24);
     if(invoke(29,{format,0,2})||invoke(30,{format,0,2})||invoke(7,{}))throw GuestStop("Keyboard FORCESAVE action switch failed");
@@ -585,7 +584,7 @@ void testGuestInput(){
     if(invoke(10,{20,output,eventCount,0})||read32(eventCount)!=1||read32(output+4))throw GuestStop("Keyboard driving remap release failed");
     clearGuestInput();invoke(8,{});invoke(2,{});for(uint32_t address:{format,items,output,eventCount})heaps->free(GuestHeaps::process,address);
     {std::lock_guard<std::mutex> lock(messageMutex);windowMessages.clear();}
-    NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","DirectInput ABI check passed: offsets, live remap, press/release, acquisition and stack cleanup");
+    NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","DirectInput ABI check passed: offsets, guard, press/release, acquisition and stack cleanup");
     NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Keyboard action mapping passed: Escape/Enter DWORD state, unmapped action, guard and release");
     NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Keyboard buffered input passed: press/release, offsets, user data, peek, consume, overflow and guard");
     NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Keyboard action switch passed: acquired guard, FORCESAVE remap, driving press/release");

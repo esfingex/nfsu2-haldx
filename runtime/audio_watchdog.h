@@ -17,6 +17,9 @@ void serviceSyntheticClock(PcmMixer& mixer);
 // Returns true if audio stream was active but callback has stopped firing for > 250ms.
 bool isCallbackStalled();
 
+// Milliseconds since the last render callback (SIZE_MAX when none has fired yet).
+long long lastCallbackAgeMs();
+
 // Cooldown tracker for AAudio stream reconnection to avoid audio HAL thrashing.
 bool canAttemptReconnect();
 void recordReconnectAttempt();

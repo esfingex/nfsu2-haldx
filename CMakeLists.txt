@@ -113,6 +113,22 @@ if(NFSU2_WITH_RUNTIME AND NFSU2_BUILD_PLAYER AND UNIX AND NOT APPLE)
     find_package(PkgConfig REQUIRED)
     pkg_check_modules(SDL3 REQUIRED sdl3)
 
+    # The runtime dlopens libgraphics_cache.so (Rust SIMD kernels for the audio
+    # mixer and graphics) from the loader path; build/bin is the dev-run
+    # LD_LIBRARY_PATH. Restore it on every configure so a wiped build directory
+    # cannot wedge the intro movies again, the
+    # 2026-12-06 hunt: without it the C++ fallback froze the movie audio
+    # cursor and the streamer deadlocked before THX_logo).
+    set(NFSU2_GRAPHICS_CACHE_SRC "${CMAKE_CURRENT_SOURCE_DIR}/work/rust-target/release/libgraphics_cache.so")
+    if(EXISTS "${NFSU2_GRAPHICS_CACHE_SRC}")
+        file(COPY "${NFSU2_GRAPHICS_CACHE_SRC}" DESTINATION "${CMAKE_BINARY_DIR}/bin")
+    else()
+        message(STATUS
+            "nfsu2-haldx: libgraphics_cache.so not found under work/rust-target/release; "
+            "the player falls back to the pure C++ audio path (correct since the "
+            "haldx mixer cursor fix, just slower).")
+    endif()
+
     set(DXVK_NATIVE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/work/dxvk-native" CACHE PATH
         "Extracted dxvk-native steamrt-sniper package")
     find_library(DXVK_D3D9_LIB NAMES dxvk_d3d9

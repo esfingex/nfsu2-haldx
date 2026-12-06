@@ -414,6 +414,23 @@ void soundDispatch(){
         uint32_t play=0,write=0;
         double cur_pos=voice->position.load(std::memory_order_relaxed);
         uint32_t v_rate = voice->rate ? voice->rate : soundMixer.rate;
+        // NFSU2_SOUND_TRACE=1: report a movie/stream voice whose play cursor
+        // freezes while the guest keeps polling it (the streamer's wait loop).
+        // Guest-thread only (machine lease held): single-writer static state.
+        static const bool soundStallProbe=std::getenv("NFSU2_SOUND_TRACE")!=nullptr;
+        if(soundStallProbe){
+            static std::map<uint32_t,std::pair<double,unsigned>> cursorWatch;
+            static std::map<uint32_t,bool> cursorReported;
+            auto& watch=cursorWatch[self];
+            if(cur_pos!=watch.first){watch={cur_pos,0};cursorReported[self]=false;}
+            else if(++watch.second==128&&!cursorReported[self]){
+                cursorReported[self]=true;
+                NFS_RUNTIME_LOG(ANDROID_LOG_WARN,"NFSU2","DSound cursor stall voice=%08x publishes=%u stale=%u playing=%d loop=%d ring=%zu pos=%.1f rate=%u mixerRate=%u cbAgeMs=%lld",
+                    self,voice->publishes.load(std::memory_order_relaxed),voice->staleFrames.load(std::memory_order_relaxed),
+                    int(voice->playing.load(std::memory_order_relaxed)),int(voice->loop.load(std::memory_order_relaxed)),
+                    voice->samples.size(),cur_pos,v_rate,soundMixer.rate,nfs_audio_watchdog::lastCallbackAgeMs());
+            }
+        }
         static auto s_calc_cursors = reinterpret_cast<void(*)(double,uint32_t,uint32_t,uint32_t,uint32_t*,uint32_t*)>(
             dlsym(RTLD_DEFAULT,"nfs_dsound_calc_cursors"));
         if(s_calc_cursors){

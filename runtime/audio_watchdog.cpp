@@ -70,6 +70,12 @@ bool isCallbackStalled() {
     return fn ? (fn() != 0) : false;
 }
 
+long long lastCallbackAgeMs() {
+    const long long callbackUs = lastCallbackUs.load(std::memory_order_relaxed);
+    if (!callbackUs) return -1;
+    return (steadyMicroseconds() - callbackUs) / 1000;
+}
+
 bool canAttemptReconnect() {
     typedef int (*FnCan)();
     static auto fn = reinterpret_cast<FnCan>(dlsym(get_graphics_cache_handle(), "nfs_audio_watchdog_can_reconnect"));

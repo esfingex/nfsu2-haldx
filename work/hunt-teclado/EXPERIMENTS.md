@@ -163,3 +163,32 @@ arranque). Si M sigue muerta, la pieza es el consumidor del snapshot:
 el path state==19 de sub_005CF320 ([ecx+0x20], [edx+0x78] con
 edi*0x148+0x86f348) y quién llena las máscaras por pantalla
 (setters L_005CFDCA/L_005D0511).
+
+## LA CADENA COMPLETA DEL DESPACHO (e90-e93, cierre de sesión)
+
+La cadena del input del juego, decodificada y verificada con probes:
+
+| Eslabón | Estado en nuestro runtime | Evidencia |
+|---|---|---|
+| Entrega buffered {ofs,data,time,seq,uAppData} | ✓ CORRECTA (el layout original — Wine queue_event lo confirma) | e89 ABI + walk |
+| Walk del pump (sub_005C1840): down limpia / up re-arma el bit uAppData | ✓ | e89 PUMP (bit31 7f↔ff) |
+| Dispatcher (sub_005CF220): eaf0/4 &= pumpflags | ✓ CORRE | e91 MASK: eaf0=fffffff5 (ejes de manejo!) |
+| Mask global con el bit de M | ✓ SOBREVIVE | e92 MASK2: eaf4=bfffffff |
+| Despachador (sub_0057B0B0, llamado desde 0x00580A80 con los 2 handlers 0x8655A0+) | ✓ CORRE y VE la máscara | e92 DISPATCH: eaf4=bfffffff |
+| **MODO DE ENTRADA** | ✗ **QUEDA EN 0 — NADIE LO SETEA** | e92: 15173×modo=0 (4×1, 1×f) |
+| El setter del modo: sub_004ACE00 (bloque 0x4ACFC0, recomp_0012) — escribe gate 0x870768 Y modo [obj*0x370+0x874F7C] con la tabla [0x8364EC]→0x835938 | ✗ **NUNCA CORRE** | e93: 0 MODESET |
+
+El despachador procesa las acciones DEL MODO ACTIVO — con modo=0 no hay
+tabla de acciones de la pantalla → M/Escape/Tab muertas aunque toda la
+señal fluye hasta el despachador. El modo lo setea la ACTIVACIÓN DE
+PANTALLA (los wrappers del frontend — llamados por icall computado:
+0x004ACE00 no aparece como puntero en el EXE estático).
+
+EL CAMINO QUE QUEDA (una sola pieza): la activación de pantalla que
+debe llamar a los wrappers. Pistas del milestone doc: los objetos de
+pantalla viven en 0x874C40+ (stride 0x370) con sus vtables; el
+iniciador sub_005C0F90 corre (g764=1 medido) pero no enciende el modo;
+"forcing the gate alone crashes" (el modo 0 no tiene pantalla-handler).
+Siguiente medición: ¿las vtables de los objetos de pantalla están
+inicializadas en nuestro runtime? (columna guest-thread en el log de
+entregas — nunca desde el host).

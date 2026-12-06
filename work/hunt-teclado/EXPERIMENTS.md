@@ -140,3 +140,26 @@ pump8 queda 7fffffff` ✓✓. La señal ya llega al dispatcher.
 El despacho final: el path state==19 del dispatcher (L_005CF317 en
 sub_005CF220) y quién re-arma los globales 0x86EAF0/4 (los setters
 L_005CFDCA/L_005D0511). La señal ya fluye; medir con el usuario.
+
+## EL LOOP INFINITO Y LA VERDAD DEL PROTOCOLO (e87-e88)
+
+El usuario reportó: loop infinito de teclas al entrar al menú. Causa
+exacta decodificada: el consumidor sub_005CF320 SOLO re-arma los pump
+flags ([obj+8]/[+0xC]=0xFFFFFFFF) en el path state==19; en menús no
+re-arma nadie. Con el action-id en uAppData, down+up consumían el bit
+de acción y el consumidor de menús lo re-disparaba cada frame.
+
+La verdad (e88): bajo DirectInput real uAppData=0 — todos los eventos
+consumen SOLO el bit 0 del par de flags (el "hubo eventos"); los bits
+de acción (1..62) del global 0x86EAF0/4 los instalan los setters por
+pantalla y el consumidor las lee por SNAPSHOT (GetDeviceState), no por
+eventos. Fix: uAppData=0 en la entrega (e88 verificado: pump8 queda
+fffffffe tras press+release, bits de acción intactos, sin loop).
+
+CONSECUENCIA PARA LA CAZA: la entrega buffered ya no es el eslabón roto
+de las action keys — M/Escape/Tab bajo real DI se despachan por el
+SNAPSHOT (case 9, intacto y verificado byte-a-byte por el test de
+arranque). Si M sigue muerta, la pieza es el consumidor del snapshot:
+el path state==19 de sub_005CF320 ([ecx+0x20], [edx+0x78] con
+edi*0x148+0x86f348) y quién llena las máscaras por pantalla
+(setters L_005CFDCA/L_005D0511).

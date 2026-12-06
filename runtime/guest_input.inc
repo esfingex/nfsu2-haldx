@@ -480,7 +480,7 @@ void inputDispatch(){
             for(auto item:object.format){if(((item.type>>8)&0xffff)!=event.scan)continue;
                 if(object.pending.size()>=object.bufferSize){object.pending.pop_front();object.overflow=true;}
                 if(loggedActionScan(event.scan))inputActionLog("data scan=%02x offset=%u data=%02x user=%u size=%u buffer=%u gate=%02x mode=%u flow=%u pumpstate=%02x",event.scan,item.offset,event.data,item.user,object.size,object.bufferSize,*static_cast<uint8_t*>(ptr(0x870768,1)),read32(0x874f7c),read32(0x8654a4),*static_cast<uint8_t*>(ptr(0x870785,1)));
-                object.pending.push_back({item.offset,uint32_t(event.sequence),event.time,event.data,item.user});
+                object.pending.push_back({item.offset,uint32_t(event.sequence),event.time,event.data,0});
             }
         }object.sequence=inputSequence;
         uint32_t amount=uint32_t(std::min<uint64_t>(read32(count),object.pending.size()));
@@ -567,7 +567,7 @@ void testGuestInput(){
     setGuestKey(1,true);setGuestKey(0x1c,true);write32(output+12,0xdeadbeef);
     if(invoke(9,{12,output})||read32(output)!=0x80||read32(output+4)!=0x80||read32(output+8)||read32(output+12)!=0xdeadbeef)throw GuestStop("Keyboard action state/guard failed");
     write32(eventCount,4);write32(output+40,0xdeadbeef);
-    if(invoke(10,{20,output,eventCount,1})||read32(eventCount)!=2||read32(output)!=0||!read32(output+4)||read32(output+12)!=0x80||read32(output+16)!=11||read32(output+20)!=4||!read32(output+24)||read32(output+32)!=0x80||read32(output+36)!=22||read32(output+40)!=0xdeadbeef)throw GuestStop("Keyboard buffered peek/data/guard failed");
+    if(invoke(10,{20,output,eventCount,1})||read32(eventCount)!=2||read32(output)!=0||!read32(output+4)||read32(output+12)!=0x80||read32(output+16)||read32(output+20)!=4||!read32(output+24)||read32(output+32)!=0x80||read32(output+36)||read32(output+40)!=0xdeadbeef)throw GuestStop("Keyboard buffered peek/data/guard failed");
     write32(eventCount,UINT32_MAX);if(invoke(10,{20,0,eventCount,0})||read32(eventCount)!=2)throw GuestStop("Keyboard buffered consumption failed");
     setGuestKey(1,false);if(invoke(9,{12,output})||read32(output))throw GuestStop("Keyboard action release failed");
     write32(eventCount,4);if(invoke(10,{20,output,eventCount,0})||read32(eventCount)!=1||read32(output+4)==0||read32(output+12))throw GuestStop("Keyboard buffered release failed");
@@ -579,7 +579,7 @@ void testGuestInput(){
     std::memset(ptr(items+16,24),0,24);
     if(invoke(29,{format,0,2})||invoke(30,{format,0,2})||invoke(7,{}))throw GuestStop("Keyboard FORCESAVE action switch failed");
     setGuestKey(0xc8,true);write32(eventCount,4);
-    if(invoke(10,{20,output,eventCount,0})||read32(eventCount)!=1||read32(output+12)!=0x80||read32(output+16)!=3)throw GuestStop("Keyboard driving remap press failed");
+    if(invoke(10,{20,output,eventCount,0})||read32(eventCount)!=1||read32(output+12)!=0x80||read32(output+16))throw GuestStop("Keyboard driving remap press failed");
     setGuestKey(0xc8,false);write32(eventCount,4);
     if(invoke(10,{20,output,eventCount,0})||read32(eventCount)!=1||read32(output+12))throw GuestStop("Keyboard driving remap release failed");
     clearGuestInput();invoke(8,{});invoke(2,{});for(uint32_t address:{format,items,output,eventCount})heaps->free(GuestHeaps::process,address);

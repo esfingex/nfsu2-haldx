@@ -1,0 +1,142 @@
+# Hunt teclado — índice de experimentos (protocolo soberano)
+
+Método obligatorio de esta caza: **medir → decodificar → verificar → medir**.
+Un experimento = un log e-NN aquí + una fila en esta tabla. El assembly solo
+formula la medición; nunca concluye. Wine es el oráculo.
+
+NOTA: el directorio original se perdió (causa sin determinar — sospecha:
+installer o runtime del juego); recreado desde /tmp. Si vuelve a pasar,
+revisar qué proceso toca work/.
+
+## Confs de prueba
+
+- `confs/e20.conf` — base original (script de Enters).
+- `confs/e44.conf` — + auto_shot_ms (capturas cada 4 s).
+- `confs/e62.conf` — + script Enter/M/Escape/Tab/M/Enter.
+
+## Corridas (resumen)
+
+| ID | Qué medía | Resultado |
+|---|---|---|
+| e32 | Halt de arranque ("no levanta") | Test ABI exigía live-remap con el guard restaurado — fix: completar el revert |
+| e33 | Boot tras el fix | Negro tras 2 vídeos; guest a 12x lento |
+| e34 | MOVIE_TRACE + 300 s | Los .vp6 se leen completos de una vez; la muerte es tras el Play del buffer |
+| e37/e38 | SOUND_TRACE | Cursor DSound congelado con callback vivo (cbAgeMs 13-18) |
+| e39/e40 | Restaurar libgraphics_cache.so (B13) | ✅ Intros completas con y sin el .so (A/B) |
+| e42-e48 | Hunt del gate en baseline sano | gate=00/mode=0 siempre; wrappers: 0 llamadas; INPUT_ACTIVATE: negativo |
+| e49/e51 | FORCE_MODE=3 | El juego sobrevive, el procesador consume (from=5c15f0), mouse responde; teclas no |
+| e50 | Probe por lookup | 0 icalls a wrappers/setters |
+| e52 | MSG_TRACE | WM_KEYDOWN/UP consumidos ✓ |
+| e53 | Vtable scan | manager vtable=5c1060; slot+0x38=0 |
+| e55-e60 | Fix layout DX3 + test | ABI check verde con expectativas DX3 |
+| Wine | Cross-check (oráculo) | gate=0/mode=0 y TODO funciona; eventos DX3 idénticos; keyboard immediate nunca se lee; GetObjectInfo jamás; buffered "0 events" idle / 1497×1 con teclas |
+| e62 | GETOBJ_TRACE | 0 llamadas — consistente con Wine |
+| e63 | MSG_TRACE transición | 12 pares keydown/up limpios |
+| e64 | Zero-fill del buffer (el pump itera 16 slots fijos y salta por dwSequence==0) | g40=0 — el zero-fill borró el guard del test (dentro de la zona zeroada) |
+| e65 | Zero-fill con guard fuera de la zona | ✅ ABI verde con DX3 + zero-fill |
+| e66 | Count medido | El juego pide 16 SIEMPRE (1/16, 2/16); zero-fill de 16 slots ✓; clamp del memset (el count puede venir sin inicializar — el test de consumo pide UINT32_MAX) |
+| e67 | sub_0075D8E0 decodificada | Helper CRT de rangos de byte — NO procesa teclas; callejón documentado |
+
+## Barrido de modos forzados (2026-12-06, cierre)
+
+| Corrida | Fuerza | Resultado (usuario) |
+|---|---|---|
+| 1-5 | NFSU2_FORCE_MODE=1,2,3,4,5 + INPUT_ACTIVATE | ❌ Ninguna: M/Escape/Tab no actúan en ninguna |
+
+**Conclusión medida:** el modo NO es el freno. La cadena completa
+(entrega byte-perfecta → pump marca los eventos → procesador de modo
+consume) funciona y las acciones no disparan. La pieza restante: el
+despacho de las acciones aguas abajo del consumidor, o — la pista
+principal — **la vía por mensajes**: bajo Wine las action keys funcionan
+con el buffered canalizado a eventos de secuencia≠3/4 (que el juego
+ignora), o sea que ahí trabajan por WM_KEYDOWN→WNDPROC. En el nuestro los
+WM_KEYDOWN llegan al WNDPROC (medido, ×84) y no actúan. La próxima
+lectura: el caso 0x100 del WNDPROC (sub_005CCD60) — qué hace con la
+tecla y qué condición corta (el foco/activación del guest es la
+sospechosa principal: los flags medidos quedaron 01/00, no 01/01).
+
+Pista de retoma: la rama gate==0 del pump (L_5C18C4): edi=buffer+8,
+stride 0x14, lee [edi-0xC] y [edi], compara [edi] con 3/4. Bajo Wine los
+eventos llevan dwData=0x80 igual que los nuestros y ahí funciona, así que
+el cmp 3/4 no filtra el flujo principal; el flujo normal cae en
+sub_0075D8E0 (helper CRT — callejón). La próxima lectura debe partir de:
+qué hace el pump con el evento DESPUÉS de sub_0075D8E0 (L_5C1947 en
+adelante) y dónde queda el evento procesado; y contrastar esa zona con
+el flujo bajo Wine (+msg) durante una pulsación real de M.
+
+## Sesión 2 (2026-12-06 tarde) — activación + cycling
+
+| ID | Qué medía | Resultado |
+|---|---|---|
+| e68 | Flags de activación [0x82B884]+0x14/0x15 en el log de entregas | **act=00/00 TODA la sesión** — el juego cree la ventana inactiva; ee/ee = objeto sin registrar |
+| e69 | INPUT_ACTIVATE=1 + flags | La secuencia se encola pero los flags siguen 00/00 — el WNDPROC no los pone (o los pone en otro objeto; ver el call site del WNDPROC 0x5CCDD1: pasa los args (1,-1) y el ecx queda del contexto del mensaje) |
+| e70 | KEYDELIVERY_TRACE (todas las teclas) durante reposo + driving + M | Pendiente — el usuario ejecuta el binario del lab; mide el patrón del cycling adelante/atrás |
+
+Síntoma del usuario (build experimental): los botones "pegados, como
+apretándose adelante/atrás muy rápido" — cycling de las teclas de manejo.
+El log de entregas solo registraba 4 teclas (01/0f/1c/32): el cycling era
+invisible. e70 lo hace visible.
+
+## LA PRUEBA A/B DEL USUARIO (la medición más importante del día)
+
+| Build | Manejo (WASD/flechas) | M/Esc/Tab |
+|---|---|---|
+| funcional (layout viejo {key@+0, state@+4}) | ✅ **FUNCIONA** | ❌ |
+| experimental (layout DX3 + type 3/4) | ❌ el coche NO mueve | ❌ |
+
+**Conclusión (por prueba del usuario, no por deducción):** el layout
+DX3 era un error mío — el juego procesa la entrega de `funcional`
+(tecla en el campo +0, estado en el +4): el manejo funciona con ella.
+Todo el análisis DX3 (incluidos el "vuelto loco" y el cycling de
+adelante/atrás) fueron bytes mal puestos por mi entrega, no bugs del
+juego. El zero-fill y el mapeo de tipos: innecesarios y dañinos.
+
+## La única pieza real que queda
+
+M/Esc/Tab funcionan bajo Wine **por la vía de mensajes**
+(WM_KEYDOWN→WNDPROC), no por el buffered (allí el juego ignora los
+eventos cuyo sequence≠3/4). En el nuestro los WM_KEYDOWN llegan al
+WNDPROC (medido ×84) y no actúan. La caza continúa en
+`caza-mensajes` (desde funcional, la entrega intacta): decodificar el
+caso 0x100 del WNDPROC — qué condición corta la acción (el foco/estado
+de activación del guest, sospechoso principal).
+
+## LA DECODIFICACIÓN QUE CIERRA LA CAZA (2026-12-06 noche, e85-e86)
+
+### El protocolo real del juego (decodificado en gen/, confirmado en vivo)
+
+El pump del teclado (sub_005C1840) lee cada slot de 20 bytes como
+DIDEVICEOBJECTDATA_DX5: `dwOfs@+0, dwSequence@+4, dwTimeStamp@+8,
+dwData@+0xC, uAppData@+0x10`. Con dwSequence≠0 (evento presente):
+`[pumpobj+8]:[+C] &= ~(1 << uAppData)` — CONSUME el bit `uAppData` del
+par de flags 64-bit del objeto. uAppData = el action-id que el propio
+juego asigna en su SetActionMap (medido: mapa de manejo user=1 acel,
+2 freno, 3 izq, 4 der — por eso el caso especial id==3||4 marca
+[0x870785]=1, "cambiaron los ejes de dirección"). El dispatcher
+sub_005CF220 hace `0x86EAF0/4 &= [pumpobj+8]/[+C]` (la máscara global
+de acciones habilitadas del estado) — el consumidor final lee esos
+globales. El WNDPROC (sub_005CCD60) IGNORA M/Esc/Tab (tabla 0x5CD038:
+M→idx5→solo chequea Ctrl→return; Esc/Tab fuera de rango): la vía de
+mensajes estaba MUERTA para las action keys — todo va por el buffered.
+
+### El defecto (e85, medido en vivo con slot-dump)
+
+Nuestra entrega ponía `{offset,data,time,sequence,user}`: el key-up
+(data=0x00) caía en el campo dwSequence (+4) → el juego lo leía como
+"slot vacío" y RE-ENCIENDÍA el bit que el down había consumido:
+`down→7fffffff, up→ffffffff` — el AND global nunca veía el bit apagado.
+
+### El fix (e86, verificado en el walk del juego)
+
+`struct InputBufferedEvent {offset,sequence,time,data,user}` — el
+layout de DirectInput real (seq≠0 siempre; data 0x80/0x00 en +0xC;
+action-id en +0x10). Test de arranque actualizado al layout nuevo
+(expectativas de presencia por sequence≠0, el contador no se resetea).
+En el walk: `down seq=15→limpia bit31; up seq=16→limpia de nuevo;
+pump8 queda 7fffffff` ✓✓. La señal ya llega al dispatcher.
+
+### Pendiente (si M aún no dispara con el fix)
+
+El despacho final: el path state==19 del dispatcher (L_005CF317 en
+sub_005CF220) y quién re-arma los globales 0x86EAF0/4 (los setters
+L_005CFDCA/L_005D0511). La señal ya fluye; medir con el usuario.

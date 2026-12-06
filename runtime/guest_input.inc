@@ -32,7 +32,7 @@ std::array<uint8_t,8> inputMouseButtons{};
 int32_t inputMouseX{},inputMouseY{},inputMouseZ{};
 struct InputFormatObject {uint32_t offset,type,bytes=1,user=UINT32_MAX;};
 struct InputKeyEvent {uint64_t sequence;uint32_t scan,data,time;};
-struct InputBufferedEvent {uint32_t offset,data,time,sequence,user;};
+struct InputBufferedEvent {uint32_t offset,sequence,time,data,user;};
 std::deque<InputKeyEvent> inputKeyEvents;uint64_t inputSequence=0;
 void recordInputKey(unsigned scan,bool down){
     uint32_t time=uint32_t(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
@@ -263,7 +263,7 @@ bool joystickMethod(InputObject& object,uint32_t self,uint32_t method){
         for(size_t i=0;i<object.format.size();++i){uint32_t value=padItemValue(object,object.format[i]);
             if(value==object.lastValues[i])continue;object.lastValues[i]=value;
             if(object.pending.size()>=object.bufferSize){object.pending.pop_front();object.overflow=true;}
-            object.pending.push_back({object.format[i].offset,value,time,uint32_t(++inputSequence),object.format[i].user});}
+            object.pending.push_back({object.format[i].offset,uint32_t(++inputSequence),time,value,object.format[i].user});}
         uint32_t amount=uint32_t(std::min<uint64_t>(read32(count),object.pending.size()));
         if(out&&!memory->writable(out,uint64_t(amount)*bytes)){ret(diInvalid,5);return true;}
         if(out)for(uint32_t i=0;i<amount;++i)std::memcpy(ptr(out+i*bytes,bytes),&object.pending[i],bytes);
@@ -480,7 +480,7 @@ void inputDispatch(){
             for(auto item:object.format){if(((item.type>>8)&0xffff)!=event.scan)continue;
                 if(object.pending.size()>=object.bufferSize){object.pending.pop_front();object.overflow=true;}
                 if(loggedActionScan(event.scan))inputActionLog("data scan=%02x offset=%u data=%02x user=%u size=%u buffer=%u gate=%02x mode=%u flow=%u pumpstate=%02x",event.scan,item.offset,event.data,item.user,object.size,object.bufferSize,*static_cast<uint8_t*>(ptr(0x870768,1)),read32(0x874f7c),read32(0x8654a4),*static_cast<uint8_t*>(ptr(0x870785,1)));
-                object.pending.push_back({item.offset,event.data,event.time,uint32_t(event.sequence),item.user});
+                object.pending.push_back({item.offset,uint32_t(event.sequence),event.time,event.data,item.user});
             }
         }object.sequence=inputSequence;
         uint32_t amount=uint32_t(std::min<uint64_t>(read32(count),object.pending.size()));
@@ -567,21 +567,21 @@ void testGuestInput(){
     setGuestKey(1,true);setGuestKey(0x1c,true);write32(output+12,0xdeadbeef);
     if(invoke(9,{12,output})||read32(output)!=0x80||read32(output+4)!=0x80||read32(output+8)||read32(output+12)!=0xdeadbeef)throw GuestStop("Keyboard action state/guard failed");
     write32(eventCount,4);write32(output+40,0xdeadbeef);
-    if(invoke(10,{20,output,eventCount,1})||read32(eventCount)!=2||read32(output)!=0||read32(output+4)!=0x80||read32(output+16)!=11||read32(output+20)!=4||read32(output+36)!=22||read32(output+40)!=0xdeadbeef)throw GuestStop("Keyboard buffered peek/data/guard failed");
+    if(invoke(10,{20,output,eventCount,1})||read32(eventCount)!=2||read32(output)!=0||!read32(output+4)||read32(output+12)!=0x80||read32(output+16)!=11||read32(output+20)!=4||!read32(output+24)||read32(output+32)!=0x80||read32(output+36)!=22||read32(output+40)!=0xdeadbeef)throw GuestStop("Keyboard buffered peek/data/guard failed");
     write32(eventCount,UINT32_MAX);if(invoke(10,{20,0,eventCount,0})||read32(eventCount)!=2)throw GuestStop("Keyboard buffered consumption failed");
     setGuestKey(1,false);if(invoke(9,{12,output})||read32(output))throw GuestStop("Keyboard action release failed");
-    write32(eventCount,4);if(invoke(10,{20,output,eventCount,0})||read32(eventCount)!=1||read32(output+4))throw GuestStop("Keyboard buffered release failed");
+    write32(eventCount,4);if(invoke(10,{20,output,eventCount,0})||read32(eventCount)!=1||read32(output+4)==0||read32(output+12))throw GuestStop("Keyboard buffered release failed");
     for(unsigned i=0;i<2;++i){setGuestKey(1,true);setGuestKey(1,false);}write32(eventCount,4);
-    if(invoke(10,{20,output,eventCount,0})!=1||read32(eventCount)!=2||read32(output+4)!=0x80||read32(output+24))throw GuestStop("Keyboard buffered overflow/order failed");
+    if(invoke(10,{20,output,eventCount,0})!=1||read32(eventCount)!=2||read32(output+12)!=0x80||read32(output+32))throw GuestStop("Keyboard buffered overflow/order failed");
     write32(eventCount,4);if(invoke(10,{20,output,eventCount,0})||read32(eventCount))throw GuestStop("Keyboard buffered drain failed");
     if(invoke(30,{format,0,2})!=0x800700aa)throw GuestStop("Keyboard acquired remapping guard failed");
     invoke(8,{});write32(items,3);write32(items+4,0x810004c8);
     std::memset(ptr(items+16,24),0,24);
     if(invoke(29,{format,0,2})||invoke(30,{format,0,2})||invoke(7,{}))throw GuestStop("Keyboard FORCESAVE action switch failed");
     setGuestKey(0xc8,true);write32(eventCount,4);
-    if(invoke(10,{20,output,eventCount,0})||read32(eventCount)!=1||read32(output+4)!=0x80||read32(output+16)!=3)throw GuestStop("Keyboard driving remap press failed");
+    if(invoke(10,{20,output,eventCount,0})||read32(eventCount)!=1||read32(output+12)!=0x80||read32(output+16)!=3)throw GuestStop("Keyboard driving remap press failed");
     setGuestKey(0xc8,false);write32(eventCount,4);
-    if(invoke(10,{20,output,eventCount,0})||read32(eventCount)!=1||read32(output+4))throw GuestStop("Keyboard driving remap release failed");
+    if(invoke(10,{20,output,eventCount,0})||read32(eventCount)!=1||read32(output+12))throw GuestStop("Keyboard driving remap release failed");
     clearGuestInput();invoke(8,{});invoke(2,{});for(uint32_t address:{format,items,output,eventCount})heaps->free(GuestHeaps::process,address);
     {std::lock_guard<std::mutex> lock(messageMutex);windowMessages.clear();}
     NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","DirectInput ABI check passed: offsets, guard, press/release, acquisition and stack cleanup");

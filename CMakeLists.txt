@@ -3,6 +3,17 @@ cmake_minimum_required(VERSION 3.22)
 
 project(nfsu2_haldx VERSION 0.1.0 LANGUAGES C CXX)
 
+# The lifted gen code is tuned for clang (the documented toolchain). A GCC
+# build of the same sources freezes the game in the intro movies: configure
+# with -DCMAKE_{C,CXX}_COMPILER=clang{,++} — see README.md and the build skill.
+if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    message(WARNING
+        "nfsu2-haldx: the project is validated with clang; this configure uses "
+        "${CMAKE_CXX_COMPILER_ID}. GCC builds of the lifted code freeze in the "
+        "intro movies. Configure with -DCMAKE_C_COMPILER=clang "
+        "-DCMAKE_CXX_COMPILER=clang++ (README.md, build skill).")
+endif()
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)

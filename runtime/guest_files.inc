@@ -85,6 +85,16 @@ std::filesystem::path gamePath(std::string guest){
     return resolved;
 }
 std::map<uint32_t,int> fileHandles;uint32_t nextFileHandle=0xf0060000;
+// Movie-read diagnostic: trace every read of a .vp6 movie file (the player
+// must reach its last frame for the flow machine to leave the movie state).
+std::map<uint32_t,std::string> filePathProbe;
+inline void fileReadProbe(uint32_t handle,ssize_t count,uint64_t offset){
+    static const bool enabled=std::getenv("NFSU2_MOVIE_TRACE")!=nullptr;
+    if(!enabled)return;
+    auto it=filePathProbe.find(handle);if(it==filePathProbe.end())return;
+    if(it->second.find(".vp6")==std::string::npos)return;
+    NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Movie read %s handle=%08x off=%llu count=%zd",it->second.c_str(),handle,(unsigned long long)offset,count);
+}
 // The game skips its CD-drive check when the game folder holds a file named
 // "foobar" (its developer switch, 0x0057CAC0("foobar")). Copies made without
 // it showed the insert-disc MessageBoxA. Present it as an empty file when absent.
@@ -121,6 +131,14 @@ void createFile(){
     int descriptor=disposition==3&&!(access&0x40000000u)&&discCheckSwitch(path) ? ::open("/dev/null",O_RDONLY|O_CLOEXEC) : ::open(path.c_str(),options|O_CLOEXEC,0600);
     NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Guest file %s access=%x disposition=%u flags=%x",path.filename().string().c_str(),access,disposition,flags);
     if(descriptor<0){lastError=fileError();NFS_RUNTIME_LOG(ANDROID_LOG_WARN,"NFSU2","Guest file open FAILED %s access=%x disposition=%u errno=%d lastError=%u",path.string().c_str(),access,disposition,errno,lastError);ret(UINT32_MAX,7);return;}uint32_t handle=nextFileHandle++;fileHandles.emplace(handle,descriptor);lastError=(disposition==2||disposition==4)&&existed?183:0;ret(handle,7);
+    filePathProbe[handle]=path.filename().string();
+}
+// Movie-EOF diagnostic: the .vp6 player must see the end of file to let the
+// flow machine leave the movie state. Log the first EOF per handle.
+inline void fileEofProbe(uint32_t handle,uint64_t offset){
+    static std::map<uint32_t,int> logged;
+    if(logged.emplace(handle,1).second)
+        NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Guest file handle %08x reached EOF at offset %llu (movie end?)",handle,(unsigned long long)offset);
 }
 void readFile(){
     auto file=fileHandles.find(arg(0));if(file==fileHandles.end()){lastError=6;ret(0,5);return;}
@@ -136,10 +154,15 @@ void readFile(){
         write32(ov+4,uint32_t(count));
         uint32_t hev=read32(ov+16);
         if(hev)signalGuestEventIfPresent(hev);
+        if(count==0)fileEofProbe(arg(0),off);
+        fileReadProbe(arg(0),count,off);
         ret(1,5);return;
     }
     do{count=::read(file->second,ptr(arg(1),arg(2)),arg(2));}while(count<0&&errno==EINTR);
-    if(count<0){lastError=fileError();ret(0,5);return;}if(arg(3))write32(arg(3),count);ret(1,5);
+    if(count<0){lastError=fileError();ret(0,5);return;}if(arg(3))write32(arg(3),count);
+    if(count==0)fileEofProbe(arg(0),0);
+    fileReadProbe(arg(0),count,0);
+    ret(1,5);
 }
 void writeFile(){
     uint32_t ov=arg(4);

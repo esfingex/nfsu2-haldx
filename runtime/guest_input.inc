@@ -521,11 +521,13 @@ void inputDispatch(){
     case 29:{if(!validActionFormat(arg(1))||(arg(3)!=0&&arg(3)!=1&&arg(3)!=2&&arg(3)!=4)){ret(diInvalid,4);return;}
         if(kind!=2){ret(0x80004001,4);return;}auto mapped=buildKeyboardActions(arg(1));
         NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Keyboard BuildActionMap mapped %u actions",mapped);ret(0,4);return;}
-    case 30:{uint32_t format=arg(1);
+    case 30:{uint32_t format=arg(1);if(object.acquired){ret(0x800700aa,4);return;}
         if(!validActionFormat(format)||(arg(3)&~3u)){ret(diInvalid,4);return;}if(kind!=2){ret(0x80004001,4);return;}
-        // Real DirectInput accepts SetActionMap on an acquired device: the
-        // action map is re-initialized in place. The game switches between
-        // the frontend and driving maps on live devices; rejecting the call
+        // BISECTION 2026-12-06: the live-remap version (in-place map switch
+        // on acquired devices) correlates with the intro-movie freeze. The
+        // game recovers from the rejection with its own
+        // Unacquire/Build/Set/Acquire dance, so the guard is restored while
+        // the freeze is investigated.
         // with DIERR_ACQUIRED left stale key offsets on every screen switch.
         // DIDSAM_FORCESAVE (2) still installs the mapping. The game uses it
         // when switching from frontend keys to the driving action format.

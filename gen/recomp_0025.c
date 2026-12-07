@@ -7887,7 +7887,7 @@ L_0057B0B0:
     PUSH32(esp, edi); /* 0x0057B0BA: push edi */
     edi = ecx; /* 0x0057B0BB: mov edi, ecx */
     {static int dTrace=-1;if(dTrace<0)dTrace=getenv("NFSU2_DISPATCH_TRACE")!=NULL;
-     if(dTrace)fprintf(stderr,"[DISPATCH] modo=%08x hB8=%08x hBC=%08x cnt=%08x eaf0=%08x eaf4=%08x b7e0=%08x b7e4=%08x\n",(unsigned)MEM32(esp+0x10),(unsigned)MEM32(edi+0x1B8),(unsigned)MEM32(edi+0x1BC),(unsigned)MEM32(edi+0x1C0),(unsigned)MEM32(0x86EAF0),(unsigned)MEM32(0x86EAF4),(unsigned)MEM32(0x86B7E0),(unsigned)MEM32(0x86B7E4));}
+     if(dTrace)fprintf(stderr,"[DISPATCH] ebx=%08x hB8=%08x hBC=%08x cnt=%08x eaf0=%08x eaf4=%08x b7e0=%08x b7e4=%08x\n",(unsigned)ebx,(unsigned)MEM32(edi+0x1B8),(unsigned)MEM32(edi+0x1BC),(unsigned)MEM32(edi+0x1C0),(unsigned)MEM32(0x86EAF0),(unsigned)MEM32(0x86EAF4),(unsigned)MEM32(0x86B7E0),(unsigned)MEM32(0x86B7E4));}
     eax = MEM32(edi + 0x1B8); /* 0x0057B0BD: mov eax, dword ptr [edi + 0x1b8] */
     _flag_a = (uint32_t)(0); _flag_b = (uint32_t)(0);
     esi = 0; /* 0x0057B0C3: xor esi, esi */

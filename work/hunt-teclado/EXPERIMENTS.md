@@ -248,3 +248,34 @@ LA ÚNICA PIEZA RESTANTE: el disparador que crea/activa pantallas
 (sub_004F92E0, invocado por puntero desde la máquina de estados del
 frontend). Investigar qué condición/estado del juego dispara esa
 llamada bajo Windows real y por qué no se cumple en nuestro runtime.
+
+## EL LECTOR DUAL EN VIVO Y EL PATRÓN LOW/HIGH (cierre del día)
+
+Lector sin breakpoints por /proc/<pid>/mem (el mismo instrumento para
+ambos procesos — el dual reader lanza ambos como hijos para el permiso
+ptrace): los campos estáticos del input son IDÉNTICOS entre el juego
+real bajo Wine y nuestro runtime:
+  estado0=13 (19), estado1=0, g764=1, gate=0, pump33C=0,
+  eaf0=ffffffff, eaf4=ffffffff, hB8=1, screen=0
+
+Y en el lab jugando: eaf0 oscila a fffffff7/fffffff5/fffffffb — ¡los
+bits de las ACCIONES DE MANEJO (ids 1-4, LOW dword) fluyen al
+despachador y despachan (el coche maneja por esa vía!) mientras los
+bits de M=62/Esc=34/Tab=33 (HIGH dword) llegan (eaf4=bfffffff
+medido) y NO despachan. PATRÓN CONFIRMADO EN VIVO: low-dword
+funciona, high-dword no.
+
+EL ORÁCULO (gdb en Wine, cuidado: los watchpoints y backtraces NO
+funcionan en WoW64 — solo breakpoints simples): el sistema de
+pantallas nunca corre en el real TAMPOCO (0 hits en crear/activar/
+set-modo), el estado del input nunca transiciona en el real TAMBIÉN
+(0 escrituras), y el despachador 0x5CF220 corre desde el mismo
+orquestador (0x5cfdff). NUESTRO RUNTIME ES IDÉNTICO AL REAL EN TODA
+LA CADENA ESTÁTICA.
+
+LA PIEZA RESTANTE REFORMULADA: el filtro que deja pasar los bits LOW
+y descarta los HIGH está en el LOOP DE ACCIONES del despachador
+(L_0057B1B4+ en sub_0057B0B0, recomp_0025) o en los DATOS instalados
+por sub_00572210 (las tablas del modo). Siguiente medición: gdb en
+Wine, break *0x572210 (el install) — con qué datos instala el real;
+y decodificar el loop L_0057B1B4 completo (el filtro por bit).

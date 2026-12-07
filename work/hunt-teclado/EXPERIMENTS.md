@@ -218,3 +218,33 @@ la creación (sub_004F92E0) se invocaría por puntero y jamás llega.
 Siguiente ángulo: ¿quién debería invocarla (la máquina de estados del
 frontend — los objetos 0x874C40/0x8655A0 y sus tablas de callbacks) y
 qué estado falta para que el flujo llegue ahí?
+
+## EL DEBUGGER DE VSCode/GDB CONFIRMA: EL SISTEMA DE PANTALLAS ESTÁ MUERTO (gdb-watch + gdb-wp2)
+
+Con hardware watchpoints (gdb batch, base=0x7ffedc000000, SCREEN-IDX=0)
+sobre g764 (0x870764), el gate (0x870768) y el modo del handler
+(0x8655A0+0x1B8), durante toda la sesión (boot, menús, mundo abierto,
+M/Escape/Tab por script y del usuario, flechas):
+
+- g764: CERO escrituras post-init → el modo global queda clavado en 1
+- gate: CERO escrituras → el CLEAR (sub_004CB250) jamás corrió
+- handler+0x1B8: UNA escritura (val=1) — el install del modo 1 por
+  sub_0057B0B0 en el arranque, callstack: 0057B0B0 ← 005809C0 ← 005811C0
+  ← 00580E00 ← (guest entry)
+
+CORRECCIÓN IMPORTANTE: el "modo 3 oscilante" del e94 era un artefacto de
+mi probe leyendo slots equivocados del caller — el arg1 real del
+despachador es SIEMPRE 1 (e97, 14314 filas: ebx=00000001). El
+oscilado 3↔0 no existe.
+
+CONCLUSIÓN FINAL DE LA CAZA: la señal de M/Escape/Tab llega completa
+hasta el despachador (máscara con los bits consumidos verificada), pero
+el sistema de pantallas NUNCA actualiza el modo (ni crea pantallas:
+004F92E0/004ECD10/004ACE00/005C2100 = 0 icalls en e96) — el handler
+queda congelado con el set de acciones del modo 1 y las acciones del
+mundo abierto (M=62, Esc=34, Tab=33) no están instaladas.
+
+LA ÚNICA PIEZA RESTANTE: el disparador que crea/activa pantallas
+(sub_004F92E0, invocado por puntero desde la máquina de estados del
+frontend). Investigar qué condición/estado del juego dispara esa
+llamada bajo Windows real y por qué no se cumple en nuestro runtime.

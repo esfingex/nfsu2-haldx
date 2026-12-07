@@ -335,3 +335,22 @@ LOS CONSUMIDORES DEL BUFFER (decodificar a continuación):
 LA CADENA COMPLETA MEDIDA Y VIVA hasta el buffer:
   entrega ✓ walk ✓ máscara ✓ callbacks ✓ eventos ✓ buffer ✓
   → consumidor ✗
+
+## INYECCIÓN DIRECTA AL BUFFER DEL CONSUMIDOR — SIN EFECTO (cierre final)
+
+Inyección del evento ESC directamente en el buffer del consumidor
+(count=1 en 0x865980, evento {0x2200, extra=0} en 0x865984 — el formato
+exacto decodificado del lector 0x00580B10): el consumidor NO lo despacha.
+La llamada final sub_0057D5B0(paquete, 0x13, 2) consulta la tabla
+0x7FB440 (byte [edi*12 + 0x7FB440] con edi=2) — si ese byte es 0, el
+despacho se salta. ESA TABLA es el siguiente objetivo: ¿está vacía en
+nuestro runtime porque el sistema de pantallas no la inicializó?
+
+LA CADENA COMPLETA AL CIERRE:
+  entrega ✓ walk ✓ máscara ✓ callbacks ✓ eventos ✓ buffer ✓
+  → consumidor lee ✓ (formato decodificado: {u16 valor, u8 extra})
+  → sub_0057D5B0 → tabla 0x7FB440 ✗ (¿vacía? — por decodificar)
+
+El próximo paso es decodificar la tabla 0x7FB440 (¿quién la llena, con
+qué valores, y por qué en el real funciona) — con los instrumentos ya
+montados (inyección directa por /proc/pid/mem, dual reader, gdb WoW64).

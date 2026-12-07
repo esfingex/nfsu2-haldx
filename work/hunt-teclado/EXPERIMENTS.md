@@ -317,3 +317,21 @@ SIGUIENTE PASO: decodificar sub_005795C0 COMPLETO (el tail después del
 [esp+0x1C]) — el filtro por modo/estado que traga el evento; y comparar
 byte[bloque+0x30] real vs lab (el dual reader ya puede: los bloques viven
 en el heap del handler, base = arg del callback).
+
+## LA INYECCIÓN GENERA EVENTOS — EL CONSUMIDOR DEL BUFFER ES LA ÚLTIMA PIEZA (cierre 2026-12-07)
+
+Inyección del bit de ESC en la MÁSCARA ACTUAL (eaf4 bit 2 — el campo que
+los callbacks leen): el pulso generó EVENTOS REALES — el trace CB mostró
+ax=0094 (callback 00571c70, entrada 10e9d33c) y ax=ffab (00571cc0,
+entrada 10e9d72c) justo tras el pulso. El juego no mostró nada: los
+eventos se generan y se guardan en el buffer 0x865980, pero el
+CONSUMIDOR del buffer no los despacha en nuestro runtime.
+
+LOS CONSUMIDORES DEL BUFFER (decodificar a continuación):
+  0x00580AEE, 0x00580C4F, 0x00580D20, 0x00580D6E (recomp_0025.c — el
+  bloque del input manager 0x580xxx). Leen 0x865980 (el puntero de
+  buffer) y 0x865984/0x865988.
+
+LA CADENA COMPLETA MEDIDA Y VIVA hasta el buffer:
+  entrega ✓ walk ✓ máscara ✓ callbacks ✓ eventos ✓ buffer ✓
+  → consumidor ✗

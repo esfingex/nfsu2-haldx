@@ -1028,6 +1028,10 @@ extern "C" void guest_post_window_activation() {
     debugPostWindowActivation();
 }
 extern "C" recomp_func_t recomp_lookup(uint32_t va) {
+    {static const bool icallTrace=std::getenv("NFSU2_ICALL_TRACE")!=nullptr;
+     static std::set<uint32_t> seen;
+     if(icallTrace&&va>=0x401000u&&va<0x75d000u&&seen.insert(va).second)
+         NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","ICALL nuevo: %08x desde %08x",va,g_cur_func);}
     // Sound/input/D3D COM and import stubs resolve in recomp_lookup_import.
     // Avoid an always-failing hash probe on every native method call. The
     // table constructor checks that no lifted module occupies this range.

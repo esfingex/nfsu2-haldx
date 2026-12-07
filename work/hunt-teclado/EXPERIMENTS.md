@@ -192,3 +192,29 @@ iniciador sub_005C0F90 corre (g764=1 medido) pero no enciende el modo;
 Siguiente medición: ¿las vtables de los objetos de pantalla están
 inicializadas en nuestro runtime? (columna guest-thread en el log de
 entregas — nunca desde el host).
+
+## EL SISTEMA DE PANTALLAS NO CREA PANTALLAS (e94-e96, cierre)
+
+El experimento del usuario (forzar el modo del despachador con
+NFSU2_FORCE_DISPATCH_MODE=1 y =3) no despachó Escape. Pero el e94
+reveló el diseño real: el modo 3 (¡el del mundo libre!) LLEGA al
+despachador alternando con 0 frame a frame — y el despachador exige
+32 frames de persistencia (debounce [handler+0x1C0]) antes de
+instalar: el oscilado 3↔0 lo anula.
+
+La estructura del sistema de pantallas decodificada:
+- sub_004CB250 = el CLEAR (gate=0, modo=0 con la tabla 0x836248) — SÍ corre (por eso el modo vuelve a 0)
+- sub_004ACE00 = el SET (gate+modo con la tabla 0x835938) — su caller directo es sub_004ECD10 (el activador de pantalla, hashes de recursos 0x8BAB66EF etc.)
+- sub_004ECD10 lo llama sub_004F92E0 (¡crea el objeto de pantalla de 348 bytes con sub_00575620 y activa!)
+- sub_004F92E0 NO TIENE callers estáticos: se invoca por PUNTERO (la vtable del sistema de pantallas)
+- El init del sistema (sub_004F73E0) corrió UNA sola vez y llamó a sub_004ECC80 (un frame SEH vacío que no encadena a nada)
+
+e96 (trace del chokepoint recomp_lookup, 1185 targets únicos): NINGUNA
+icall a 004f92e0/004ecd10/004ace00/005c2100 en toda la sesión. EL
+SISTEMA DE PANTALLAS JAMÁS CREA NI ACTIVA PANTALLAS en nuestro runtime.
+
+LA PIEZA ÚNICA RESTANTE: el gestor de pantallas no crea pantallas —
+la creación (sub_004F92E0) se invocaría por puntero y jamás llega.
+Siguiente ángulo: ¿quién debería invocarla (la máquina de estados del
+frontend — los objetos 0x874C40/0x8655A0 y sus tablas de callbacks) y
+qué estado falta para que el flujo llegue ahí?

@@ -279,3 +279,41 @@ y descarta los HIGH está en el LOOP DE ACCIONES del despachador
 por sub_00572210 (las tablas del modo). Siguiente medición: gdb en
 Wine, break *0x572210 (el install) — con qué datos instala el real;
 y decodificar el loop L_0057B1B4 completo (el filtro por bit).
+
+## LA INYECCIÓN EN MEMORIA Y EL MEcanismo FINAL (e104-e110, cierre)
+
+Con el inyector (/proc/pid/mem writes, el lector-injector como PADRE del
+player — dual3/inject4 en /tmp/opencode/keytab/):
+
+1. El SNAPSHOT (b7e*←eaf*, rearm eaf*=-1) corre en AMBOS juegos: hbreak
+   *0x5CFD89 golpeó en el real (1 hit al jugar) y el probe in-gen
+   mostró 4803 B7E0-WRITEs en el lab. En el boot copia ffffffff.
+2. El ORQUESTADOR es idéntico en ambos: arg1=0 (teclado, flujo completo)
+   y arg1=1 (salida temprana) — 3813 veces cada uno.
+3. Durante el juego del lab, el snapshot copia los bits LOW:
+   eaf0=7fffffff (Enter) → dfffffff (steer-left). eaf4 SIEMPRE ffffffff
+   (los bits HIGH de M/Esc/Tab nunca llegan al snapshot en el nuestro).
+   EN EL REAL: w_eaf4=bfffffff apareció al presionar M.
+4. INYECCIÓN del bit de ESC (34→ b7e4 bit 2 — ¡la primera inyección fue
+   al dword equivocado b7e0, corregida!) con el lab en el mundo abierto:
+   NO abrió la pausa. El bit-tester (sub_00571B10) devuelve res=1 SIEMPRE
+   para la entrada idx=0x22, pulsada o no.
+5. LOS CALLBACKS del despachador (CB trace): 005795c0, 00571c70,
+   00571cc0, 00571bd0 — todos reciben eax=0086eaf0 (la MÁSCARA ACTUAL),
+   con las entradas (esi) en el heap (10e9d6xx, stride 0x24).
+   CERO eventos ax!=0 durante el pulso.
+6. sub_005795C0 decodificado parcialmente: lee byte[entrada+0x15]
+   (índice ×0x2C — ¡la tabla de bloques del modo!), byte[bloque+0x30],
+   y hace el bit-test sobre la máscara arg — con el resultado en
+   [esp+0x1C] y lógica posterior (¡la máquina de estado por modo!).
+
+EL ESTADO DEL MECANISMO: el tester básico (sub_00571B10) usa el PREV
+(0x86B7E0/4); los callbacks completos (005795C0/00571CC0) usan la
+MÁSCARA ACTUAL (0x86EAF0) + el estado por modo del bloque 0x2C. La
+res=1 constante del ESC apunta a que el estado por modo (byte
+[bloque+0x30]) decide, no el bit del prev.
+
+SIGUIENTE PASO: decodificar sub_005795C0 COMPLETO (el tail después del
+[esp+0x1C]) — el filtro por modo/estado que traga el evento; y comparar
+byte[bloque+0x30] real vs lab (el dual reader ya puede: los bloques viven
+en el heap del handler, base = arg del callback).

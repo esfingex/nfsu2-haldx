@@ -8092,6 +8092,8 @@ L_0057B1D1:
     PUSH32(esp, eax); /* 0x0057B1DC: push eax */
     PUSH32(esp, esi); /* 0x0057B1DD: push esi */
     RECOMP_ICALL(ecx); /* 0x0057B1DE: call ecx */
+    {static int at2=-1;if(at2<0)at2=getenv("NFSU2_ACTION_TRACE")!=NULL;
+     if(at2&&LO16(eax))fprintf(stderr,"[ACT] ax=%04x code=%02x b11=%u b12=%u b13=%u prev=%02x p16=%02x cb=%08x handler=%08x user=%08x dev=%08x\n",(unsigned)LO16(eax),(unsigned)MEM8(esi+8),(unsigned)MEM8(esi+0x11),(unsigned)MEM8(esi+0x12),(unsigned)MEM8(esi+0x13),(unsigned)MEM8(esi+0x10),(unsigned)MEM8(esi+0x16),(unsigned)ecx,(unsigned)MEM32(esi+0x10),(unsigned)MEM32(esi+0x14),(unsigned)MEM32(edi+0x1B4));}
     RECOMP_FLAGS_IN();
     _flag_a = (uint32_t)(esp); _flag_b = (uint32_t)(0x14u);
     _cf = (uint32_t)((uint32_t)(_flag_a + _flag_b) < (uint32_t)_flag_a);
@@ -29017,6 +29019,8 @@ L_00580D2B:
     esi = 0x00865988u; /* 0x00580D2B: mov esi, 0x865988 */
 
 L_00580D30:
+    {static int et=-1;if(et<0)et=getenv("NFSU2_ACTION_TRACE")!=NULL;
+     if(et)fprintf(stderr,"[EV] val=%04x dev=%02x code=%02x handler=%08x user=%08x\n",(unsigned)MEM16(esi-4),(unsigned)MEM8(esi-2),(unsigned)MEM8(esi-1),(unsigned)MEM32(esi),(unsigned)MEM32(esi+4));}
     edx = (uint32_t)MEM8(esi + (-0x2)); /* 0x00580D30: movzx edx, byte ptr [esi - 2] */
     _flag_a = (uint32_t)(0); _flag_b = (uint32_t)(0);
     ecx = 0; /* 0x00580D34: xor ecx, ecx */
@@ -29050,6 +29054,8 @@ L_00580D5E:
     PUSH32(esp, ebx); /* 0x00580D66: push ebx */
     PUSH32(esp, eax); /* 0x00580D67: push eax */
     PUSH32(esp, edx); /* 0x00580D68: push edx */
+    {static int ct=-1;if(ct<0)ct=getenv("NFSU2_ACTION_TRACE")!=NULL;
+     if(ct)fprintf(stderr,"[EV] call handler=%08x dev=%02x code=%02x\n",(unsigned)ecx,(unsigned)edx,(unsigned)eax);}
     RECOMP_ICALL(ecx); /* 0x00580D69: call ecx */
     RECOMP_FLAGS_IN();
     _flag_a = (uint32_t)(esp); _flag_b = (uint32_t)(0x10u);
@@ -29455,6 +29461,8 @@ L_00580D2B:
     esi = 0x00865988u; /* 0x00580D2B: mov esi, 0x865988 */
 
 L_00580D30:
+    {static int et=-1;if(et<0)et=getenv("NFSU2_ACTION_TRACE")!=NULL;
+     if(et)fprintf(stderr,"[EV] val=%04x dev=%02x code=%02x handler=%08x user=%08x\n",(unsigned)MEM16(esi-4),(unsigned)MEM8(esi-2),(unsigned)MEM8(esi-1),(unsigned)MEM32(esi),(unsigned)MEM32(esi+4));}
     edx = (uint32_t)MEM8(esi + (-0x2)); /* 0x00580D30: movzx edx, byte ptr [esi - 2] */
     _flag_a = (uint32_t)(0); _flag_b = (uint32_t)(0);
     ecx = 0; /* 0x00580D34: xor ecx, ecx */
@@ -29488,6 +29496,8 @@ L_00580D5E:
     PUSH32(esp, ebx); /* 0x00580D66: push ebx */
     PUSH32(esp, eax); /* 0x00580D67: push eax */
     PUSH32(esp, edx); /* 0x00580D68: push edx */
+    {static int ct=-1;if(ct<0)ct=getenv("NFSU2_ACTION_TRACE")!=NULL;
+     if(ct)fprintf(stderr,"[EV] call handler=%08x dev=%02x code=%02x\n",(unsigned)ecx,(unsigned)edx,(unsigned)eax);}
     RECOMP_ICALL(ecx); /* 0x00580D69: call ecx */
     RECOMP_FLAGS_IN();
     _flag_a = (uint32_t)(esp); _flag_b = (uint32_t)(0x10u);
@@ -29836,6 +29846,8 @@ L_00580D2B:
     esi = 0x00865988u; /* 0x00580D2B: mov esi, 0x865988 */
 
 L_00580D30:
+    {static int et=-1;if(et<0)et=getenv("NFSU2_ACTION_TRACE")!=NULL;
+     if(et)fprintf(stderr,"[EV] val=%04x dev=%02x code=%02x handler=%08x user=%08x\n",(unsigned)MEM16(esi-4),(unsigned)MEM8(esi-2),(unsigned)MEM8(esi-1),(unsigned)MEM32(esi),(unsigned)MEM32(esi+4));}
     edx = (uint32_t)MEM8(esi + (-0x2)); /* 0x00580D30: movzx edx, byte ptr [esi - 2] */
     _flag_a = (uint32_t)(0); _flag_b = (uint32_t)(0);
     ecx = 0; /* 0x00580D34: xor ecx, ecx */
@@ -29869,6 +29881,8 @@ L_00580D5E:
     PUSH32(esp, ebx); /* 0x00580D66: push ebx */
     PUSH32(esp, eax); /* 0x00580D67: push eax */
     PUSH32(esp, edx); /* 0x00580D68: push edx */
+    {static int ct=-1;if(ct<0)ct=getenv("NFSU2_ACTION_TRACE")!=NULL;
+     if(ct)fprintf(stderr,"[EV] call handler=%08x dev=%02x code=%02x\n",(unsigned)ecx,(unsigned)edx,(unsigned)eax);}
     RECOMP_ICALL(ecx); /* 0x00580D69: call ecx */
     RECOMP_FLAGS_IN();
     _flag_a = (uint32_t)(esp); _flag_b = (uint32_t)(0x10u);
@@ -30005,6 +30019,8 @@ L_00580D2B:
     esi = 0x00865988u; /* 0x00580D2B: mov esi, 0x865988 */
 
 L_00580D30:
+    {static int et=-1;if(et<0)et=getenv("NFSU2_ACTION_TRACE")!=NULL;
+     if(et)fprintf(stderr,"[EV] val=%04x dev=%02x code=%02x handler=%08x user=%08x\n",(unsigned)MEM16(esi-4),(unsigned)MEM8(esi-2),(unsigned)MEM8(esi-1),(unsigned)MEM32(esi),(unsigned)MEM32(esi+4));}
     edx = (uint32_t)MEM8(esi + (-0x2)); /* 0x00580D30: movzx edx, byte ptr [esi - 2] */
     _flag_a = (uint32_t)(0); _flag_b = (uint32_t)(0);
     ecx = 0; /* 0x00580D34: xor ecx, ecx */
@@ -30038,6 +30054,8 @@ L_00580D5E:
     PUSH32(esp, ebx); /* 0x00580D66: push ebx */
     PUSH32(esp, eax); /* 0x00580D67: push eax */
     PUSH32(esp, edx); /* 0x00580D68: push edx */
+    {static int ct=-1;if(ct<0)ct=getenv("NFSU2_ACTION_TRACE")!=NULL;
+     if(ct)fprintf(stderr,"[EV] call handler=%08x dev=%02x code=%02x\n",(unsigned)ecx,(unsigned)edx,(unsigned)eax);}
     RECOMP_ICALL(ecx); /* 0x00580D69: call ecx */
     RECOMP_FLAGS_IN();
     _flag_a = (uint32_t)(esp); _flag_b = (uint32_t)(0x10u);
@@ -30163,6 +30181,8 @@ L_00580D2B:
     esi = 0x00865988u; /* 0x00580D2B: mov esi, 0x865988 */
 
 L_00580D30:
+    {static int et=-1;if(et<0)et=getenv("NFSU2_ACTION_TRACE")!=NULL;
+     if(et)fprintf(stderr,"[EV] val=%04x dev=%02x code=%02x handler=%08x user=%08x\n",(unsigned)MEM16(esi-4),(unsigned)MEM8(esi-2),(unsigned)MEM8(esi-1),(unsigned)MEM32(esi),(unsigned)MEM32(esi+4));}
     edx = (uint32_t)MEM8(esi + (-0x2)); /* 0x00580D30: movzx edx, byte ptr [esi - 2] */
     _flag_a = (uint32_t)(0); _flag_b = (uint32_t)(0);
     ecx = 0; /* 0x00580D34: xor ecx, ecx */
@@ -30196,6 +30216,8 @@ L_00580D5E:
     PUSH32(esp, ebx); /* 0x00580D66: push ebx */
     PUSH32(esp, eax); /* 0x00580D67: push eax */
     PUSH32(esp, edx); /* 0x00580D68: push edx */
+    {static int ct=-1;if(ct<0)ct=getenv("NFSU2_ACTION_TRACE")!=NULL;
+     if(ct)fprintf(stderr,"[EV] call handler=%08x dev=%02x code=%02x\n",(unsigned)ecx,(unsigned)edx,(unsigned)eax);}
     RECOMP_ICALL(ecx); /* 0x00580D69: call ecx */
     RECOMP_FLAGS_IN();
     _flag_a = (uint32_t)(esp); _flag_b = (uint32_t)(0x10u);
@@ -30323,6 +30345,8 @@ L_00580D2B:
     esi = 0x00865988u; /* 0x00580D2B: mov esi, 0x865988 */
 
 L_00580D30:
+    {static int et=-1;if(et<0)et=getenv("NFSU2_ACTION_TRACE")!=NULL;
+     if(et)fprintf(stderr,"[EV] val=%04x dev=%02x code=%02x handler=%08x user=%08x\n",(unsigned)MEM16(esi-4),(unsigned)MEM8(esi-2),(unsigned)MEM8(esi-1),(unsigned)MEM32(esi),(unsigned)MEM32(esi+4));}
     edx = (uint32_t)MEM8(esi + (-0x2)); /* 0x00580D30: movzx edx, byte ptr [esi - 2] */
     _flag_a = (uint32_t)(0); _flag_b = (uint32_t)(0);
     ecx = 0; /* 0x00580D34: xor ecx, ecx */
@@ -30356,6 +30380,8 @@ L_00580D5E:
     PUSH32(esp, ebx); /* 0x00580D66: push ebx */
     PUSH32(esp, eax); /* 0x00580D67: push eax */
     PUSH32(esp, edx); /* 0x00580D68: push edx */
+    {static int ct=-1;if(ct<0)ct=getenv("NFSU2_ACTION_TRACE")!=NULL;
+     if(ct)fprintf(stderr,"[EV] call handler=%08x dev=%02x code=%02x\n",(unsigned)ecx,(unsigned)edx,(unsigned)eax);}
     RECOMP_ICALL(ecx); /* 0x00580D69: call ecx */
     RECOMP_FLAGS_IN();
     _flag_a = (uint32_t)(esp); _flag_b = (uint32_t)(0x10u);
@@ -30483,6 +30509,8 @@ L_00580D2B:
     esi = 0x00865988u; /* 0x00580D2B: mov esi, 0x865988 */
 
 L_00580D30:
+    {static int et=-1;if(et<0)et=getenv("NFSU2_ACTION_TRACE")!=NULL;
+     if(et)fprintf(stderr,"[EV] val=%04x dev=%02x code=%02x handler=%08x user=%08x\n",(unsigned)MEM16(esi-4),(unsigned)MEM8(esi-2),(unsigned)MEM8(esi-1),(unsigned)MEM32(esi),(unsigned)MEM32(esi+4));}
     edx = (uint32_t)MEM8(esi + (-0x2)); /* 0x00580D30: movzx edx, byte ptr [esi - 2] */
     _flag_a = (uint32_t)(0); _flag_b = (uint32_t)(0);
     ecx = 0; /* 0x00580D34: xor ecx, ecx */
@@ -30516,6 +30544,8 @@ L_00580D5E:
     PUSH32(esp, ebx); /* 0x00580D66: push ebx */
     PUSH32(esp, eax); /* 0x00580D67: push eax */
     PUSH32(esp, edx); /* 0x00580D68: push edx */
+    {static int ct=-1;if(ct<0)ct=getenv("NFSU2_ACTION_TRACE")!=NULL;
+     if(ct)fprintf(stderr,"[EV] call handler=%08x dev=%02x code=%02x\n",(unsigned)ecx,(unsigned)edx,(unsigned)eax);}
     RECOMP_ICALL(ecx); /* 0x00580D69: call ecx */
     RECOMP_FLAGS_IN();
     _flag_a = (uint32_t)(esp); _flag_b = (uint32_t)(0x10u);
@@ -30578,6 +30608,8 @@ L_00580D2B:
     esi = 0x00865988u; /* 0x00580D2B: mov esi, 0x865988 */
 
 L_00580D30:
+    {static int et=-1;if(et<0)et=getenv("NFSU2_ACTION_TRACE")!=NULL;
+     if(et)fprintf(stderr,"[EV] val=%04x dev=%02x code=%02x handler=%08x user=%08x\n",(unsigned)MEM16(esi-4),(unsigned)MEM8(esi-2),(unsigned)MEM8(esi-1),(unsigned)MEM32(esi),(unsigned)MEM32(esi+4));}
     edx = (uint32_t)MEM8(esi + (-0x2)); /* 0x00580D30: movzx edx, byte ptr [esi - 2] */
     _flag_a = (uint32_t)(0); _flag_b = (uint32_t)(0);
     ecx = 0; /* 0x00580D34: xor ecx, ecx */
@@ -30611,6 +30643,8 @@ L_00580D5E:
     PUSH32(esp, ebx); /* 0x00580D66: push ebx */
     PUSH32(esp, eax); /* 0x00580D67: push eax */
     PUSH32(esp, edx); /* 0x00580D68: push edx */
+    {static int ct=-1;if(ct<0)ct=getenv("NFSU2_ACTION_TRACE")!=NULL;
+     if(ct)fprintf(stderr,"[EV] call handler=%08x dev=%02x code=%02x\n",(unsigned)ecx,(unsigned)edx,(unsigned)eax);}
     RECOMP_ICALL(ecx); /* 0x00580D69: call ecx */
     RECOMP_FLAGS_IN();
     _flag_a = (uint32_t)(esp); _flag_b = (uint32_t)(0x10u);

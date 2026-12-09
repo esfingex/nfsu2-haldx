@@ -1,0 +1,169 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Functional E2E harness for nfsu2-player.
+#
+# Runs the player unattended under a virtual X display with a scripted key
+# timeline, then asserts per-feature verdicts from the runtime logs:
+#   - player.log  stderr markers (DXVK, guest boot, SetActionMap, movies)
+#   - action.log  guest-thread delivery columns (copy of work/action.log)
+#
+# Scenarios live in tests/funcional/*.conf:
+#   timeout = <seconds>       run bound (default 100)
+#   skip_movies = 1           fast boot (default 0)
+#   trace_movies = 1          NFSU2_MOVIE_TRACE for the intro chain (default 0)
+#   key=<ms>:<scan>[:hold]    timeline entry (repeatable; joined with ,)
+#   assert <type> [arg]       boot | movies | frontend | driving |
+#                             delivered <scan> | state <scan> | esc_frontend
+#
+# Key scans are DIK codes: 01 Esc, 0f Tab, 1c Enter, 32 M,
+# 11 W, 1e A, 1f S, 20 D, c8 Up, d0 Down, cb Left, cd Right.
+#
+# Per run: work/funcional/<stamp>-<name>/ (test.conf, player.log, action.log,
+# report.txt). Exit 0 only when every assert passes. The frontend-overlay gap
+# (M/Esc/Tab actions inside free roam) is a known-gap with no assertion until
+# the screen-system milestone lands.
+set -uo pipefail
+
+cd "$(dirname "$0")/.." || exit 1
+
+PLAYER=./build/bin/nfsu2-player
+DISPLAY_NO=${NFSU2_TEST_DISPLAY:-99}
+WORKDIR=work/funcional
+STAMP=$(date +%Y%m%d-%H%M%S)
+
+fail() { echo "test_funcional: $*" >&2; exit 1; }
+
+[[ -x $PLAYER ]] || fail "no $PLAYER — build first (cmake --build build --target nfsu2-player --parallel 2)"
+command -v Xvfb >/dev/null 2>&1 || fail "Xvfb missing (package xorg-server-xvfb)"
+
+game_root=${NFSU2_TEST_GAME_ROOT:-$(sed -n 's/^game_root[[:space:]]*=[[:space:]]*//p' nfsu2-player.conf 2>/dev/null | head -1)}
+[[ -n $game_root ]] || fail "no game_root: set NFSU2_TEST_GAME_ROOT or game_root in nfsu2-player.conf"
+[[ -f $game_root/SPEED2.EXE ]] || fail "game_root has no SPEED2.EXE: $game_root"
+
+scenarios=()
+if [[ $# -gt 0 ]]; then
+    scenarios=("$@")
+else
+    for f in tests/funcional/*.conf; do [[ -e $f ]] && scenarios+=("$f"); done
+fi
+((${#scenarios[@]} > 0)) || fail "no scenarios found in tests/funcional/"
+
+if pgrep -x nfsu2-player >/dev/null 2>&1; then
+    fail "another nfsu2-player is running; close it first (protects your profile)"
+fi
+
+overall=0
+mkdir -p "$WORKDIR"
+
+for scenario in "${scenarios[@]}"; do
+    name=$(basename "$scenario" .conf)
+    outdir="$WORKDIR/$STAMP-$name"
+    mkdir -p "$outdir"
+
+    # --- parse the scenario (trailing # comments stripped)
+    run_timeout=100 skip_movies=0 trace_movies=0 fast_start=0 fast_start_keys=""
+    keys=() assert_lines=()
+    while IFS= read -r raw; do
+        line=${raw%%#*}
+        [[ -z ${line//[[:space:]]/} ]] && continue
+        kv=${line// /}
+        case ${kv%%=*} in
+            timeout)         run_timeout=${kv#*=} ;;
+            skip_movies)     skip_movies=${kv#*=} ;;
+            trace_movies)    trace_movies=${kv#*=} ;;
+            fast_start)      fast_start=${kv#*=} ;;
+            fast_start_keys) fast_start_keys=${kv#*=} ;;
+            key)             keys+=("${kv#key=}") ;;
+        esac
+        read -ra tok <<< "$line"
+        [[ ${tok[0]:-} == assert ]] && assert_lines+=("${tok[1]:-} ${tok[2]:-}")
+    done < "$scenario"
+
+    key_script=$(IFS=,; echo "${keys[*]:-}")
+
+    # --- controlled config: no remaps, no pad, no network, no captures
+    {
+        echo "language = Spanish"
+        echo "game_root = $game_root"
+        echo "no_network = 1"
+        echo "gamepad = 0"
+        echo "log_keys = 1"
+        [[ $skip_movies == 1 ]] && echo "skip_movies = 1"
+    } > "$outdir/test.conf"
+
+    # --- run
+    echo "== run $STAMP-$name (timeout=${run_timeout}s) =="
+    rm -f work/action.log
+    pkill -f "Xvfb :$DISPLAY_NO" 2>/dev/null
+    (Xvfb ":$DISPLAY_NO" -screen 0 1280x720x24 -nolisten tcp >/dev/null 2>&1 &)
+    sleep 2
+
+    movie_env=()
+    [[ $trace_movies == 1 ]] && movie_env+=(NFSU2_MOVIE_TRACE=1)
+    fast_env=()
+    [[ $fast_start == 1 ]] && fast_env+=(NFSU2_FAST_START=1)
+    [[ -n $fast_start_keys ]] && fast_env+=(NFSU2_FAST_START_KEYS="$fast_start_keys")
+    env DISPLAY=":$DISPLAY_NO" \
+        NFSU2_CONFIG="$PWD/$outdir/test.conf" \
+        NFSU2_KEY_SCRIPT="$key_script" \
+        "${movie_env[@]}" "${fast_env[@]}" \
+        LD_LIBRARY_PATH="$PWD/build/bin" \
+        timeout -s INT "$((run_timeout + 5))" "$PLAYER" > "$outdir/player.log" 2>&1
+    pkill -f "Xvfb :$DISPLAY_NO" 2>/dev/null
+    [[ -f work/action.log ]] && cp work/action.log "$outdir/action.log"
+
+    report="$outdir/report.txt"
+    {
+      echo "== $STAMP-$name =="
+      echo "scenario: $scenario"
+      echo "git: $(git rev-parse --short HEAD 2>/dev/null)"
+      echo "key_script: $key_script"
+      echo "fast_start: ${fast_start} keys: ${fast_start_keys:-<default>}"
+      echo
+      verdict_ok=1
+      for a in "${assert_lines[@]:-}"; do
+        read -ra t <<< "$a"
+        type=${t[0]:-}; arg=${t[1]:-}
+        v=SKIP; note=""
+        case $type in
+            boot) grep -q "Found device" "$outdir/player.log" &&
+                  grep -q "Guest scheduler passed" "$outdir/player.log" &&
+                  v=PASS || v=FAIL ;;
+            movies)
+                if [[ $trace_movies == 1 ]]; then
+                    v=PASS
+                    for m in ealogo THX_logo PSA FMVOpening; do
+                        grep -q "Movie read $m.vp6" "$outdir/player.log" || { v=FAIL; note="missing $m"; break; }
+                    done
+                else
+                    note="trace_movies=0"
+                fi ;;
+            frontend) grep -q "SetActionMap installed 32 actions" "$outdir/player.log" && v=PASS || v=FAIL ;;
+            driving)  grep -q "driving=1" "$outdir/player.log" && v=PASS || v=FAIL ;;
+            delivered) grep -q "data scan=$arg " "$outdir/action.log" 2>/dev/null && v=PASS || v=FAIL ;;
+            state)
+                case $arg in
+                    01) f=Esc=80 ;; 0f) f=Tab=80 ;; 1c) f=Enter=80 ;; 32) f=M=80 ;;
+                    11) f=W=80 ;; 1e) f=A=80 ;; 1f) f=S=80 ;; 20) f=D=80 ;;
+                    *) f="" ;;
+                esac
+                if [[ -n $f ]]; then
+                    grep -q " $f" "$outdir/action.log" 2>/dev/null && v=PASS || v=FAIL
+                else
+                    v=FAIL; note="unknown scan"
+                fi ;;
+            esc_frontend) grep -q "escst=00000101" "$outdir/action.log" 2>/dev/null && v=PASS || v=FAIL ;;
+            *) v=SKIP; note="unknown assert" ;;
+        esac
+        [[ $v == FAIL ]] && verdict_ok=0
+        printf "assert %-18s %s%s\n" "$type $arg" "$v" "${note:+ ($note)}"
+      done
+      echo
+      echo "known-gap: overlay de frontend (M/Esc/Tab en free roam) sin asercion — ola de pantallas"
+      echo "verdict: $([[ $verdict_ok == 1 ]] && echo PASS || echo FAIL)"
+    } > "$report"
+    cat "$report"
+    grep -q "^verdict: PASS" "$report" || overall=1
+done
+
+exit $overall

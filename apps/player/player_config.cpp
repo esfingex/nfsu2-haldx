@@ -22,6 +22,8 @@ constexpr haldx::port::ConfigKey configKeys[] = {
     {"synthetic_keys", "NFSU2_SYNTHETIC_KEYS"},
     {"type_name_at", "NFSU2_TYPE_NAME_AT"},
     {"key_script", "NFSU2_KEY_SCRIPT"},
+    {"fast_start", "NFSU2_FAST_START"},
+    {"fast_start_keys", "NFSU2_FAST_START_KEYS"},
     {"use_rust_resources", "NFSU2_USE_RUST_RESOURCES"},
     {"keymap", "NFSU2_KEYMAP"},
     {"padmap", "NFSU2_PADMAP"},

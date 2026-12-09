@@ -68,6 +68,17 @@ uint32_t g_icall_trace_idx, g_icall_count;
 
 void notifyHaltToHost(const char* message);
 
+// Fast-start phase published by the input HLE (see guest_input.inc). External
+// linkage on purpose: sdl3_host.cpp polls both to fire the recipe keys.
+// inputMapPhase: 0 = none, 1 = short map, 2 = frontend menu map, 3 = driving.
+// inputMapEpoch: counts every real SetActionMap install (one per screen).
+std::atomic<unsigned> inputMapPhase{0};
+std::atomic<unsigned> inputMapEpoch{0};
+// Screen-activation request from the host key-control channel ("s<i>" lines):
+// the guest thread consumes it on the next buffered delivery and writes the
+// screen's mode at 0x874F7C + i*0x370 (the sub_004ACE00 field). -1 = none.
+std::atomic<int> screenActivateRequest{-1};
+
 namespace {
 std::atomic<uint32_t> displayWidth{1280},displayHeight{720};
 std::atomic<uint32_t> renderWidth{0},renderHeight{0};

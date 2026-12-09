@@ -2,6 +2,7 @@
 // SDL3 host for the Linux player. DXVK Native 3.1.1's steamrt-sniper build
 // ships the SDL3 WSI, so the window must be an SDL3 SDL_Window.
 #include <atomic>
+#include <cerrno>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -15,6 +16,8 @@
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <fcntl.h>
+#include <unistd.h>
 
 #include <SDL3/SDL.h>
 
@@ -133,6 +136,12 @@ int nfsu2_linux_run(const char* executable) {
 
     // The shipped DXVK Native build contains the SDL3 WSI.
     setenv("DXVK_WSI_DRIVER", "SDL3", 1);
+    // Fast-start implies skipping the intro videos: one flag drives the whole
+    // unattended path to career. overwrite=0 keeps an
+    // explicit skip_movies=0 in the config in charge.
+    if (std::getenv("NFSU2_FAST_START") != nullptr) {
+        setenv("NFSU2_SKIP_MOVIES", "1", 0);
+    }
 
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) {
         std::fprintf(stderr, "nfsu2-player: SDL_Init failed: %s\n", SDL_GetError());
@@ -325,6 +334,61 @@ int nfsu2_linux_run(const char* executable) {
             }
             if (comma == std::string::npos) break;
             position = comma + 1;
+        }
+    }
+    // Fast-start: step navigation. The runtime publishes
+    // the last SetActionMap install in inputMapPhase (2 = frontend menu map,
+    // 3 = driving) and counts every real install in inputMapEpoch. Each
+    // frontend-map install is one menu screen: the next recipe key fires
+    // 1.5s after it. Entries "scan[:hold]" (scan hex, hold ms; default 120).
+    // Default "1c" = advance one screen.
+    extern std::atomic<unsigned> inputMapPhase;
+    extern std::atomic<unsigned> inputMapEpoch;
+    extern std::atomic<int> screenActivateRequest;
+    struct FastKey { unsigned scan; long long hold_ms; };
+    std::vector<FastKey> fast_keys;
+    const bool fast_start = std::getenv("NFSU2_FAST_START") != nullptr;
+    if (fast_start) {
+        const char* recipe = std::getenv("NFSU2_FAST_START_KEYS");
+        // Default: the user's career walk — Enter (title), Enter (profile
+        // load), Left + Enter + Enter (into the career / open world).
+        std::string remaining = recipe ? std::string(recipe) : std::string("1c,1c,cb,1c,1c");
+        size_t position = 0;
+        while (position < remaining.size()) {
+            const size_t comma = remaining.find(',', position);
+            const std::string entry = remaining.substr(
+                position, comma == std::string::npos ? std::string::npos : comma - position);
+            const size_t colon = entry.find(':');
+            const std::string scan_field =
+                colon == std::string::npos ? entry : entry.substr(0, colon);
+            const unsigned scan =
+                static_cast<unsigned>(std::strtoul(scan_field.c_str(), nullptr, 16));
+            long long hold = 120;
+            if (colon != std::string::npos) {
+                hold = std::atoll(entry.substr(colon + 1).c_str());
+            }
+            if (scan < 256 && hold > 0) {
+                fast_keys.push_back({scan, hold});
+            }
+            if (comma == std::string::npos) break;
+            position = comma + 1;
+        }
+    }
+    unsigned fast_epoch_seen = 0;
+    size_t fast_step = 0;
+
+    // Key-control channel: NFSU2_KEY_CONTROL=<fifo path>.
+    // Lines "scan[:hold][:delay]" or comma lists fire the scripted-key
+    // machinery immediately (delay in ms before the press). Opened O_RDWR so
+    // writers can come and go; host thread only.
+    int control_fd = -1;
+    std::string control_pending;
+    if (const char* kc = std::getenv("NFSU2_KEY_CONTROL")) {
+        control_fd = open(kc, O_RDWR | O_NONBLOCK);
+        if (control_fd < 0) {
+            std::fprintf(stderr, "nfsu2-player: key control open failed: %s\n", strerror(errno));
+        } else {
+            std::fprintf(stderr, "nfsu2-player: key control listening on %s\n", kc);
         }
     }
     const auto started = std::chrono::steady_clock::now();
@@ -615,6 +679,81 @@ int nfsu2_linux_run(const char* executable) {
                 setGuestKey(key.scan, false);
                 key.release_ms = -1;
                 std::fprintf(stderr, "nfsu2-player: scripted key up scan=%02x\n", key.scan);
+            }
+        }
+
+        if (fast_start) {
+            const unsigned epoch = inputMapEpoch.load(std::memory_order_relaxed);
+            if (epoch != fast_epoch_seen) {
+                const bool frontend = inputMapPhase.load(std::memory_order_relaxed) == 2;
+                fast_epoch_seen = epoch;
+                if (frontend && fast_step < fast_keys.size()) {
+                    const FastKey& key = fast_keys[fast_step];
+                    scripted_keys.push_back({elapsed_ms + 1500, key.scan, key.hold_ms});
+                    std::fprintf(stderr,
+                                 "nfsu2-player: fast-start step %zu/%zu scan=%02x hold=%lldms\n",
+                                 fast_step + 1, fast_keys.size(), key.scan, key.hold_ms);
+                    ++fast_step;
+                }
+            }
+        }
+
+        if (control_fd >= 0) {
+            char control_buf[512];
+            ssize_t control_n;
+            while ((control_n = read(control_fd, control_buf, sizeof control_buf)) > 0) {
+                control_pending.append(control_buf, static_cast<size_t>(control_n));
+                size_t newline;
+                while ((newline = control_pending.find('\n')) != std::string::npos) {
+                    const std::string line = control_pending.substr(0, newline);
+                    control_pending.erase(0, newline + 1);
+                    size_t pos = 0;
+                    while (pos < line.size()) {
+                        const size_t comma = line.find(',', pos);
+                        const std::string entry = line.substr(
+                            pos, comma == std::string::npos ? std::string::npos : comma - pos);
+                        // "s<i>" activates frontend screen i (guest thread); otherwise scan[:hold][:delay]
+                        if (!entry.empty() && entry[0] == 's' &&
+                            entry.find_first_not_of("0123456789", 1) == std::string::npos) {
+                            const int screen_index = std::atoi(entry.c_str() + 1);
+                            if (screen_index >= 0 && screen_index < 8) {
+                                screenActivateRequest.store(screen_index);
+                                std::fprintf(stderr, "nfsu2-player: key-control screen activate %d\n",
+                                             screen_index);
+                            } else {
+                                std::fprintf(stderr, "nfsu2-player: key-control screen index out of range: %s\n",
+                                             entry.c_str());
+                            }
+                            if (comma == std::string::npos) break;
+                            pos = comma + 1;
+                            continue;
+                        }
+                        // fields: scan[:hold[:delay]]
+                        const size_t c1 = entry.find(':');
+                        const std::string scan_field =
+                            c1 == std::string::npos ? entry : entry.substr(0, c1);
+                        const unsigned scan =
+                            static_cast<unsigned>(std::strtoul(scan_field.c_str(), nullptr, 16));
+                        long long hold = 120, delay = 0;
+                        if (c1 != std::string::npos) {
+                            const size_t c2 = entry.find(':', c1 + 1);
+                            if (c2 == std::string::npos) {
+                                hold = std::atoll(entry.substr(c1 + 1).c_str());
+                            } else {
+                                hold = std::atoll(entry.substr(c1 + 1, c2 - c1 - 1).c_str());
+                                delay = std::atoll(entry.substr(c2 + 1).c_str());
+                            }
+                        }
+                        if (scan < 256 && hold > 0 && delay >= 0) {
+                            scripted_keys.push_back({elapsed_ms + delay, scan, hold});
+                            std::fprintf(stderr,
+                                         "nfsu2-player: key-control scan=%02x hold=%lldms delay=%lldms\n",
+                                         scan, hold, delay);
+                        }
+                        if (comma == std::string::npos) break;
+                        pos = comma + 1;
+                    }
+                }
             }
         }
 

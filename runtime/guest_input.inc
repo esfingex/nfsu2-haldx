@@ -22,12 +22,21 @@ inline void inputActionLog(const char* format,...){
     const auto now=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
     file<<now<<" "<<buffer<<"\n";file.flush();
 }
-inline bool loggedActionScan(unsigned scan){return scan==0x01||scan==0x0f||scan==0x1c||scan==0x32;}
+inline bool loggedActionScan(unsigned scan){return scan==0x01||scan==0x0f||scan==0x1c||scan==0x32||scan==0x11||scan==0x1e||scan==0x1f||scan==0x20;}  // action keys + WASD
 constexpr uint32_t inputMethodBase=0x7d000000;
 constexpr uint32_t diInvalid=0x80070057,diNotAcquired=0x8007000c;
 std::mutex inputMutex;
 std::array<uint8_t,256> inputKeys{};
 std::atomic<bool> inputDrivingMode{false};
+// Published phase for the host fast-start. The definitions
+// (external linkage) live in guest_runtime.cpp at global scope — inside this
+// anonymous namespace the names must be referenced as ::inputMapPhase /
+// ::inputMapEpoch, an unqualified or extern declaration here would create an
+// internal homonym. Phases: 2 = frontend menu map (32 actions), 3 = driving;
+// ::inputMapEpoch counts every real install (each frontend-map install is one
+// menu screen — the host fires one recipe key per install). testGuestInput's
+// installs are inert (inputUnitTestActive).
+bool inputUnitTestActive = false;
 std::array<uint8_t,8> inputMouseButtons{};
 int32_t inputMouseX{},inputMouseY{},inputMouseZ{};
 struct InputFormatObject {uint32_t offset,type,bytes=1,user=UINT32_MAX;};
@@ -466,11 +475,19 @@ void inputDispatch(){
         if(kind==3)inputMouseX=inputMouseY=inputMouseZ=0;
         if(kind==2){static auto lastLog=std::chrono::steady_clock::now();auto now=std::chrono::steady_clock::now();
             if(std::chrono::duration_cast<std::chrono::milliseconds>(now-lastLog).count()>=500){
-                bool any=false;for(unsigned scan:{1u,0x0fu,0x1cu,0x32u})if(inputKeys[scan])any=true;
-                if(any){lastLog=now;inputActionLog("state size=%u M=%02x Enter=%02x Esc=%02x Tab=%02x",object.size,inputKeys[0x32],inputKeys[0x1c],inputKeys[0x01],inputKeys[0x0f]);}
+                bool any=false;for(unsigned scan:{1u,0x0fu,0x1cu,0x32u,0x11u,0x1eu,0x1fu,0x20u})if(inputKeys[scan])any=true;
+                if(any){lastLog=now;inputActionLog("state size=%u M=%02x Enter=%02x Esc=%02x Tab=%02x W=%02x A=%02x S=%02x D=%02x",object.size,inputKeys[0x32],inputKeys[0x1c],inputKeys[0x01],inputKeys[0x0f],inputKeys[0x11],inputKeys[0x1e],inputKeys[0x1f],inputKeys[0x20]);}
             }}
         ret(0,3);return;}
-    case 10:{forceInputGate();uint32_t bytes=arg(1),out=arg(2),count=arg(3),flags=arg(4);
+    case 10:{forceInputGate();
+        {int screenReq=screenActivateRequest.exchange(-1);
+         if(screenReq>=0){const unsigned si=static_cast<unsigned>(screenReq);
+             if(memory->readable(0x874F7C+si*0x370,4)&&memory->readable(0x874C40+si*0x370,4)){
+                 const unsigned before=read32(0x874F7C+si*0x370);
+                 write32(0x874F7C+si*0x370,1);
+                 inputActionLog("screens activate i=%u before=%u -> 1 (vt=%08x)",si,before,read32(0x874C40+si*0x370));
+             }else inputActionLog("screens activate i=%u UNMAPPED",si);}}
+        uint32_t bytes=arg(1),out=arg(2),count=arg(3),flags=arg(4);
         if(!object.bufferSize){ret(0x80040207,5);return;}if(!object.acquired){ret(diNotAcquired,5);return;}
         if((bytes!=16&&bytes!=20)||!count||!memory->writable(count,4)||(flags&~1u)){ret(diInvalid,5);return;}
         if(kind!=2)throw GuestStop("Buffered mouse data pending");
@@ -479,7 +496,19 @@ void inputDispatch(){
         for(auto event:inputKeyEvents){if(event.sequence<=object.sequence)continue;
             for(auto item:object.format){if(((item.type>>8)&0xffff)!=event.scan)continue;
                 if(object.pending.size()>=object.bufferSize){object.pending.pop_front();object.overflow=true;}
-                if(loggedActionScan(event.scan))inputActionLog("data scan=%02x offset=%u data=%02x user=%u size=%u buffer=%u gate=%02x mode=%u flow=%u pumpstate=%02x",event.scan,item.offset,event.data,item.user,object.size,object.bufferSize,*static_cast<uint8_t*>(ptr(0x870768,1)),read32(0x874f7c),read32(0x8654a4),*static_cast<uint8_t*>(ptr(0x870785,1)));
+                if(loggedActionScan(event.scan)){
+                    inputActionLog("data scan=%02x offset=%u data=%02x user=%u size=%u buffer=%u gate=%02x mode=%u flow=%u pumpstate=%02x escst=%08x",event.scan,item.offset,event.data,item.user,object.size,object.bufferSize,*static_cast<uint8_t*>(ptr(0x870768,1)),read32(0x874f7c),read32(0x8654a4),*static_cast<uint8_t*>(ptr(0x870785,1)),read32(0x864788));
+                    if(event.scan==0x01){  // the overlay wall: dump the screen table, the handler-list pointers and the resource registry
+                        std::string vts,mds;
+                        for(unsigned i=0;i<8;++i){char b[16];std::snprintf(b,sizeof b,"%s%08x",i?",":"",read32(0x874C40+i*0x370));vts+=b;
+                            std::snprintf(b,sizeof b,"%s%u",i?",":"",read32(0x874F7C+i*0x370));mds+=b;}
+                        inputActionLog("screens vt=%s mode=%s",vts.c_str(),mds.c_str());
+                        inputActionLog("overlay hdl=%08x,%08x,%08x registry=%08x,%08x,%08x state=%08x inst=%08x",
+                            read32(0x7F68B8),read32(0x7F68BC),read32(0x7F68C0),
+                            read32(0x8637B0),read32(0x8637B4),read32(0x8637B8),
+                            read32(0x7F91D8),read32(0x8364EC));
+                    }
+                }
                 object.pending.push_back({item.offset,event.data,event.time,uint32_t(event.sequence),item.user});
             }
         }object.sequence=inputSequence;
@@ -539,12 +568,14 @@ void inputDispatch(){
         if(read32(format+40)>4096){ret(diInvalid,4);return;}
         object.format=std::move(items);object.size=read32(format+8);object.bufferSize=read32(format+40);object.pending.clear();object.overflow=false;
         inputDrivingMode=std::any_of(object.format.begin(),object.format.end(),[](const InputFormatObject& item){return item.user==1&&((item.type>>8)&0xffff)==0xc8;});
-        NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Keyboard SetActionMap installed %zu actions, %u bytes, buffer=%u",object.format.size(),object.size,object.bufferSize);ret(0,4);return;}
+        if(!inputUnitTestActive){::inputMapPhase.store(inputDrivingMode.load()?3u:(object.format.size()>=8?2u:1u));::inputMapEpoch.fetch_add(1u,std::memory_order_relaxed);}
+        NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Keyboard SetActionMap installed %zu actions, %u bytes, buffer=%u driving=%u test=%u",object.format.size(),object.size,object.bufferSize,inputDrivingMode.load()?1u:0u,inputUnitTestActive?1u:0u);ret(0,4);return;}
     case 31:ret(0x80004001,2);return; // GetImageInfo
     default:throw GuestStop("DirectInput device method pending: "+std::to_string(method));
     }
 }
 void testGuestInput(){
+    inputUnitTestActive=true;
     uint32_t keyboard=createInputObject(2),format=allocate(24),items=allocate(32),output=allocate(9);
     write32(format,24);write32(format+4,16);write32(format+8,2);write32(format+12,8);write32(format+16,2);write32(format+20,items);
     write32(items+4,1);write32(items+8,(0xc8<<8)|4);write32(items+20,7);write32(items+24,(0x1c<<8)|4);
@@ -583,6 +614,7 @@ void testGuestInput(){
     setGuestKey(0xc8,false);write32(eventCount,4);
     if(invoke(10,{20,output,eventCount,0})||read32(eventCount)!=1||read32(output+4))throw GuestStop("Keyboard driving remap release failed");
     clearGuestInput();invoke(8,{});invoke(2,{});for(uint32_t address:{format,items,output,eventCount})heaps->free(GuestHeaps::process,address);
+    inputUnitTestActive=false;
     {std::lock_guard<std::mutex> lock(messageMutex);windowMessages.clear();}
     NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","DirectInput ABI check passed: offsets, guard, press/release, acquisition and stack cleanup");
     NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Keyboard action mapping passed: Escape/Enter DWORD state, unmapped action, guard and release");

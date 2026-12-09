@@ -8091,7 +8091,13 @@ L_0057B1D1:
     PUSH32(esp, edx); /* 0x0057B1DB: push edx */
     PUSH32(esp, eax); /* 0x0057B1DC: push eax */
     PUSH32(esp, esi); /* 0x0057B1DD: push esi */
-    RECOMP_ICALL(ecx); /* 0x0057B1DE: call ecx */
+    { unsigned ovA=MEM32(esp),ovB=MEM32(esp+4),ovC=MEM32(esp+8),ovD=MEM32(esp+0xC);
+      RECOMP_ICALL(ecx); /* 0x0057B1DE: call ecx */
+      {static int ot=-1;if(ot<0)ot=getenv("NFSU2_OVERLAY_TRACE")!=NULL;
+       if(ot&&LO16(eax)&&MEM8(esi+8)==1){unsigned off=(MEM8(esi+0x12)>>5)*4;
+        fprintf(stderr,"[OVL] ax=%04x bit=%u prev=%02x a=%08x/%08x b=%08x/%08x c=%08x/%08x d=%08x/%08x\n",(unsigned)LO16(eax),(unsigned)MEM8(esi+0x12),(unsigned)MEM8(esi+0x10),ovA,ovA>0x1000?MEM32(ovA+off):0,ovB,ovB>0x1000?MEM32(ovB+off):0,ovC,ovC>0x1000?MEM32(ovC+off):0,ovD,ovD>0x1000?MEM32(ovD+off):0);}
+      }
+    }
     RECOMP_FLAGS_IN();
     _flag_a = (uint32_t)(esp); _flag_b = (uint32_t)(0x14u);
     _cf = (uint32_t)((uint32_t)(_flag_a + _flag_b) < (uint32_t)_flag_a);

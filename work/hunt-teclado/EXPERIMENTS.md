@@ -354,3 +354,35 @@ LA CADENA COMPLETA AL CIERRE:
 El próximo paso es decodificar la tabla 0x7FB440 (¿quién la llena, con
 qué valores, y por qué en el real funciona) — con los instrumentos ya
 montados (inyección directa por /proc/pid/mem, dual reader, gdb WoW64).
+
+## EL JOYLOG NO ES EL DESPACHO — A/B DIRECTO (2026-12-09)
+
+Lectura por /proc/pid/mem (lector externo, nunca el thread del host):
+- Lab en el menú con la máscara cambiando: 0x8650C8=0, 0x8650D4=0,
+  0x8650DC=0, 0x865980=0.
+- Juego real bajo Wine (0-120 s, DXVK native): 0x8650C8=0, 0x8650D4=0,
+  0x8650DC=0; 0x865980 oscila (0→3→0→1). El flag de init y el manager
+  son CERO EN AMBOS: el consumidor 0x580B10 (joylog) no es la vía.
+- La tabla 0x7FB440 está inicializada en el lab (8 entradas × 12 bytes,
+  34/96 bytes no-cero). El byte [arg3*12+0x7FB440] es el contador de
+  repetición, no un gate: sub_0057D5B0 siempre llama a sub_00573020.
+- Los strings 0x7A09BC/0x7A09D0 son "CaptureJoylog.jlg"/"ReplayJoylog.jlg":
+  todo ese bloque es el sistema de replay.
+
+WNDPROC (sub_005CCD60): la jump table de WM_KEYDOWN (0x5CD038/0x5CD020)
+solo atiende VK_END/HOME/LEFT/UP/RIGHT/DOWN (0x23..0x28); el resto cae al
+default que solo compara VK_CONTROL (0x11). M/Esc/Tab NO pasan por ahí.
+
+CADENA REAL:
+- Productor sub_0057B0B0 (0x57B1F9-0x57B219): recorre las entradas de
+  acción ([0x8655A0+device*0x1C8]), llama [entry+0xC]; si el retorno
+  empaquetado es no-cero, escribe en 0x865984 (stride 12):
+  {u16 (state<<8)|code, u8 device, u8 code, handler=[entry+0x10],
+   userdata=[entry+0x14]}.
+- Consumidor 0x580D20 (sub_005809C0): escribe el estado en
+  0x865658[device*0x1C8+code] y llama handler(device, code, ...) en
+  0x580D69 si el handler no es nulo.
+
+SIGUIENTE: probes guest-thread en 0x57B1D1/0x57B1DE (entrada + retorno)
+y en 0x580D30 (evento + handler + call); medir free roam lab vs Wine
+pulsando M/Esc/Tab.

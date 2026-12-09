@@ -405,3 +405,14 @@ tampoco tiene entradas de M/Tab: mapa/pausa son del overlay de frontend.
 callback de Escape devuelve 0 en nuestra carrera. Próximo experimento:
 loguear los 4 args del callback del productor (0x57B1D1) para la entrada
 de Escape y diffear el bit 87 lab vs Wine (stop-at-hit en Wine).
+
+## ESCAPE SINTÉTICO EN EL CONSUMIDOR — SIN EFECTO (2026-12-09)
+
+Hook temporal en el consumidor 0x580D20: al pulsar Escape en free roam
+(flag host de setGuestKey, gateado a la lista de carrera por el código
+0x8f) inyecta el evento real {0x0101, dev 0, code 1, handler 0x571A20,
+user 0} en 0x865980. El log confirmó la inyección (5×), pero la pausa no
+abrió. El evento es el mismo que el real y el consumidor lo procesa por
+la misma ruta; el handler solo escribe 0x864788. La pantalla de pausa la
+activa el sistema de pantallas/overlay, que sigue muerto en nuestro
+runtime. Hook revertido; el fix real es la activación del overlay.

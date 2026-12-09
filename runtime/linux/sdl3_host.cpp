@@ -288,7 +288,16 @@ int nfsu2_linux_run(const char* executable) {
         const long long parsed = std::atoll(at);
         if (parsed >= 0) name_inject_ms = parsed;
     }
-    struct ScriptedKey { long long at_ms; unsigned scan; bool sent = false; long long release_ms = -1; };
+    // Entries: "at_ms:scan" (tap, 120ms hold) or "at_ms:scan:hold_ms"
+    // (press held for hold_ms). Scan is hex.  R2: the
+    // hold form drives WASD scenarios in the functional harness.
+    struct ScriptedKey {
+        long long at_ms;
+        unsigned scan;
+        long long hold_ms = 120;
+        bool sent = false;
+        long long release_ms = -1;
+    };
     std::vector<ScriptedKey> scripted_keys;
     if (const char* script = std::getenv("NFSU2_KEY_SCRIPT")) {
         std::string remaining(script);
@@ -300,9 +309,19 @@ int nfsu2_linux_run(const char* executable) {
             const size_t colon = entry.find(':');
             if (colon != std::string::npos) {
                 const long long at = std::atoll(entry.substr(0, colon).c_str());
+                const size_t second_colon = entry.find(':', colon + 1);
+                const std::string scan_field = second_colon == std::string::npos
+                    ? entry.substr(colon + 1)
+                    : entry.substr(colon + 1, second_colon - colon - 1);
                 const unsigned scan =
-                    static_cast<unsigned>(std::strtoul(entry.substr(colon + 1).c_str(), nullptr, 16));
-                if (at >= 0 && scan < 256) scripted_keys.push_back({at, scan});
+                    static_cast<unsigned>(std::strtoul(scan_field.c_str(), nullptr, 16));
+                long long hold = 120;
+                if (second_colon != std::string::npos) {
+                    hold = std::atoll(entry.substr(second_colon + 1).c_str());
+                }
+                if (at >= 0 && scan < 256 && hold > 0) {
+                    scripted_keys.push_back({at, scan, hold});
+                }
             }
             if (comma == std::string::npos) break;
             position = comma + 1;
@@ -588,10 +607,10 @@ int nfsu2_linux_run(const char* executable) {
                     captureScreenshot(window);
                 }
                 setGuestKey(key.scan, true);
-                key.release_ms = elapsed_ms + 120;
+                key.release_ms = elapsed_ms + key.hold_ms;
                 key.sent = true;
-                std::fprintf(stderr, "nfsu2-player: scripted key down scan=%02x at=%lldms\n",
-                             key.scan, key.at_ms);
+                std::fprintf(stderr, "nfsu2-player: scripted key down scan=%02x at=%lldms hold=%lldms\n",
+                             key.scan, key.at_ms, key.hold_ms);
             } else if (key.sent && key.release_ms >= 0 && elapsed_ms >= key.release_ms) {
                 setGuestKey(key.scan, false);
                 key.release_ms = -1;

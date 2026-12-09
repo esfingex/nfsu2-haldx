@@ -34,6 +34,9 @@ constexpr haldx::port::ConfigKey configKeys[] = {
     {"antimicrox_live", "NFSU2_ANTIMICROX_LIVE"},
     {"auto_shot_ms", "NFSU2_AUTO_SHOT_MS"},
     {"video_driver", "SDL_VIDEODRIVER"},
+    {"window_width", "NFSU2_WINDOW_WIDTH"},
+    {"window_height", "NFSU2_WINDOW_HEIGHT"},
+    {"keep_aspect", "NFSU2_KEEP_ASPECT"},
     {"virtual_pad", "NFSU2_VIRTUAL_PAD"},
 };
 

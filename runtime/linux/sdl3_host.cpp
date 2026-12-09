@@ -167,21 +167,40 @@ int nfsu2_linux_run(const char* executable) {
                      liveMode ? " (live AntiMicroX)" : " (NFSU2_GAMEPAD=0)");
     }
 
+    int windowWidth = 1280;
+    int windowHeight = 960;
+    if (const char* value = std::getenv("NFSU2_WINDOW_WIDTH")) {
+        const int parsed = std::atoi(value);
+        if (parsed >= 320) windowWidth = parsed;
+    }
+    if (const char* value = std::getenv("NFSU2_WINDOW_HEIGHT")) {
+        const int parsed = std::atoi(value);
+        if (parsed >= 240) windowHeight = parsed;
+    }
+    bool keepAspect = true;
+    if (const char* value = std::getenv("NFSU2_KEEP_ASPECT")) {
+        keepAspect = std::strcmp(value, "0") != 0;
+    }
+
     SDL_Window* window =
-        SDL_CreateWindow("Need for Speed: Underground 2 - haldx", 1280, 720,
+        SDL_CreateWindow("Need for Speed: Underground 2 - haldx", windowWidth, windowHeight,
                          SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE);
     if (window == nullptr) {
         std::fprintf(stderr, "nfsu2-player: SDL_CreateWindow failed: %s\n", SDL_GetError());
         SDL_Quit();
         return 1;
     }
+    if (keepAspect) {
+        const float aspect = static_cast<float>(windowWidth) / static_cast<float>(windowHeight);
+        SDL_SetWindowAspectRatio(window, aspect, aspect);
+    }
 
     SDL_RaiseWindow(window);
     SDL_StartTextInput(window);
     ANativeWindow native_window{window};
     setD3D9HostWindow(&native_window);
-    setD3D9RenderSize(1280, 720);
-    setGuestDisplaySize(1280, 720);
+    setD3D9RenderSize(static_cast<unsigned>(windowWidth), static_cast<unsigned>(windowHeight));
+    setGuestDisplaySize(static_cast<unsigned>(windowWidth), static_cast<unsigned>(windowHeight));
 
     const bool screenshotsEnabled = std::getenv("NFSU2_SCREENSHOTS") != nullptr ||
                                     std::getenv("NFSU2_AUTO_SHOT_MS") != nullptr;
@@ -309,8 +328,8 @@ int nfsu2_linux_run(const char* executable) {
         }
     }
     const auto started = std::chrono::steady_clock::now();
-    int window_width = 1280;
-    int window_height = 720;
+    int window_width = windowWidth;
+    int window_height = windowHeight;
 
     while (running) {
         SDL_Event event;

@@ -28,6 +28,14 @@
 # Honour the game's 640x480 back buffer (default) or force the window size.
 # guest_backbuffer = 0
 
+# Window size. The game renders 640x480 (4:3); the 1280x960 default is an
+# exact 2x scale, so the image is not stretched. keep_aspect=1 pins the
+# window to this ratio when resizing. The internal 16:9 widescreen hack is
+# still future work; setting 1280x720 here stretches the 4:3 image.
+# window_width = 1280
+# window_height = 960
+# keep_aspect = 1
+
 # Decode DXT textures on the CPU instead of using the GPU's BC support.
 # cpu_textures = 1
 

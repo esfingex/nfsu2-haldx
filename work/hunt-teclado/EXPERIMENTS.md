@@ -386,3 +386,22 @@ CADENA REAL:
 SIGUIENTE: probes guest-thread en 0x57B1D1/0x57B1DE (entrada + retorno)
 y en 0x580D30 (evento + handler + call); medir free roam lab vs Wine
 pulsando M/Esc/Tab.
+
+## GDB SOBRE EL JUEGO REAL — EL HANDLER DE ESCAPE (2026-12-09, cierre)
+
+Breakpoint simple en 0x571A20 (handler de Escape) con gdb adjunto al
+proceso Wine (shim LD_PRELOAD con PR_SET_PTRACER_ANY, porque Yama=1):
+primer hit en free roam con `ret=0x580d6b` (el consumidor), arg1=0,
+arg2=1. En ese momento gate(0x870768)=0 y mode(0x874F7C)=0: el overlay
+real NO usa el gate/modo viejos. gdb cae al continuar (bug WoW64: rip
+0xffff805f...); capturar con stop-at-hit y matar es la vía segura.
+
+El A/B de la lista de acciones de carrera (Wine, mismo harness de lectura
+/proc/pid/mem) es IDÉNTICO al nuestro entrada por entrada (Escape code
+0x01 b12=87 handler 0x571a20; manejo 0x8f..0xae b12=64/65). El juego real
+tampoco tiene entradas de M/Tab: mapa/pausa son del overlay de frontend.
+
+ÚNICO HUECO: el binding de estado tecla→bit que registra el overlay; el
+callback de Escape devuelve 0 en nuestra carrera. Próximo experimento:
+loguear los 4 args del callback del productor (0x57B1D1) para la entrada
+de Escape y diffear el bit 87 lab vs Wine (stop-at-hit en Wine).

@@ -10,6 +10,7 @@ inline void forceInputGate(){
 }
 #include <fstream>
 #include <cstdarg>
+#include <cstdio>
 inline void inputActionLog(const char* format,...){
     static std::ofstream file=[]{
         std::error_code error;
@@ -487,6 +488,35 @@ void inputDispatch(){
                  write32(0x874F7C+si*0x370,1);
                  inputActionLog("screens activate i=%u before=%u -> 1 (vt=%08x)",si,before,read32(0x874C40+si*0x370));
              }else inputActionLog("screens activate i=%u UNMAPPED",si);}}
+        for(;;){std::string line;{std::lock_guard<std::mutex> lock(hotCmdMutex);
+             if(hotCmdQueue.empty())break;line=hotCmdQueue.front();hotCmdQueue.pop_front();}
+         try{
+             if(line.rfind("call",0)==0||line.rfind("w ",0)==0||line.rfind("r ",0)==0){
+                 try{
+                     if(line.rfind("callc ",0)==0){
+                 unsigned fn=0,ecxv=0,a1=0,cl=0;std::sscanf(line.c_str()+6,"%x %x %x %u",&fn,&ecxv,&a1,&cl);
+                 unsigned saved=g_ecx;g_ecx=ecxv;
+                 unsigned r=callGuest(fn,{a1},cl);g_ecx=saved;
+                 inputActionLog("hotcallc %08x ecx=%08x(%08x) cl=%u -> %08x",fn,ecxv,a1,cl,r);
+             }else if(line.rfind("r ",0)==0){
+                 unsigned addr=0;std::sscanf(line.c_str()+2,"%x",&addr);
+                 if(memory->readable(addr,16))inputActionLog("hotread %08x: %08x %08x %08x %08x",addr,read32(addr),read32(addr+4),read32(addr+8),read32(addr+12));
+                 else inputActionLog("hotread %08x UNMAPPED",addr);
+             }
+             else if(line.rfind("call ",0)==0){
+                         unsigned fn=0,nargs=1,a1=0,a2=0,cl=0;std::sscanf(line.c_str()+5,"%x %u %x %x %u",&fn,&nargs,&a1,&a2,&cl);
+                         if(nargs==1){cl=a2;a2=0;}  // "call <fn> 1 <a1> <cleanup>"
+                         unsigned r=nargs==1?callGuest(fn,{a1},cl):callGuest(fn,{a1,a2},cl);
+                         inputActionLog("hotcall %08x(%08x) nargs=%u cl=%u -> %08x",fn,nargs==1?a1:a2,nargs,cl,r);
+                     }else{
+                         unsigned addr=0,val=0;std::sscanf(line.c_str()+2,"%x %x",&addr,&val);
+                         if(memory->readable(addr,4)){write32(addr,val);inputActionLog("hotwrite %08x <- %08x",addr,val);}
+                         else inputActionLog("hotwrite %08x UNMAPPED",addr);
+                     }
+                 }catch(const std::exception& e){inputActionLog("hotcmd FAILED: %s (%s)",line.c_str(),e.what());}
+                 catch(...){inputActionLog("hotcmd FAILED: %s (unknown)",line.c_str());}
+             }
+         }catch(...){inputActionLog("hotcmd FAILED: %s",line.c_str());}}
         uint32_t bytes=arg(1),out=arg(2),count=arg(3),flags=arg(4);
         if(!object.bufferSize){ret(0x80040207,5);return;}if(!object.acquired){ret(diNotAcquired,5);return;}
         if((bytes!=16&&bytes!=20)||!count||!memory->writable(count,4)||(flags&~1u)){ret(diInvalid,5);return;}

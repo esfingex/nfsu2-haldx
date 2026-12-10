@@ -345,6 +345,7 @@ int nfsu2_linux_run(const char* executable) {
     extern std::atomic<unsigned> inputMapPhase;
     extern std::atomic<unsigned> inputMapEpoch;
     extern std::atomic<int> screenActivateRequest;
+    void hotPushCommand(const std::string& line);
     struct FastKey { unsigned scan; long long hold_ms; };
     std::vector<FastKey> fast_keys;
     const bool fast_start = std::getenv("NFSU2_FAST_START") != nullptr;
@@ -712,6 +713,15 @@ int nfsu2_linux_run(const char* executable) {
                         const size_t comma = line.find(',', pos);
                         const std::string entry = line.substr(
                             pos, comma == std::string::npos ? std::string::npos : comma - pos);
+                        // hot commands go to the guest thread verbatim
+                        if (entry.rfind("call", 0) == 0 || entry.rfind("w ", 0) == 0 ||
+                            entry.rfind("r ", 0) == 0) {
+                            hotPushCommand(entry);
+                            std::fprintf(stderr, "nfsu2-player: hot command queued: %s\n", entry.c_str());
+                            if (comma == std::string::npos) break;
+                            pos = comma + 1;
+                            continue;
+                        }
                         // "s<i>" activates frontend screen i (guest thread); otherwise scan[:hold][:delay]
                         if (!entry.empty() && entry[0] == 's' &&
                             entry.find_first_not_of("0123456789", 1) == std::string::npos) {

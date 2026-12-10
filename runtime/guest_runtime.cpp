@@ -78,6 +78,17 @@ std::atomic<unsigned> inputMapEpoch{0};
 // the guest thread consumes it on the next buffered delivery and writes the
 // screen's mode at 0x874F7C + i*0x370 (the sub_004ACE00 field). -1 = none.
 std::atomic<int> screenActivateRequest{-1};
+// Hot-testing command queue: the host key-control FIFO
+// pushes raw lines ("call <fn> [a1] [a2] [cleanup]", "w <addr> <val>"); the
+// guest thread drains and executes them on the next buffered delivery, so
+// callGuest/write32 run on the thread that owns the machine. Results log to
+// work/action.log ("hotcall"/"hotwrite").
+std::mutex hotCmdMutex;
+std::deque<std::string> hotCmdQueue;
+void hotPushCommand(const std::string& line){
+    std::lock_guard<std::mutex> lock(hotCmdMutex);
+    hotCmdQueue.push_back(line);
+}
 
 namespace {
 std::atomic<uint32_t> displayWidth{1280},displayHeight{720};

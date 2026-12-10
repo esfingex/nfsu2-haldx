@@ -169,7 +169,11 @@ void inputDeviceInstance(uint32_t address,uint32_t kind,uint32_t bytes){
     auto& guid=kind==2?keyboardGuid:mouseGuid;
     std::memcpy(ptr(address+4,16),guid.data(),16);std::memcpy(ptr(address+20,16),guid.data(),16);
     write32(address+36,kind==2?0x413:0x212);
-    const char* name=kind==2?"Android keyboard":"Android pointer";
+    // Short Windows-real device names: the game's GetDeviceInfo buffer can
+    // sit INSIDE its own screen table (measured live 2026-12-09: the
+    // instance at 0x874E50 clobbered the overlay screens with our longer
+    // "Android ..." names — the root cause of the dead pause overlay).
+    const char* name=kind==2?"Keyboard":"Mouse";
     std::memcpy(ptr(address+40,std::strlen(name)+1),name,std::strlen(name)+1);
     std::memcpy(ptr(address+300,std::strlen(name)+1),name,std::strlen(name)+1);
 }

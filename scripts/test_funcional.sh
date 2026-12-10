@@ -153,6 +153,23 @@ for scenario in "${scenarios[@]}"; do
                     v=FAIL; note="unknown scan"
                 fi ;;
             esc_frontend) grep -q "escst=00000101" "$outdir/action.log" 2>/dev/null && v=PASS || v=FAIL ;;
+            held)
+                # the LAST press of scan was held >= min ms (buffered-sustained:
+                # the correct hold assertion for the driving map, which uses
+                # GetDeviceData, not GetDeviceState)
+                down_ts=$(grep "data scan=$arg " "$outdir/action.log" 2>/dev/null | grep "data=80" | tail -1 | cut -d' ' -f1)
+                if [[ -z $down_ts ]]; then
+                    v=FAIL; note="no press logged"
+                else
+                    up_ts=$(awk -v d="$down_ts" '$1 > d && $0 ~ "data scan='"$arg"' " && /data=00/ {print $1; exit}' "$outdir/action.log")
+                    if [[ -z $up_ts ]]; then
+                        v=PASS; note="held to end of run"
+                    else
+                        delta=$((up_ts - down_ts))
+                        min_ms=${t[2]:-1500}
+                        ((delta >= min_ms)) && v=PASS || { v=FAIL; note="held ${delta}ms < ${min_ms}ms"; }
+                    fi
+                fi ;;
             *) v=SKIP; note="unknown assert" ;;
         esac
         [[ $v == FAIL ]] && verdict_ok=0

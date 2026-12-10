@@ -493,15 +493,18 @@ void inputDispatch(){
                  inputActionLog("screens activate i=%u before=%u -> 1 (vt=%08x)",si,before,read32(0x874C40+si*0x370));
              }else inputActionLog("screens activate i=%u UNMAPPED",si);}}
         for(;;){std::string line;{std::lock_guard<std::mutex> lock(hotCmdMutex);
+             // drain only once the game's own maps are installed (past
+             // testGuestInput): commands executed mid-test corrupt the run
+             if(inputMapPhase.load(std::memory_order_relaxed)==0)break;
              if(hotCmdQueue.empty())break;line=hotCmdQueue.front();hotCmdQueue.pop_front();}
          try{
              if(line.rfind("call",0)==0||line.rfind("w ",0)==0||line.rfind("r ",0)==0){
                  try{
                      if(line.rfind("callc ",0)==0){
-                 unsigned fn=0,ecxv=0,a1=0,cl=0;std::sscanf(line.c_str()+6,"%x %x %x %u",&fn,&ecxv,&a1,&cl);
+                 unsigned fn=0,ecxv=0,nargs=1,a1=0,a2=0,cl=0;std::sscanf(line.c_str()+6,"%x %x %u %x %x %u",&fn,&ecxv,&nargs,&a1,&a2,&cl);
                  unsigned saved=g_ecx;g_ecx=ecxv;
-                 unsigned r=callGuest(fn,{a1},cl);g_ecx=saved;
-                 inputActionLog("hotcallc %08x ecx=%08x(%08x) cl=%u -> %08x",fn,ecxv,a1,cl,r);
+                 unsigned r=nargs==1?callGuest(fn,{a1},cl):callGuest(fn,{a1,a2},cl);g_ecx=saved;
+                 inputActionLog("hotcallc %08x ecx=%08x(%08x,%08x) nargs=%u cl=%u -> %08x",fn,ecxv,a1,a2,nargs,cl,r);
              }else if(line.rfind("r ",0)==0){
                  unsigned addr=0;std::sscanf(line.c_str()+2,"%x",&addr);
                  if(memory->readable(addr,16))inputActionLog("hotread %08x: %08x %08x %08x %08x",addr,read32(addr),read32(addr+4),read32(addr+8),read32(addr+12));

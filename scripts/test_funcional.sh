@@ -13,20 +13,31 @@
 #   trace_movies = 1          NFSU2_MOVIE_TRACE for the intro chain (default 0)
 #   key=<ms>:<scan>[:hold]    timeline entry (repeatable; joined with ,)
 #   assert <type> [arg]       boot | movies | frontend | driving |
-#                             delivered <scan> | state <scan> | esc_frontend
+#                             delivered <scan> | state <scan> | esc_frontend |
+#                             held <scan> <ms> | log <text> |
+#                             action <text> | player <text>
+#
+# log matches text in player.log or action.log; action only in action.log;
+# player only in player.log (fixed-string grep).
+#
+# Liveness guard (always applied): the player must stay alive until the runner
+# kills it at timeout (exit code 124). Early exits or crash markers in
+# player.log fail the scenario even if every explicit assert matched.
 #
 # Key scans are DIK codes: 01 Esc, 0f Tab, 1c Enter, 32 M,
 # 11 W, 1e A, 1f S, 20 D, c8 Up, d0 Down, cb Left, cd Right.
 #
 # Per run: work/funcional/<stamp>-<name>/ (test.conf, player.log, action.log,
-# report.txt). Exit 0 only when every assert passes. The frontend-overlay gap
+# nfsu2-player_d3d9.log, report.txt). Exit 0 only when every assert passes.
+# DXVK_LOG_PATH points at the run directory so DXVK does not leave its log
+# in the repository root. The frontend-overlay gap
 # (M/Esc/Tab actions inside free roam) is a known-gap with no assertion until
 # the screen-system milestone lands.
 set -uo pipefail
 
 cd "$(dirname "$0")/.." || exit 1
 
-PLAYER=./build/bin/nfsu2-player
+PLAYER=${NFSU2_TEST_PLAYER:-./build/bin/nfsu2-player}
 DISPLAY_NO=${NFSU2_TEST_DISPLAY:-99}
 WORKDIR=work/funcional
 STAMP=$(date +%Y%m%d-%H%M%S)
@@ -76,7 +87,12 @@ for scenario in "${scenarios[@]}"; do
             key)             keys+=("${kv#key=}") ;;
         esac
         read -ra tok <<< "$line"
-        [[ ${tok[0]:-} == assert ]] && assert_lines+=("${tok[1]:-} ${tok[2]:-}")
+        if [[ ${tok[0]:-} == assert ]]; then
+            rest=${line#assert}
+            rest=${rest#"${rest%%[![:space:]]*}"}
+            rest=${rest%"${rest##*[![:space:]]}"}
+            assert_lines+=("$rest")
+        fi
     done < "$scenario"
 
     key_script=$(IFS=,; echo "${keys[*]:-}")
@@ -103,12 +119,14 @@ for scenario in "${scenarios[@]}"; do
     fast_env=()
     [[ $fast_start == 1 ]] && fast_env+=(NFSU2_FAST_START=1)
     [[ -n $fast_start_keys ]] && fast_env+=(NFSU2_FAST_START_KEYS="$fast_start_keys")
+    rc=0
     env DISPLAY=":$DISPLAY_NO" \
         NFSU2_CONFIG="$PWD/$outdir/test.conf" \
         NFSU2_KEY_SCRIPT="$key_script" \
+        DXVK_LOG_PATH="$PWD/$outdir" \
         "${movie_env[@]}" "${fast_env[@]}" \
         LD_LIBRARY_PATH="$PWD/build/bin" \
-        timeout -s INT "$((run_timeout + 5))" "$PLAYER" > "$outdir/player.log" 2>&1
+        timeout -s INT "$((run_timeout + 5))" "$PLAYER" > "$outdir/player.log" 2>&1 || rc=$?
     pkill -f "Xvfb :$DISPLAY_NO" 2>/dev/null
     [[ -f work/action.log ]] && cp work/action.log "$outdir/action.log"
 
@@ -119,11 +137,26 @@ for scenario in "${scenarios[@]}"; do
       echo "git: $(git rev-parse --short HEAD 2>/dev/null)"
       echo "key_script: $key_script"
       echo "fast_start: ${fast_start} keys: ${fast_start_keys:-<default>}"
+      echo "exit_code: $rc (expected 124, killed at timeout)"
       echo
       verdict_ok=1
+      crash_marker="$(grep -m1 -E 'GuestStop|terminate called|Segmentation fault|core dumped|std::terminate' "$outdir/player.log" 2>/dev/null || true)"
+      if [[ $rc -eq 124 && -z $crash_marker ]]; then
+          printf "assert %-18s PASS\n" "liveness"
+      else
+          verdict_ok=0
+          note="rc=$rc"
+          [[ -n $crash_marker ]] && note="$note; $crash_marker"
+          printf "assert %-18s FAIL (%s)\n" "liveness" "$note"
+      fi
       for a in "${assert_lines[@]:-}"; do
+        [[ -z $a ]] && continue
         read -ra t <<< "$a"
         type=${t[0]:-}; arg=${t[1]:-}
+        rest=${a#"$type"}; rest=${rest# }
+        if [[ ${#rest} -ge 2 && $rest == \"*\" && $rest == *\" ]]; then
+            rest=${rest:1:${#rest}-2}
+        fi
         v=SKIP; note=""
         case $type in
             boot) grep -q "Found device" "$outdir/player.log" &&
@@ -161,7 +194,7 @@ for scenario in "${scenarios[@]}"; do
                 if [[ -z $down_ts ]]; then
                     v=FAIL; note="no press logged"
                 else
-                    up_ts=$(awk -v d="$down_ts" '$1 > d && $0 ~ "data scan='"$arg"' " && /data=00/ {print $1; exit}' "$outdir/action.log")
+                    up_ts=$(awk -v d="$down_ts" -v scan="$arg" '$1 > d && index($0, "data scan=" scan " ") && /data=00/ {print $1; exit}' "$outdir/action.log")
                     if [[ -z $up_ts ]]; then
                         v=PASS; note="held to end of run"
                     else
@@ -169,6 +202,25 @@ for scenario in "${scenarios[@]}"; do
                         min_ms=${t[2]:-1500}
                         ((delta >= min_ms)) && v=PASS || { v=FAIL; note="held ${delta}ms < ${min_ms}ms"; }
                     fi
+                fi ;;
+            log)
+                if grep -Fq -- "$rest" "$outdir/player.log" 2>/dev/null ||
+                   grep -Fq -- "$rest" "$outdir/action.log" 2>/dev/null; then
+                    v=PASS
+                else
+                    v=FAIL; note="missing text: $rest"
+                fi ;;
+            action)
+                if grep -Fq -- "$rest" "$outdir/action.log" 2>/dev/null; then
+                    v=PASS
+                else
+                    v=FAIL; note="missing action.log text: $rest"
+                fi ;;
+            player)
+                if grep -Fq -- "$rest" "$outdir/player.log" 2>/dev/null; then
+                    v=PASS
+                else
+                    v=FAIL; note="missing player.log text: $rest"
                 fi ;;
             *) v=SKIP; note="unknown assert" ;;
         esac

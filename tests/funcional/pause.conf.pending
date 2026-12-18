@@ -1,0 +1,22 @@
+# PENDING Milestone 2 (pause real I): rename to pause.conf when the guest-thread
+# diagnostic emits the pause marker documented in docs/ROADMAP.md.
+# This scenario is NOT run by default while it is named *.conf.pending.
+#
+# Gate: fast boot into free roam, press Escape, and verify that Escape is
+# delivered AND the game's own pause state (flow-6 / request byte) turned on
+# without manual writes from the host. The liveness guard in
+# scripts/test_funcional.sh also requires the process to stay alive and free
+# of crash markers until the timeout.
+timeout = 150
+skip_movies = 1
+fast_start = 1
+fast_start_keys = 1c,1c,cb,1c,1c
+key = 120000:01
+assert boot
+assert frontend
+assert driving
+assert delivered 01
+# Runtime diagnostic contract (Milestone 2): when the pause request byte and the
+# FEng session flow are set by the game itself, action.log must contain:
+#   pause active=1 flow=4 req=1
+assert action pause active=1 flow=4 req=1

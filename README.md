@@ -3,19 +3,32 @@
 **Cartucho de Need for Speed: Underground 2 para la consola [haldx](../haldx).**
 
 Este proyecto **no es la consola**. Es el cartucho: el pegamento específico del
-juego, los hooks y el C liftado desde `SPEED2.EXE`. `haldx` aporta el runtime,
-el HLE, los gráficos, el audio y el input.
+juego y el C liftado desde `SPEED2.EXE`. `haldx` aporta el ABI C, el cargador de
+cartuchos y los servicios base que ya están compartidos (`haldx::port`:
+configuración, mezclador PCM, audio SDL3, remapeo de teclas). El runtime
+invitado, el HLE de Win32, el puente D3D9 y el player Linux viven todavía en
+este repositorio; el HLE genérico está pendiente de separarse hacia `haldx`.
 
-> Estado: **v0.2 vertical slice**. El cartucho compila el runtime portable y el
-> C liftado, arranca el juego real y llega hasta el primer servicio no
-> implementado (`Direct3DCreate9`). Sin `gen/` o sin runtime sigue funcionando
-> como stub.
+> Estado: **runtime activo**. El cartucho compila el C liftado junto con un
+> runtime de invitado propio (HLE Win32 incluido). Con el player Linux (SDL3 +
+> DXVK Native) el juego arranca: cadena de intros, menús, mundo libre (free
+> roam) y carrera. Sin `gen/` o sin runtime, el cartucho compila como stub.
+>
+> Huecos conocidos: la pausa nativa del juego (FEng) todavía no se abre desde
+> Escape en el mundo libre (existe un fallback de pausa del lado del host,
+> aparcado en la rama `respaldo-pausa-host`); reflejos (B3) sin verificar;
+> entrada al garaje (B4) sin volver a probar; imagen 4:3 estirada a 16:9 (B6);
+> el HLE sigue sin separarse hacia `haldx`.
 
 ## Requisitos
 
-- `haldx` compilado e instalado (o un prefijo de instalación).
+- `haldx` compilado e instalado en un prefijo (por ejemplo `../haldx-install`).
 - Los archivos del juego en una carpeta propia (no se incluyen aquí).
-- CMake ≥ 3.22 y un compilador C++20.
+- CMake ≥ 3.22 y un compilador C++20. La herramienta validada es clang: un
+  build con GCC congela el juego en las intros (CMake lo avisa al configurar).
+- `pcrecomp`, por sus cabeceras de runtime (`runtime/recomp32/recomp_types.h`).
+- SDL3 de desarrollo (pkg-config `sdl3`) y el paquete de DXVK Native.
+- Para el harness funcional, Xvfb (`xorg-server-xvfb`).
 
 ## Build
 
@@ -23,64 +36,123 @@ el HLE, los gráficos, el audio y el input.
 # 1. Instala la consola una vez
 cmake --install ../haldx/build/release --prefix ../haldx-install
 
-# 2. Compila el cartucho
+# 2. Compila el cartucho y el player (la primera vez compila también el lift)
 cmake -S . -B build -DCMAKE_PREFIX_PATH=../haldx-install \
+  -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
   -DNFSU2_PCRECOMP=/path/to/pcrecomp
-cmake --build build
+cmake --build build --parallel
+
+# 3. Verificación: gate estático, recompilación, ctest y carga del cartucho
+scripts/check.sh
 ```
 
 `NFSU2_WITH_RUNTIME` se activa solo si existen `gen/recomp_funcs.h` y
 `$NFSU2_PCRECOMP/runtime/recomp32/recomp_types.h`. Si no existen, compila el
-stub sin runtime.
+stub sin runtime. `scripts/check.sh` ejecuta primero el gate estático
+`scripts/qa_static.sh` (higiene del repo: nada trackeado bajo `gen/`, `work/`,
+`build/` o `scratch/`, y cabecera SPDX en todas las fuentes), y después
+recompila, ejecuta `ctest` y carga el cartucho en la consola. Usa
+`../haldx-install` y `../haldx/build/release/bin/haldx-console` salvo que se
+fijen las variables `HALD_X_PREFIX` y `HALD_X_CONSOLE`.
 
-## Ejecutar el vertical slice
+## Ejecutar
+
+El player lee `nfsu2-player.conf`. La primera vez, copia el ejemplo y rellena
+`game_root` (y `language`, si el juego no está en inglés):
 
 ```bash
-export NFSU2_GAME_ROOT="/home/esfingex/.wine/drive_c/Program Files (x86)/Need for Speed Underground 2"
+cp nfsu2-player.conf.example nfsu2-player.conf
+LD_LIBRARY_PATH="$PWD/build/bin" ./build/bin/nfsu2-player
+# o pasando el ejecutable directamente:
+./build/bin/nfsu2-player "/ruta/al/juego/SPEED2.EXE"
+```
+
+`LD_LIBRARY_PATH` debe incluir `build/bin` para que el runtime encuentre
+`libgraphics_cache.so`; sin él, el player usa la vía de audio en C++ puro
+(correcta, pero más lenta).
+
+Sin ventana también se puede arrancar el invitado desde `haldx-console`. El
+cartucho ejecuta el CRT real, crea los hilos invitados, hace HLE de registro y
+ficheros, y se detiene en el límite de D3D9 (`HLE pending:
+d3d9.dll!Direct3DCreate9`), porque el puente D3D9 solo se compila en el
+player:
+
+```bash
+export NFSU2_GAME_ROOT="/ruta/a/Need for Speed Underground 2"
 ../haldx/build/release/bin/haldx-console \
   --cartridge build/bin/libnfsu2_cartridge.so \
   --ticks 3
 ```
 
-Con el runtime activo, ejecuta el CRT real, crea hilos invitados, hace HLE de
-registro/ficheros y se detiene en:
-
-```
-HLE pending: d3d9.dll!Direct3DCreate9 from 0x0063bd30
-```
-
 Sin `NFSU2_GAME_ROOT`, el cartucho lo avisa y corre como stub.
+
+### Harness funcional
+
+`scripts/test_funcional.sh` arranca el player sin supervisión bajo Xvfb con una
+línea de tiempo de teclas y emite un veredicto por escenario
+(`tests/funcional/*.conf`). Los tipos de aserción están documentados en la
+cabecera del script.
+
+```bash
+scripts/test_funcional.sh                             # todos los escenarios
+scripts/test_funcional.sh tests/funcional/frontend.conf
+```
+
+Los reportes quedan en `work/funcional/<fecha>-<escenario>/` (`player.log`,
+`action.log`, `report.txt`). Las acciones de pausa y mapa en el mundo libre
+(Escape/M/Tab) son un hueco conocido: todavía no tienen una aserción activa.
+
+### Instalación
+
+`scripts/install.sh --prefix <dir> --game-root <ruta> [--with-antimicrox]`
+instala el player como un juego de escritorio autosuficiente. El editor
+gráfico de remapeo es `./build/bin/nfsu2-input`.
 
 ## Contenido generado (no se commitea)
 
 - `gen/` — C liftado desde `SPEED2.EXE` (27.742 funciones, ~9M líneas). Se
-  produce con `pcrecomp` y es derivado del binario del juego.
-- `work/` — catálogo, semillas, EXE de análisis y logs del lift.
+  produce con `pcrecomp` y es derivado del binario del juego. Con el runtime
+  activo se compila dentro del cartucho y del player.
+- `work/` — catálogo, semillas, EXE de análisis y logs del lift. También aloja
+  lo que el build consume en local: `work/dxvk-native` (DXVK Native extraído)
+  y `work/rust-target/release/libgraphics_cache.so`.
 - `build/` — salida de CMake.
 
 Los tres están en `.gitignore`. No hay assets, ejecutables ni código derivado
-en el repositorio.
+en el repositorio. `scripts/prepare_gen.sh --copy <ruta-al-lift>` trae a `gen/`
+un lift ya producido (reemplaza el contenido actual de `gen/`) y
+`scripts/prepare_dxvk.sh <dxvk-native.tar.gz>` extrae DXVK Native en `work/`.
 
 ## Estructura
 
 ```
 src/cartridge.cpp   implementación del ABI de cartucho
-runtime/            runtime portable + HLE (importado de NFSU2 Revived)
+apps/player/        player Linux (entrada + carga de nfsu2-player.conf)
+apps/input_mapper/  editor gráfico de remapeo (nfsu2-input)
+runtime/            runtime portable + HLE Win32 (importado de NFSU2 Revived),
+                    puente D3D9 → DXVK Native y host Linux SDL3
 config/             configuración local (rutas, offsets) — futuro
 hooks/              parches por juego — futuro
 gen/                C liftado (gitignored)
-work/               artefactos del lift (gitignored)
-docs/               arquitectura, contrato y roadmap
-scripts/            prepare_gen.sh, check.sh
+work/               artefactos del lift y dependencias locales (gitignored)
+docs/               arquitectura, contrato, roadmap y planificación
+scripts/            check.sh, qa_static.sh, test_funcional.sh, prepare_gen.sh,
+                    prepare_dxvk.sh, install.sh
+tests/              test DIK (ctest) y escenarios en tests/funcional/
 ```
 
 ## Estado siguiente
 
-1. **Separar el HLE**: mover memoria/PE/dispatch/kernel32/user32 genéricos a
-   `haldx` y dejar en el cartucho solo los parches de NFSU2.
-2. Implementar `Direct3DCreate9` (stub o DXVK) para pasar el siguiente límite.
-3. Loop interactivo: `init` no debe bloquear; el runtime va en worker.
-4. Android/Windows: backends de plataforma y builds por target.
+1. **Pausa nativa (FEng)**: que Escape abra el menú de pausa del juego en el
+   mundo libre. Es el frente activo (ver `docs/ROADMAP.md`).
+2. **Separar el HLE**: mover memoria/PE/dispatch/kernel32/user32 genéricos a
+   `haldx` y dejar en el cartucho solo los parches de NFSU2 (frontera
+   `GameProfile`).
+3. **Cerrar los huecos conocidos**: reflejos (B3), entrada al garaje (B4) y
+   widescreen (B6).
+4. **Cartucho sin bloquear**: `init` aún arranca el invitado de forma
+   síncrona; el player ya lo hace en un hilo worker.
+5. **Android/Windows**: backends de plataforma y builds por target.
 
 Ver [docs/ROADMAP.md](docs/ROADMAP.md) y [docs/CARTRIDGE.md](docs/CARTRIDGE.md).
 

@@ -21,13 +21,26 @@ typedef struct haldx_cartridge_desc {
 } haldx_cartridge_desc;
 ```
 
-## Current stub
+## Current state
 
-- `init` reads `NFSU2_GAME_ROOT`; if set, checks for `SPEED2.EXE`.
-- `tick` only logs every 60 ticks.
-- `shutdown` logs the tick count.
+The same descriptor serves two builds:
 
-It proves the load/lifecycle path but does not execute the game.
+- **Active runtime** (`NFSU2_WITH_RUNTIME=ON`, the default when `gen/` and the
+  pcrecomp headers exist): `init` reads `NFSU2_GAME_ROOT`, checks for
+  `SPEED2.EXE` and calls `connectGuestRuntime()`, which creates the guest
+  memory, maps the PE, resolves the imports to the HLE and runs the guest
+  entry point. `tick` logs the boot status every 60 ticks and `shutdown`
+  asks the runtime to stop.
+- **Stub** (no `gen/` or no pcrecomp headers): `init` only validates the game
+  root and warns, `tick` logs every 60 ticks and `shutdown` logs the tick
+  count.
+
+The cartridge loaded through `haldx-console` is headless: it runs the real
+CRT, the guest threads and the registry/file HLE, and stops at the D3D9
+boundary (`HLE pending: d3d9.dll!Direct3DCreate9`) because the D3D9 bridge is
+only compiled into the player. The interactive path is the Linux player
+(`apps/player`, SDL3 + DXVK Native), which links the same runtime with the
+D3D9 → DXVK Native bridge enabled.
 
 ## Game root
 
@@ -50,9 +63,9 @@ Expected contents include `SPEED2.EXE`, `GLOBAL/`, `CARS/`, `TRACKS/`,
 - `recomp_imports.c`
 - `lift_stats.json`
 
-It is not compiled yet: `haldx` must first provide the guest runtime and HLE.
-When it does, the cartridge will link `gen/` and `tick` will call the guest
-entry point.
+It is compiled into the cartridge (`nfsu2_guest`) and into the Linux player
+whenever the runtime is enabled. It stays local: the lifted code derives from
+the proprietary executable and is never committed (see `README.md`).
 
 ## Future manifest
 

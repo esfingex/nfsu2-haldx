@@ -1,44 +1,75 @@
 # Roadmap
 
-## v0.1 — Cartridge scaffold (current)
+"Done" below means it runs in the Linux player (SDL3 + DXVK Native) and has a
+recorded gate or evidence in `docs/`; known gaps stay unchecked.
+
+## v0.1 — Cartridge scaffold (done)
 
 - [x] Cartridge shared library with the haldx C descriptor.
 - [x] `NFSU2_GAME_ROOT` validation for `SPEED2.EXE`.
 - [x] Lifted C and work artifacts moved into `gen/` and `work/` (gitignored).
 - [x] `find_package(haldx)` build boundary.
-- [x] Smoke check through `haldx-console`.
+- [x] Smoke check through `haldx-console` (`scripts/check.sh`).
 
 ## v0.2 — Vertical slice (done)
 
-- [x] Compile `gen/` into the cartridge.
-- [x] Boot the guest entry point through the portable runtime.
-- [x] Performs registry/file HLE and stops at `Direct3DCreate9`.
-- [ ] Interactive worker loop (init must not block).
-- [ ] D3D9 boundary (stub or DXVK).
+- [x] Compile `gen/` into the cartridge (`nfsu2_guest`).
+- [x] Boot the guest entry point through the portable runtime
+      (`connectGuestRuntime()`).
+- [x] Registry and file HLE, with the Win32 modules the game imports.
+- [x] D3D9 calls served by the D3D9 → DXVK Native bridge in the Linux player
+      (`runtime/d3d9/`). The cartridge alone stays headless and stops at the
+      D3D9 boundary.
+- [x] Interactive loop in the player: the guest runs on a worker thread while
+      the SDL3 host loop runs on the main thread.
+- [ ] Cartridge `init` still calls `connectGuestRuntime()` synchronously; the
+      worker loop for the `haldx-console` path is pending.
 
 ## v0.2b — HLE separation
 
+- [x] Already shared through `haldx::port`: config loader, PCM mixer, SDL3
+      audio output, `keymap`/`padmap` remap parser and the AntiMicroX profile
+      reader.
 - [ ] Move generic memory/PE/dispatch/kernel32/user32 HLE to `haldx`.
 - [ ] Keep NFSU2 patches, widescreen and Extra Options in the cartridge.
 - [ ] Define the `GameProfile` boundary between console and cartridge.
 
 ## v0.3 — Graphics, audio, input
 
-- [ ] D3D9 → DXVK backend from `haldx`.
-- [ ] AAudio/desktop audio backend.
-- [ ] DirectInput/Android input path.
-- [ ] First menu frame.
+- [x] D3D9 → DXVK Native backend (today inside the cartridge's player; moving
+      it to `haldx` belongs to v0.2b).
+- [x] Desktop audio: `PcmMixer` output through SDL3.
+- [ ] AAudio backend (Android).
+- [x] DirectInput delivery over the SDL3 host for driving and menus: keyboard
+      scan → DIK table (`nfsu2.dik` test), buffered events and `.amgp`
+      gamepad profiles.
+- [ ] Android input path.
+- [x] Front end rendered: title, menus and selection screens.
 
 ## v0.4 — Playable
 
-- [ ] Intro, menu, garage, race.
-- [ ] Widescreen/HUD and input hooks.
-- [ ] Compare behavior against the Windows/Wine oracle.
+- [x] Intro chain, menus, free roam and race run.
+- [ ] Native pause (FEng) in free roam: Escape does not open the game's pause
+      menu yet (its screenset renders when created by hand from the hot
+      toolkit; the natural activation chain is the active front). A host-side
+      pause fallback is parked on branch `respaldo-pausa-host`.
+- [ ] Garage entry (B4): a hang was reported; it was not reproduced in the
+      last test and has not been retested since.
+- [ ] Reflections (B3): pending verification.
+- [ ] Widescreen/HUD (B6): the 640x480 image is stretched to 16:9.
+- [ ] Compare behaviour against the Windows/Wine oracle across the board (the
+      input dispatch chain was already compared A/B with the real game).
 
 ## v0.5 — NFSU2-specific features
 
 - [ ] Regional cars (Peugeot 106, Opel Corsa).
 - [ ] Widescreen fixes, minimap/speedometer placement.
-- [ ] Gamepad/touch layouts.
+- [ ] Gamepad/touch layouts (the player already reads `.amgp` profiles and
+      `padmap`/`padbuttonmap`).
+
+## Later — platform targets
+
+- [ ] Android: platform backends (audio, input/touch) and its own build.
+- [ ] Windows: build and platform backends.
 
 No timestamps are promised: each milestone closes only with a verified gate.

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 static bool rustResourcesEnabled(){
 #ifdef __ANDROID__
     return true;
@@ -7,7 +8,6 @@ static bool rustResourcesEnabled(){
 #endif
 }
 
-// SPDX-License-Identifier: MIT
 struct ResourceRecord {uint32_t address,size;};
 std::map<uint32_t,ResourceRecord> resourceHandles;
 std::map<uint32_t,uint32_t> loadedResources;

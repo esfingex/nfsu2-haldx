@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 extern "C" void nfs_simd_stream_copy(uint8_t* dst, const uint8_t* src, size_t bytes);
 
 struct ResourceLock {void* native;uint32_t guest,size,pitch,rowBytes,rows,flags;CompressedView compressed{};RECT rectangle{};uint32_t nativePitch{};};

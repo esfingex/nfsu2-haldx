@@ -24,7 +24,7 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 
 option(NFSU2_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" ON)
-option(NFSU2_BUILD_PLAYER "Build the SDL2 + DXVK Native Linux player" ON)
+option(NFSU2_BUILD_PLAYER "Build the SDL3 + DXVK Native Linux player" ON)
 
 # haldx is the console; this project is only the cartridge. Install haldx once
 # and point CMAKE_PREFIX_PATH at the install prefix:

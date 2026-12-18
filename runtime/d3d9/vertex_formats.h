@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 #pragma once
 // D3D9 vertex declaration types and the Vulkan formats DXVK fetches them with
 // (DecodeDecltype). DXVK assumes every one can feed a vertex buffer; the SCALED

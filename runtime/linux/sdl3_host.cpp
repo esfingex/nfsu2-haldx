@@ -439,12 +439,10 @@ int nfsu2_linux_run(const char* executable) {
                     return;
                 }
             }
-            // Pause is live and its native menu receives navigation keys,
-            // including Enter/KP-Enter so it can enter submenus/confirm
-            // options; only Escape is reserved as the host close key.
-            // Map/SMS keep swallowing other keys so driving input does not
-            // leak into the running world.
-            if (kind == 1) {
+            // All live overlays receive navigation keys (arrows, Enter/
+            // KP-Enter) so the native pause/map/SMS FEng screens respond;
+            // M/Tab/Escape control keys are handled above as host commands.
+            if (kind != 0) {
                 setGuestKey(static_cast<unsigned>(dik), down);
             }
             return;
@@ -663,6 +661,14 @@ int nfsu2_linux_run(const char* executable) {
             }
         }
 
+        if (overlayPaused && guestOverlayActiveKind() == 0) {
+            // The native screen flow (or a host command already processed)
+            // closed the overlay on the guest side; release host capture so
+            // driving/map/SMS keys are not swallowed forever.
+            overlayPaused = false;
+            overlayFreezePending = false;
+            std::fprintf(stderr, "nfsu2-player: overlay released by guest\n");
+        }
         if (!overlayPaused) {
             const auto now = std::chrono::steady_clock::now();
             if (takeGuestOverlayFreezeRequest()) {

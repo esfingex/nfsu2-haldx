@@ -229,10 +229,31 @@ inline void overlayHidePauseKnownScreens(){
                        0x799DC4u,0x790444u,0x790458u,0x799DB0u})
         if(overlayNodeExists(name))hideOverlayScreen(name);
 }
+inline uint32_t s_pauseInstance=0;
+inline bool s_pauseHadPreRaceSlot=false;
+inline uint32_t s_pauseListener=0;
+inline uint32_t s_pausePrevListenerScreen=0;
+inline void attachOverlayListener(uint32_t screenName,const char* label){
+    if(!memory->readable(0x8650B8u,4))return;
+    const uint32_t listener=read32(0x8650B8u);
+    if(!listener||!memory->readable(listener+0x8Cu,4))return;
+    uint32_t screen=0;
+    try{screen=callGuest(0x52CEF0u,{screenName},4);}catch(...){screen=0;}
+    if(!s_pauseListener||s_pauseListener!=listener){
+        if(s_pauseListener&&memory->readable(s_pauseListener+0x8Cu,4))
+            write32(s_pauseListener+0x8Cu,s_pausePrevListenerScreen);
+        s_pauseListener=listener;
+        s_pausePrevListenerScreen=read32(listener+0x8Cu);
+    }
+    if(screen)write32(listener+0x8Cu,screen);
+    inputActionLog("overlay %s listener=%08x prev=%08x screen=%08x",label,listener,s_pausePrevListenerScreen,screen);
+}
 inline void showMapOverlay(){
     hideOverlayScreen(0x799EA4u);
     uint32_t r=callGuest(0x555E80,{0x799EA4u,0u},8);
     const int moved=moveOverlayScreenToFront(0x799EA4u);
+    attachOverlayListener(0x799EA4u,"map");
+    switchKeyboardOverlayMap(true);
     inputActionLog("overlay show map ptr=%08x result=%u moved=%d",0x799EA4u,r,moved);
     setOverlayKind(2);
 }
@@ -240,13 +261,11 @@ inline void showSmsOverlay(){
     hideOverlayScreen(0x78F7E4u);
     uint32_t r=callGuest(0x555E80,{0x78F7E4u,0u},8);
     const int moved=moveOverlayScreenToFront(0x78F7E4u);
+    attachOverlayListener(0x78F7E4u,"sms");
+    switchKeyboardOverlayMap(true);
     inputActionLog("overlay show sms ptr=%08x result=%u moved=%d",0x78F7E4u,r,moved);
     setOverlayKind(3);
 }
-inline uint32_t s_pauseInstance=0;
-inline bool s_pauseHadPreRaceSlot=false;
-inline uint32_t s_pauseListener=0;
-inline uint32_t s_pausePrevListenerScreen=0;
 inline void ensureOverlayScreenAtFront(uint32_t name){
     if(!overlayNodeExists(name))
         callGuest(0x555E80,{name,0u},8);
@@ -265,11 +284,14 @@ inline void maintainOverlayLayer(){
         // or a leftover re-adds it. Submenus and native dialogs opened by the
         // live menu also go above the HUD, with the help bar on top.
         if(overlayNodeExists(0x79070Cu))hideOverlayScreen(0x79070Cu);
-        if(!overlayNodeExists(0x790000u))ensureOverlayScreenAtFront(0x790000u);
-        orderOverlayScreens({0x79071Cu,0x78FA60u,0x795000u,0x78FD7Cu,0x790038u,
-                             0x78F2F8u,0x78FA24u,0x799E74u,0x799E54u,0x799E34u,
-                             0x799E14u,0x799DF8u,0x799DDCu,0x795484u,0x799DC4u,
-                             0x790444u,0x790458u,0x799DB0u,0x790000u});
+        // Do not re-create the help bar when a native submenu hides it:
+        // that caused Atrás/Continuar to appear late or stay stuck during
+        // screen transitions. Only keep existing pause screens above the HUD.
+        orderOverlayScreens({0x79071Cu,0x78FA60u,0x78FA3Cu,0x78FA50u,0x78FA74u,
+                             0x78FA8Cu,0x793DCCu,0x78F380u,0x795000u,0x78FD7Cu,
+                             0x790038u,0x78F2F8u,0x78FA24u,0x799E74u,0x799E54u,
+                             0x799E34u,0x799E14u,0x799DF8u,0x799DDCu,0x795484u,
+                             0x799DC4u,0x790444u,0x790458u,0x799DB0u,0x790000u});
     }else if(kind==2){
         orderOverlayScreens({0x799EA4u});
     }else if(kind==3){
@@ -318,9 +340,19 @@ inline void closeOverlay(){
         inputActionLog("overlay close pause");
     } else if(kind==2){
         hideOverlayScreen(0x799EA4u);
+        if(s_pauseListener&&memory->readable(s_pauseListener+0x8Cu,4))
+            write32(s_pauseListener+0x8Cu,s_pausePrevListenerScreen);
+        s_pauseListener=0;s_pausePrevListenerScreen=0;
+        switchKeyboardOverlayMap(false);
+        s_overlayCloseSweep=120;
         inputActionLog("overlay close map");
     } else if(kind==3){
         hideOverlayScreen(0x78F7E4u);
+        if(s_pauseListener&&memory->readable(s_pauseListener+0x8Cu,4))
+            write32(s_pauseListener+0x8Cu,s_pausePrevListenerScreen);
+        s_pauseListener=0;s_pausePrevListenerScreen=0;
+        switchKeyboardOverlayMap(false);
+        s_overlayCloseSweep=120;
         inputActionLog("overlay close sms");
     }
     guestOverlayKind.store(0,std::memory_order_release);
@@ -353,17 +385,7 @@ inline void openPauseOverlay(){
         ensureOverlayScreenAtFront(0x790000u);
         // Attach the FEng listener's screen slot to the pause options screen
         // so action-map events reach its script. Restore the old slot on close.
-        if(memory->readable(0x8650B8u,4)){
-            const uint32_t listener=read32(0x8650B8u);
-            if(listener&&memory->readable(listener+0x8Cu,4)){
-                uint32_t screen=0;
-                try{screen=callGuest(0x52CEF0u,{0x79071Cu},4);}catch(...){screen=0;}
-                s_pauseListener=listener;
-                s_pausePrevListenerScreen=read32(listener+0x8Cu);
-                if(screen)write32(listener+0x8Cu,screen);
-                inputActionLog("overlay pause listener=%08x prev=%08x screen=%08x",listener,s_pausePrevListenerScreen,screen);
-            }
-        }
+        attachOverlayListener(0x79071Cu,"pause");
         setOverlayKind(1);
         switchKeyboardOverlayMap(true);
         maintainOverlayLayer();
@@ -1046,6 +1068,21 @@ void inputDispatch(){
         if(!inputUnitTestActive&&!driving&&items.size()>=16&&formatSize>=64){
             object.menuFormat=items;object.menuSize=formatSize;object.menuBufferSize=formatBuffer;object.menuFormatValid=true;
             NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Keyboard menu action map captured: %zu actions, %u bytes",items.size(),formatSize);
+        }
+        // If the native pause flow resumed gameplay it installs the driving
+        // action map itself while our host-side overlay is still marked open.
+        // Adopt that map and queue a clean overlay close on the next poll.
+        if(!inputUnitTestActive&&driving&&guestOverlayKind.load(std::memory_order_acquire)==1){
+            object.overlayMapActive=false;
+            object.overlaySavedFormat.clear();
+            object.format=std::move(items);object.size=formatSize;object.bufferSize=formatBuffer;
+            object.pending.clear();object.overflow=false;object.sequence=inputSequence;
+            inputDrivingMode=true;
+            ::inputMapPhase.store(3u);::inputMapEpoch.fetch_add(1u,std::memory_order_relaxed);
+            inputActionLog("overlay native resume actionmap actions=%zu size=%u",object.format.size(),object.size);
+            queueOverlayCommand(1);
+            NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Keyboard SetActionMap installed %zu actions, %u bytes, buffer=%u driving=1 test=0",object.format.size(),object.size,object.bufferSize);
+            ret(0,4);return;
         }
         object.format=std::move(items);object.size=formatSize;object.bufferSize=formatBuffer;object.pending.clear();object.overflow=false;
         inputDrivingMode=driving;

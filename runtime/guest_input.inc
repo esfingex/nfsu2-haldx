@@ -37,25 +37,145 @@ inline void setOverlayKind(int kind){
     if(kind!=0)guestOverlayFreezeRequest.store(true,std::memory_order_release);
     inputActionLog("overlay kind=%d",kind);
 }
+// Screen draw order: FEng keeps a linked list of draw nodes at
+// [0x8384C4]+0x10 (next=+0, prev=+4, name=+8, index=+0xC). Index 0 (head)
+// draws first/underneath and the tail draws last/on top. The race HUD is an
+// older node in that same list, so screens shown through 0x555E80 (head
+// insert) or the flow-6 pause swap end up below the HUD. Overlay helpers
+// move their active nodes to the tail before the guest freezes.
+inline uint32_t overlayRenderer(){
+    if(!memory||!memory->readable(0x8384C4u,4))return 0;
+    const uint32_t renderer=read32(0x8384C4u);
+    if(!renderer||!memory->readable(renderer+0x10u,8))return 0;
+    return renderer;
+}
+inline bool overlayNameEquals(uint32_t a,uint32_t b){
+    if(!a||!b)return false;
+    if(a==b)return true;
+    for(unsigned i=0;i<96;++i){
+        if(!memory->readable(a+i,1)||!memory->readable(b+i,1))return false;
+        unsigned char ca=*static_cast<unsigned char*>(ptr(a+i,1));
+        unsigned char cb=*static_cast<unsigned char*>(ptr(b+i,1));
+        if(ca>=0x61&&ca<=0x7a)ca=static_cast<unsigned char>(ca&0x5fu);
+        if(cb>=0x61&&cb<=0x7a)cb=static_cast<unsigned char>(cb&0x5fu);
+        if(ca!=cb)return false;
+        if(ca==0)return true;
+    }
+    return false;
+}
+inline int overlayCollectNodes(uint32_t name,uint32_t* out,int capacity){
+    const uint32_t renderer=overlayRenderer();
+    if(!renderer)return 0;
+    const uint32_t sentinel=renderer+0x10u;
+    uint32_t node=read32(sentinel);
+    int count=0;
+    for(unsigned guard=0;node&&node!=sentinel&&guard<512;++guard){
+        if(!memory->readable(node,0x1Cu))break;
+        const uint32_t next=read32(node);
+        if(overlayNameEquals(read32(node+8u),name)){
+            if(count<capacity)out[count++]=node;
+        }
+        if(next==node)break;
+        node=next;
+    }
+    return count;
+}
+inline bool overlayNodeExists(uint32_t name){
+    uint32_t node=0;
+    return overlayCollectNodes(name,&node,1)>0;
+}
+inline int moveOverlayScreenToFront(uint32_t name){
+    const uint32_t renderer=overlayRenderer();
+    if(!renderer)return 0;
+    const uint32_t sentinel=renderer+0x10u;
+    uint32_t nodes[8]{};
+    const int count=overlayCollectNodes(name,nodes,8);
+    int moved=0;
+    for(int i=0;i<count;++i){
+        const uint32_t node=nodes[i];
+        if(!memory->readable(node,0x1Cu))continue;
+        // Already the last node in the draw list (topmost).
+        if(read32(sentinel+4u)==node)continue;
+        uint32_t next=read32(node),prev=read32(node+4u);
+        if(!next||!prev)continue;
+        write32(next+4u,prev);
+        write32(prev,next);
+        const uint32_t tail=read32(sentinel+4u);
+        write32(node,sentinel);
+        write32(node+4u,tail);
+        write32(tail,node);
+        write32(sentinel+4u,node);
+        ++moved;
+    }
+    if(moved){
+        const unsigned saved=g_ecx;
+        g_ecx=renderer;
+        try{
+            callGuest(0x5376B0u,{});
+        }catch(...){
+            g_ecx=saved;
+            throw;
+        }
+        g_ecx=saved;
+        inputActionLog("overlay layer %08x nodes=%d moved=%d",name,count,moved);
+    }
+    return moved;
+}
+inline void hideOverlayScreen(uint32_t name){
+    for(int i=0;i<8&&overlayNodeExists(name);++i)
+        callGuest(0x5379A0,{name},4);
+    if(overlayNodeExists(name))
+        inputActionLog("overlay hide %08x still present",name);
+}
 inline void showMapOverlay(){
+    hideOverlayScreen(0x799EA4u);
     uint32_t r=callGuest(0x555E80,{0x799EA4u,0u},8);
-    inputActionLog("overlay show map ptr=%08x result=%u",0x799EA4u,r);
+    const int moved=moveOverlayScreenToFront(0x799EA4u);
+    inputActionLog("overlay show map ptr=%08x result=%u moved=%d",0x799EA4u,r,moved);
     setOverlayKind(2);
 }
 inline void showSmsOverlay(){
+    hideOverlayScreen(0x78F7E4u);
     uint32_t r=callGuest(0x555E80,{0x78F7E4u,0u},8);
-    inputActionLog("overlay show sms ptr=%08x result=%u",0x78F7E4u,r);
+    const int moved=moveOverlayScreenToFront(0x78F7E4u);
+    inputActionLog("overlay show sms ptr=%08x result=%u moved=%d",0x78F7E4u,r,moved);
     setOverlayKind(3);
 }
 inline uint32_t s_pauseInstance=0;
-inline void hideOverlayScreen(uint32_t name){
-    callGuest(0x5379A0,{name},4);
+inline void ensureOverlayScreenAtFront(uint32_t name){
+    if(!overlayNodeExists(name))
+        callGuest(0x555E80,{name,0u},8);
+    moveOverlayScreenToFront(name);
+}
+inline void maintainOverlayLayer(){
+    const int kind=guestOverlayKind.load(std::memory_order_acquire);
+    if(kind==1){
+        // Pause screen node is inserted by the flow-6 swap; the help bar
+        // (Atrás/Continuar) comes from the screenset constructor.
+        moveOverlayScreenToFront(0x79070Cu);
+        if(!overlayNodeExists(0x790000u))ensureOverlayScreenAtFront(0x790000u);
+        else moveOverlayScreenToFront(0x790000u);
+    }else if(kind==2){
+        moveOverlayScreenToFront(0x799EA4u);
+    }else if(kind==3){
+        moveOverlayScreenToFront(0x78F7E4u);
+    }
 }
 inline void closeOverlay(){
     int kind=guestOverlayKind.load(std::memory_order_acquire);
     if(kind==1){
         write32(0x89CF48u,0);
         write8(0x89CF69u,0);
+        // Restore the node slot flow-6 swapped: UI_Pause.fng occupies
+        // UI_OLPreRaceStart.fng's place while paused. Swap it back before
+        // removing any leftovers instead of hiding UI_OLPreRaceStart.
+        if(overlayNodeExists(0x79070Cu))
+            callGuest(0x537980,{0x79070Cu,0x794DA4u,0u},12);
+        hideOverlayScreen(0x79070Cu);
+        // The pause screenset constructor adds UI_PC_Help_Bar.fng at
+        // 0x790000; this is the Atrás/Continuar bar that stayed behind
+        // when only UI_Pause.fng was removed.
+        hideOverlayScreen(0x790000u);
         if(s_pauseInstance){
             write32(s_pauseInstance+0xC,0);
             write32(s_pauseInstance+0x10,0);
@@ -63,8 +183,6 @@ inline void closeOverlay(){
             // re-shown while the pause state is off; the next open rebinds it.
             callGuest(0x50B8C0,{0x79070Cu,0u},8);
         }
-        hideOverlayScreen(0x79070Cu);
-        hideOverlayScreen(0x794DA4u);
         inputActionLog("overlay close pause");
     } else if(kind==2){
         hideOverlayScreen(0x799EA4u);
@@ -78,7 +196,8 @@ inline void closeOverlay(){
 inline void openPauseOverlay(){
     // Flow-6 gates UI_Pause.fng on [0x89CF48+0x21] (0x89CF69) and the
     // mode dword 0x89CF48. The entry 0x7F81B8 has creator 0x4F4790 and
-    // name "UI_Pause.fng" at 0x79070C.
+    // name "UI_Pause.fng" at 0x79070C. Creating the screenset also adds the
+    // Atrás/Continuar help bar (UI_PC_Help_Bar.fng at 0x790000).
     if(!s_pauseInstance||!memory->readable(s_pauseInstance,0x40)){
         s_pauseInstance=callGuest(0x4F4790,{0x7F81B8u},4);
         inputActionLog("overlay pause instance=%08x",s_pauseInstance);
@@ -91,7 +210,9 @@ inline void openPauseOverlay(){
         write32(s_pauseInstance+0x10,1);
         write32(0x89CF48u,4);
         write8(0x89CF69u,1);
+        ensureOverlayScreenAtFront(0x790000u);
         setOverlayKind(1);
+        maintainOverlayLayer();
     }
 }
 inline void processOverlayCommands(){
@@ -127,6 +248,13 @@ inline void processOverlayCommands(){
             inputActionLog("overlay command %d FAILED unknown",command);
             guestOverlayKind.store(0,std::memory_order_release);
         }
+    }
+    try{
+        maintainOverlayLayer();
+    }catch(const std::exception& e){
+        inputActionLog("overlay layer maintenance FAILED: %s",e.what());
+    }catch(...){
+        inputActionLog("overlay layer maintenance FAILED unknown");
     }
 }
 constexpr uint32_t inputMethodBase=0x7d000000;

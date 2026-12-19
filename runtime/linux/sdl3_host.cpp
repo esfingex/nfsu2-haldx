@@ -426,6 +426,10 @@ int nfsu2_linux_run(const char* executable) {
                     else if (kind == 2) command = 3;
                 }
                 if (command) {
+                    // Release any movement keys before the guest thread
+                    // resumes; key-ups sent while the host swallowed input
+                    // must not leave W/A/S/D latched in the guest.
+                    clearGuestInput();
                     setGuestPaused(false);
                     setGuestAudioMuted(false);
                     overlayPaused = false;
@@ -654,12 +658,18 @@ int nfsu2_linux_run(const char* executable) {
         if (!overlayPaused) {
             const auto now = std::chrono::steady_clock::now();
             if (takeGuestOverlayFreezeRequest()) {
+                // Drop held driving keys as soon as the overlay opens so the
+                // car does not keep accelerating until the guest is frozen.
+                clearGuestInput();
                 overlayFreezePending = true;
                 overlayFreezeAt = now + std::chrono::milliseconds(420);
             }
             if (overlayFreezePending && now >= overlayFreezeAt) {
                 overlayFreezePending = false;
                 if (guestOverlayActiveKind() != 0) {
+                    // Final sweep: a key pressed during the 420 ms settle
+                    // window could still be latched when the guest stops.
+                    clearGuestInput();
                     setGuestPaused(true);
                     setGuestAudioMuted(true);
                     overlayPaused = true;

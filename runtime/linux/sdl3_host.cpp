@@ -409,11 +409,17 @@ int nfsu2_linux_run(const char* executable) {
     // frozen after the overlay frame is presented; keys drive the overlay
     // state and send a command back to the guest thread on resume.
     bool overlayPaused = false;
+    bool overlayOpening = false;
     bool overlayFreezePending = false;
     std::chrono::steady_clock::time_point overlayFreezeAt{};
+    std::chrono::steady_clock::time_point overlayOpeningAt{};
     auto sendHostKey = [&](unsigned dik, bool down) {
         if (overlayPaused) {
             const int kind = guestOverlayActiveKind();
+            // The overlay command was just queued on the guest thread; swallow
+            // keys until it publishes its kind so the opening key (or a fast
+            // second Escape) never leaks to the game/native menu.
+            if (kind == 0) return;
             if (down) {
                 int command = 0;
                 if (dik == 0x01) command = 1;                       // Escape closes
@@ -447,7 +453,18 @@ int nfsu2_linux_run(const char* executable) {
             }
             return;
         }
+        const bool hotkey = down && guestDrivingControls() && guestOverlayActiveKind() == 0 &&
+                            (dik == 0x01 || dik == 0x32 || dik == 0x0f);
         setGuestKey(dik, down);
+        if (hotkey) {
+            // Enter overlay capture immediately rather than waiting for the
+            // guest poll/settle window (during which a second Escape could
+            // reach the game/native menu and desynchronize the pause state).
+            overlayPaused = true;
+            overlayOpening = true;
+            overlayOpeningAt = std::chrono::steady_clock::now();
+            overlayFreezePending = false;
+        }
     };
 
     while (running) {
@@ -661,35 +678,49 @@ int nfsu2_linux_run(const char* executable) {
             }
         }
 
-        if (overlayPaused && guestOverlayActiveKind() == 0) {
-            // The native screen flow (or a host command already processed)
-            // closed the overlay on the guest side; release host capture so
-            // driving/map/SMS keys are not swallowed forever.
-            overlayPaused = false;
-            overlayFreezePending = false;
-            std::fprintf(stderr, "nfsu2-player: overlay released by guest\n");
-        }
-        if (!overlayPaused) {
+        {
             const auto now = std::chrono::steady_clock::now();
+            const int kind = guestOverlayActiveKind();
             if (takeGuestOverlayFreezeRequest()) {
                 // Drop held driving keys as soon as the overlay opens so the
-                // car does not keep accelerating until the guest is frozen.
+                // car does not keep accelerating. Do this even while already
+                // paused/opening so a hotkey down never stays latched.
                 clearGuestInput();
-                overlayFreezePending = true;
-                overlayFreezeAt = now + std::chrono::milliseconds(420);
+                if (kind != 0) {
+                    overlayPaused = true;
+                    overlayOpening = false;
+                    overlayFreezePending = false;
+                    std::fprintf(stderr, "nfsu2-player: overlay live-paused kind=%d\n", kind);
+                } else {
+                    overlayFreezePending = true;
+                    overlayFreezeAt = now + std::chrono::milliseconds(420);
+                }
+            }
+            if (overlayOpening) {
+                if (kind != 0) {
+                    overlayOpening = false;
+                } else if (now - overlayOpeningAt > std::chrono::milliseconds(1500)) {
+                    // The guest never opened an overlay (hotkey ignored); let
+                    // input flow to the game again.
+                    overlayOpening = false;
+                    overlayPaused = false;
+                    overlayFreezePending = false;
+                    std::fprintf(stderr, "nfsu2-player: overlay open timed out\n");
+                }
+            } else if (overlayPaused && kind == 0) {
+                // The native screen flow (or a host command already processed)
+                // closed the overlay on the guest side; release host capture so
+                // driving/map/SMS keys are not swallowed forever.
+                overlayPaused = false;
+                overlayFreezePending = false;
+                std::fprintf(stderr, "nfsu2-player: overlay released by guest\n");
             }
             if (overlayFreezePending && now >= overlayFreezeAt) {
                 overlayFreezePending = false;
-                const int kind = guestOverlayActiveKind();
-                if (kind != 0) {
-                    // Final sweep: a key pressed during the 420 ms settle
-                    // window could still be latched.
+                if (kind != 0 && !overlayPaused) {
                     clearGuestInput();
-                    // All overlays stay live: keep the guest thread and audio
-                    // running so FEng/menus animate and the streaming music
-                    // keeps publishing. The host still captures the overlay
-                    // control keys below.
                     overlayPaused = true;
+                    overlayOpening = false;
                     std::fprintf(stderr, "nfsu2-player: overlay live-paused kind=%d\n", kind);
                 }
             }

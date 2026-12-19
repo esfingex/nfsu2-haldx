@@ -154,6 +154,44 @@ inline void hideOverlayScreen(uint32_t name){
     if(overlayNodeExists(name))
         inputActionLog("overlay hide %08x still present",name);
 }
+// Hide a shared FEng draw node (the generic PC help bar is used by several
+// screensets) without deactivating/freeing its screen resource. Calling
+// 0x5379A0 on it drops the shared screen object while other controllers still
+// reference it and crashes later in the FEng update.
+inline void softHideOverlayScreen(uint32_t name){
+    const uint32_t renderer=overlayRenderer();
+    if(!renderer)return;
+    const uint32_t sentinel=renderer+0x10u;
+    uint32_t nodes[16]{};int count=0;
+    uint32_t node=read32(sentinel);
+    for(unsigned guard=0;node&&node!=sentinel&&guard<512;++guard){
+        if(!memory->readable(node,0x1Cu))break;
+        const uint32_t next=read32(node);
+        if(overlayNameEquals(read32(node+8u),name)&&count<16)nodes[count++]=node;
+        if(next==node)break;
+        node=next;
+    }
+    if(!count)return;
+    int unlinked=0;
+    for(int i=0;i<count;++i){
+        const uint32_t n=nodes[i];
+        if(!memory->readable(n,0x1Cu))continue;
+        const uint32_t next=read32(n),prev=read32(n+4u);
+        if(!next||!prev||next==n||prev==n)continue;
+        if(!memory->readable(next+4u,4)||!memory->readable(prev,4))continue;
+        write32(next+4u,prev);
+        write32(prev,next);
+        write32(n,n);
+        write32(n+4u,n);
+        ++unlinked;
+    }
+    if(unlinked){
+        const unsigned saved=g_ecx;g_ecx=renderer;
+        try{callGuest(0x5376B0u,{});}catch(...){g_ecx=saved;throw;}
+        g_ecx=saved;
+        inputActionLog("overlay soft-hide %08x nodes=%d",name,unlinked);
+    }
+}
 inline bool overlayNodeNameStartsWith(uint32_t node,const char* prefix){
     if(!memory||!memory->readable(node,0x1Cu))return false;
     const uint32_t name=read32(node+8u);
@@ -202,7 +240,6 @@ inline void overlayHideExtraPauseScreens(bool sweep){
             continue;
         if(!overlayNodeNameStartsWith(node,"UI_Pause")&&
            !overlayNodeNameStartsWith(node,"UI_Options")&&
-           !overlayNodeNameStartsWith(node,"UI_PC_Help_Bar")&&
            !overlayNodeNameStartsWith(node,"GenericDialog")&&
            !overlayNodeNameStartsWith(node,"GenericerDialog")&&
            !overlayNodeNameStartsWith(node,"IG_GenericDialog")&&
@@ -221,7 +258,7 @@ inline void overlayHideExtraPauseScreens(bool sweep){
     }
 }
 inline void overlayHidePauseKnownScreens(){
-    for(uint32_t name:{0x79070Cu,0x79071Cu,0x78FA60u,0x790000u,
+    for(uint32_t name:{0x79070Cu,0x79071Cu,0x78FA60u,
                        0x78FA3Cu,0x78FA50u,0x78FA74u,0x78FA8Cu,0x793DCCu,0x78F380u,
                        0x795000u,0x78FD7Cu,0x790038u,0x78F2F8u,0x78FA24u,
                        0x799E74u,0x799E54u,0x799E34u,0x799E14u,
@@ -248,10 +285,16 @@ inline void attachOverlayListener(uint32_t screenName,const char* label){
     if(screen)write32(listener+0x8Cu,screen);
     inputActionLog("overlay %s listener=%08x prev=%08x screen=%08x",label,listener,s_pausePrevListenerScreen,screen);
 }
+inline void ensureOverlayScreenAtFront(uint32_t name){
+    if(!overlayNodeExists(name))
+        callGuest(0x555E80,{name,0u},8);
+    orderOverlayScreens({name});
+}
 inline void showMapOverlay(){
     hideOverlayScreen(0x799EA4u);
     uint32_t r=callGuest(0x555E80,{0x799EA4u,0u},8);
     const int moved=moveOverlayScreenToFront(0x799EA4u);
+    ensureOverlayScreenAtFront(0x790000u);
     attachOverlayListener(0x799EA4u,"map");
     switchKeyboardOverlayMap(true);
     inputActionLog("overlay show map ptr=%08x result=%u moved=%d",0x799EA4u,r,moved);
@@ -261,20 +304,16 @@ inline void showSmsOverlay(){
     hideOverlayScreen(0x78F7E4u);
     uint32_t r=callGuest(0x555E80,{0x78F7E4u,0u},8);
     const int moved=moveOverlayScreenToFront(0x78F7E4u);
+    ensureOverlayScreenAtFront(0x790000u);
     attachOverlayListener(0x78F7E4u,"sms");
     switchKeyboardOverlayMap(true);
     inputActionLog("overlay show sms ptr=%08x result=%u moved=%d",0x78F7E4u,r,moved);
     setOverlayKind(3);
 }
-inline void ensureOverlayScreenAtFront(uint32_t name){
-    if(!overlayNodeExists(name))
-        callGuest(0x555E80,{name,0u},8);
-    orderOverlayScreens({name});
-}
 inline void maintainOverlayLayer(){
     const int kind=guestOverlayKind.load(std::memory_order_acquire);
     if(kind==0){
-        if(s_overlayCloseSweep>0){--s_overlayCloseSweep;overlayHideExtraPauseScreens(true);}
+        if(s_overlayCloseSweep>0){--s_overlayCloseSweep;overlayHideExtraPauseScreens(true);softHideOverlayScreen(0x790000u);}
         return;
     }
     if(kind==1){
@@ -293,9 +332,9 @@ inline void maintainOverlayLayer(){
                              0x799E34u,0x799E14u,0x799DF8u,0x799DDCu,0x795484u,
                              0x799DC4u,0x790444u,0x790458u,0x799DB0u,0x790000u});
     }else if(kind==2){
-        orderOverlayScreens({0x799EA4u});
+        orderOverlayScreens({0x799EA4u,0x790000u});
     }else if(kind==3){
-        orderOverlayScreens({0x78F7E4u});
+        orderOverlayScreens({0x78F7E4u,0x790000u});
     }
 }
 inline void closeOverlay(){
@@ -313,9 +352,9 @@ inline void closeOverlay(){
         hideOverlayScreen(0x79071Cu);
         hideOverlayScreen(0x78FA60u); // UI_PauseOptions.fng
         // The pause screenset constructor adds UI_PC_Help_Bar.fng at
-        // 0x790000; this is the Atrás/Continuar bar that stayed behind
-        // when only UI_Pause.fng was removed.
-        hideOverlayScreen(0x790000u);
+        // 0x790000; this is the Atrás/Continuar bar. It is shared with other
+        // screensets, so only unlink its draw node (never deactivate/free it).
+        softHideOverlayScreen(0x790000u);
         // Native pause options can open in-game confirmation/help dialogs
         // ("¿Seguro que quieres volver al modo de exploración?"), options
         // submenus and other FEng screens not in the table. Remove every
@@ -340,6 +379,7 @@ inline void closeOverlay(){
         inputActionLog("overlay close pause");
     } else if(kind==2){
         hideOverlayScreen(0x799EA4u);
+        softHideOverlayScreen(0x790000u);
         if(s_pauseListener&&memory->readable(s_pauseListener+0x8Cu,4))
             write32(s_pauseListener+0x8Cu,s_pausePrevListenerScreen);
         s_pauseListener=0;s_pausePrevListenerScreen=0;
@@ -348,6 +388,7 @@ inline void closeOverlay(){
         inputActionLog("overlay close map");
     } else if(kind==3){
         hideOverlayScreen(0x78F7E4u);
+        softHideOverlayScreen(0x790000u);
         if(s_pauseListener&&memory->readable(s_pauseListener+0x8Cu,4))
             write32(s_pauseListener+0x8Cu,s_pausePrevListenerScreen);
         s_pauseListener=0;s_pausePrevListenerScreen=0;

@@ -143,6 +143,8 @@ inline void showSmsOverlay(){
 }
 inline uint32_t s_pauseInstance=0;
 inline bool s_pauseHadPreRaceSlot=false;
+inline uint32_t s_pauseListener=0;
+inline uint32_t s_pausePrevListenerScreen=0;
 inline void ensureOverlayScreenAtFront(uint32_t name){
     if(!overlayNodeExists(name))
         callGuest(0x555E80,{name,0u},8);
@@ -180,6 +182,10 @@ inline void closeOverlay(){
         // 0x790000; this is the Atrás/Continuar bar that stayed behind
         // when only UI_Pause.fng was removed.
         hideOverlayScreen(0x790000u);
+        if(s_pauseListener&&memory->readable(s_pauseListener+0x8C,4))
+            write32(s_pauseListener+0x8Cu,s_pausePrevListenerScreen);
+        s_pauseListener=0;
+        s_pausePrevListenerScreen=0;
         if(s_pauseInstance){
             write32(s_pauseInstance+0xC,0);
             write32(s_pauseInstance+0x10,0);
@@ -224,6 +230,19 @@ inline void openPauseOverlay(){
         const uint32_t pauseShow=callGuest(0x555E80,{0x79070Cu,0u},8);
         const uint32_t pauseMenuShow=callGuest(0x555E80,{0x79071Cu,0u},8);
         ensureOverlayScreenAtFront(0x790000u);
+        // Attach the FEng listener's screen slot to the pause options screen
+        // so action-map events reach its script. Restore the old slot on close.
+        if(memory->readable(0x8650B8u,4)){
+            const uint32_t listener=read32(0x8650B8u);
+            if(listener&&memory->readable(listener+0x8Cu,4)){
+                uint32_t screen=0;
+                try{screen=callGuest(0x52CEF0u,{0x79071Cu},4);}catch(...){screen=0;}
+                s_pauseListener=listener;
+                s_pausePrevListenerScreen=read32(listener+0x8Cu);
+                if(screen)write32(listener+0x8Cu,screen);
+                inputActionLog("overlay pause listener=%08x prev=%08x screen=%08x",listener,s_pausePrevListenerScreen,screen);
+            }
+        }
         setOverlayKind(1);
         maintainOverlayLayer();
         inputActionLog("overlay show pause ptr=%08x result=%u menu=%08x result=%u",0x79070Cu,pauseShow,0x79071Cu,pauseMenuShow);

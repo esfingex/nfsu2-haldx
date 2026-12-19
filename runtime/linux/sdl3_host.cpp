@@ -413,8 +413,8 @@ int nfsu2_linux_run(const char* executable) {
     std::chrono::steady_clock::time_point overlayFreezeAt{};
     auto sendHostKey = [&](unsigned dik, bool down) {
         if (overlayPaused) {
+            const int kind = guestOverlayActiveKind();
             if (down) {
-                const int kind = guestOverlayActiveKind();
                 int command = 0;
                 if (dik == 0x01) command = 1;                       // Escape closes
                 else if (dik == 0x1c && kind == 1) command = 1;     // Enter resumes pause
@@ -437,7 +437,13 @@ int nfsu2_linux_run(const char* executable) {
                     guestOverlaySendCommand(command);
                     std::fprintf(stderr, "nfsu2-player: overlay command %d (kind=%d)\n",
                                  command, kind);
+                    return;
                 }
+            }
+            // Pause is live: the guest keeps running for FEng/menu/audio.
+            // Forward navigation keys (and their releases) to the guest.
+            if (kind == 1) {
+                setGuestKey(static_cast<unsigned>(dik), down);
             }
             return;
         }
@@ -666,15 +672,23 @@ int nfsu2_linux_run(const char* executable) {
             }
             if (overlayFreezePending && now >= overlayFreezeAt) {
                 overlayFreezePending = false;
-                if (guestOverlayActiveKind() != 0) {
+                const int kind = guestOverlayActiveKind();
+                if (kind != 0) {
                     // Final sweep: a key pressed during the 420 ms settle
                     // window could still be latched when the guest stops.
                     clearGuestInput();
-                    setGuestPaused(true);
-                    setGuestAudioMuted(true);
-                    overlayPaused = true;
-                    std::fprintf(stderr, "nfsu2-player: overlay frozen kind=%d\n",
-                                 guestOverlayActiveKind());
+                    // Pause (kind 1) is live: keep the guest thread and audio
+                    // running so the FEng menu animates/accepts input and the
+                    // streaming music keeps publishing. Map/SMS stay frozen.
+                    if (kind == 1) {
+                        overlayPaused = true;
+                        std::fprintf(stderr, "nfsu2-player: overlay live-paused kind=1\n");
+                    } else {
+                        setGuestPaused(true);
+                        setGuestAudioMuted(true);
+                        overlayPaused = true;
+                        std::fprintf(stderr, "nfsu2-player: overlay frozen kind=%d\n", kind);
+                    }
                 }
             }
         }

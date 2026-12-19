@@ -190,7 +190,16 @@ int nfsu2_linux_run(const char* executable) {
     ANativeWindow native_window{window};
     setD3D9HostWindow(&native_window);
     setD3D9RenderSize(1280, 720);
+    {
+        int pixel_w = 1280, pixel_h = 720;
+        SDL_GetWindowSizeInPixels(window, &pixel_w, &pixel_h);
+        setD3D9WindowSize(static_cast<unsigned>(pixel_w), static_cast<unsigned>(pixel_h));
+    }
     setGuestDisplaySize(1280, 720);
+    // Have the game create its D3D9 backbuffer at 16:9 (the window's size)
+    // instead of its 4:3 desktop default, so the widescreen FOV/HUD hooks and
+    // the presentation cover the same aspect and nothing is stretched.
+    setGuestResolution(1280, 720);
 
     const bool screenshotsEnabled = std::getenv("NFSU2_SCREENSHOTS") != nullptr ||
                                     std::getenv("NFSU2_AUTO_SHOT_MS") != nullptr;
@@ -585,7 +594,23 @@ int nfsu2_linux_run(const char* executable) {
                                     static_cast<unsigned>(window_height));
                 setD3D9RenderSize(static_cast<unsigned>(window_width),
                                   static_cast<unsigned>(window_height));
+                {
+                    int pixel_w = 0, pixel_h = 0;
+                    if (SDL_GetWindowSizeInPixels(window, &pixel_w, &pixel_h)) {
+                        setD3D9WindowSize(static_cast<unsigned>(pixel_w),
+                                          static_cast<unsigned>(pixel_h));
+                    }
+                }
                 break;
+            case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED: {
+                int pixel_w = event.window.data1, pixel_h = event.window.data2;
+                if (pixel_w <= 0 || pixel_h <= 0) {
+                    SDL_GetWindowSizeInPixels(window, &pixel_w, &pixel_h);
+                }
+                setD3D9WindowSize(static_cast<unsigned>(pixel_w),
+                                  static_cast<unsigned>(pixel_h));
+                break;
+            }
             default:
                 break;
             }

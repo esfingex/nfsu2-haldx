@@ -85,7 +85,7 @@ if(NFSU2_WITH_RUNTIME)
         runtime/performance_tuner.cpp
         runtime/audio_watchdog.cpp
         runtime/overrides.c
-        runtime/linux/widescreen_stub.cpp
+        runtime/widescreen.c
         runtime/linux/headless_stubs.cpp
     )
     target_include_directories(nfsu2_runtime PRIVATE
@@ -159,7 +159,7 @@ if(NFSU2_WITH_RUNTIME AND NFSU2_BUILD_PLAYER AND UNIX AND NOT APPLE)
             runtime/overrides.c
             runtime/linux/headless_stubs.cpp
             runtime/linux/adpf_stub.cpp
-            runtime/linux/widescreen_stub.cpp
+            runtime/widescreen.c
             $<TARGET_OBJECTS:nfsu2_guest>
         )
         target_include_directories(nfsu2-player PRIVATE

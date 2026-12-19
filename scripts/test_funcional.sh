@@ -120,7 +120,10 @@ for scenario in "${scenarios[@]}"; do
     [[ $fast_start == 1 ]] && fast_env+=(NFSU2_FAST_START=1)
     [[ -n $fast_start_keys ]] && fast_env+=(NFSU2_FAST_START_KEYS="$fast_start_keys")
     rc=0
-    env DISPLAY=":$DISPLAY_NO" \
+    # Run strictly on the virtual X display: an inherited Wayland display would
+    # let SDL/DXVK open the window on the real desktop instead of Xvfb.
+    env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET DISPLAY=":$DISPLAY_NO" \
+        SDL_VIDEODRIVER=x11 \
         NFSU2_CONFIG="$PWD/$outdir/test.conf" \
         NFSU2_KEY_SCRIPT="$key_script" \
         DXVK_LOG_PATH="$PWD/$outdir" \

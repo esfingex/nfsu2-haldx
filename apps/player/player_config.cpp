@@ -10,6 +10,7 @@ namespace {
 constexpr haldx::port::ConfigKey configKeys[] = {
     {"game_root", "NFSU2_GAME_ROOT"},
     {"language", "NFSU2_LANGUAGE"},
+    {"region", "NFSU2_REGION"},
     {"skip_movies", "NFSU2_SKIP_MOVIES"},
     {"no_audio", "NFSU2_NO_AUDIO"},
     {"no_cull", "NFSU2_NO_CULL"},
@@ -28,6 +29,7 @@ constexpr haldx::port::ConfigKey configKeys[] = {
     {"keymap", "NFSU2_KEYMAP"},
     {"padmap", "NFSU2_PADMAP"},
     {"log_keys", "NFSU2_LOG_KEYS"},
+    {"log_level", "NFSU2_LOG_LEVEL"},
     {"pad_debug", "NFSU2_PAD_DEBUG"},
     {"padbuttonmap", "NFSU2_PADBUTTONMAP"},
     {"gamepad", "NFSU2_GAMEPAD"},

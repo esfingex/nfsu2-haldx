@@ -116,6 +116,21 @@ void longPath(){
     std::string result="C:\\nfsu2";if(relative!="."&&!relative.empty())result+="\\"+relative;std::replace(result.begin(),result.end(),'/','\\');
     if(arg(2)<=result.size()){ret(result.size()+1,3);return;}std::memcpy(ptr(arg(1),result.size()+1),result.c_str(),result.size()+1);ret(result.size(),3);
 }
+bool readOnlyProbe(uint32_t access,uint32_t disposition){return disposition==3&&!(access&0x40000000u);}
+// The executable probes the region-only car roster (CIVIC/RSX on a North
+// American build, CORSA/PEUGOT106 on a European one). Looking for the other
+// region's folders and failing is expected data-driven availability, not a
+// broken asset: keep those reads silent in the error log.
+bool crossRegionCarProbe(const std::filesystem::path& path){
+    auto relative=lower(path.lexically_relative(safe_weakly_canonical(hostGameRoot)).generic_string());
+    if(relative.rfind("cars/",0)!=0)return false;
+    auto has=[&](const char* file){std::error_code error;return std::filesystem::is_regular_file(std::filesystem::path(hostGameRoot)/file,error);};
+    const bool european=has("CARS/CORSA/GEOMETRY.BIN")&&has("CARS/PEUGOT106/GEOMETRY.BIN");
+    const bool northAmerican=has("CARS/CIVIC/GEOMETRY.BIN")&&has("CARS/RSX/GEOMETRY.BIN");
+    if(european&&!northAmerican)return relative.rfind("cars/civic/",0)==0||relative.rfind("cars/rsx/",0)==0;
+    if(northAmerican&&!european)return relative.rfind("cars/corsa/",0)==0||relative.rfind("cars/peugot106/",0)==0;
+    return false;
+}
 void createFile(){
     if(std::getenv("NFSU2_SKIP_MOVIES")){
         std::string requested=lower(guestString(arg(0)));
@@ -130,7 +145,10 @@ void createFile(){
     bool existed=std::filesystem::exists(path,ecExists);
     int descriptor=disposition==3&&!(access&0x40000000u)&&discCheckSwitch(path) ? ::open("/dev/null",O_RDONLY|O_CLOEXEC) : ::open(path.c_str(),options|O_CLOEXEC,0600);
     NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Guest file %s access=%x disposition=%u flags=%x",path.filename().string().c_str(),access,disposition,flags);
-    if(descriptor<0){lastError=fileError();NFS_RUNTIME_LOG(ANDROID_LOG_WARN,"NFSU2","Guest file open FAILED %s access=%x disposition=%u errno=%d lastError=%u",path.string().c_str(),access,disposition,errno,lastError);ret(UINT32_MAX,7);return;}uint32_t handle=nextFileHandle++;fileHandles.emplace(handle,descriptor);lastError=(disposition==2||disposition==4)&&existed?183:0;ret(handle,7);
+    if(descriptor<0){const int failure=errno;lastError=fileError();
+        const bool expectedMissing= failure==ENOENT&&readOnlyProbe(access,disposition)&&crossRegionCarProbe(path);
+        if(!expectedMissing)NFS_RUNTIME_LOG(ANDROID_LOG_WARN,"NFSU2","Guest file open FAILED %s access=%x disposition=%u errno=%d lastError=%u",path.string().c_str(),access,disposition,failure,lastError);
+        errno=failure;ret(UINT32_MAX,7);return;}uint32_t handle=nextFileHandle++;fileHandles.emplace(handle,descriptor);lastError=(disposition==2||disposition==4)&&existed?183:0;ret(handle,7);
     filePathProbe[handle]=path.filename().string();
 }
 // Movie-EOF diagnostic: the .vp6 player must see the end of file to let the

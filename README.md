@@ -14,11 +14,14 @@ este repositorio; el HLE genérico está pendiente de separarse hacia `haldx`.
 > DXVK Native) el juego arranca: cadena de intros, menús, mundo libre (free
 > roam) y carrera. Sin `gen/` o sin runtime, el cartucho compila como stub.
 >
-> Huecos conocidos: la pausa nativa del juego (FEng) todavía no se abre desde
-> Escape en el mundo libre (existe un fallback de pausa del lado del host,
-> aparcado en la rama `respaldo-pausa-host`); reflejos (B3) sin verificar;
-> entrada al garaje (B4) sin volver a probar; imagen 4:3 estirada a 16:9 (B6);
-> el HLE sigue sin separarse hacia `haldx`.
+> Huecos conocidos: la pausa/mapa/mensajes del juego en el mundo libre
+> (Escape/Tab/M) siguen sin abrirse porque el sistema de pantallas FEng no se
+> activa todavía en este runtime (la pausa nativa se renderiza al crearla a
+> mano; ver `docs/ROADMAP.md` y B14). Existe un fallback de pausa
+> del lado del host (solo Escape) aparcado en la rama `respaldo-pausa-host`.
+> Reflejos (B3) y entrada al garaje (B4) sin reverificar. El HLE genérico
+> está pendiente de separarse hacia `haldx`; el camino está en
+> `docs/ARCHITECTURE.md`. El aspecto 16:9 (B6) ya está corregido.
 
 ## Requisitos
 
@@ -99,8 +102,12 @@ scripts/test_funcional.sh tests/funcional/frontend.conf
 ```
 
 Los reportes quedan en `work/funcional/<fecha>-<escenario>/` (`player.log`,
-`action.log`, `report.txt`). Las acciones de pausa y mapa en el mundo libre
-(Escape/M/Tab) son un hueco conocido: todavía no tienen una aserción activa.
+`action.log`, `report.txt`). Las acciones de pausa/mapa/mensajes en el mundo
+libre (Escape/M/Tab) son un hueco conocido (B14): los eventos se entregan pero
+el sistema FEng no se activa; todavía no tienen una aserción activa.
+
+El nivel de log del runtime se controla con `log_level = warn` (o `debug`,
+`info`, `error`, `quiet`) en `nfsu2-player.conf`; por defecto es `info`.
 
 ### Instalación
 
@@ -143,13 +150,13 @@ tests/              test DIK (ctest) y escenarios en tests/funcional/
 
 ## Estado siguiente
 
-1. **Pausa nativa (FEng)**: que Escape abra el menú de pausa del juego en el
-   mundo libre. Es el frente activo (ver `docs/ROADMAP.md`).
+1. **Pausa/mapa/mensajes nativos (FEng)**: que Escape abra la pausa del juego y
+   que M/Tab abran mapa/mensajes en el mundo libre. Es el frente activo (ver
+   B14 y `docs/ROADMAP.md`).
 2. **Separar el HLE**: mover memoria/PE/dispatch/kernel32/user32 genéricos a
    `haldx` y dejar en el cartucho solo los parches de NFSU2 (frontera
-   `GameProfile`).
-3. **Cerrar los huecos conocidos**: reflejos (B3), entrada al garaje (B4) y
-   widescreen (B6).
+   `GameProfile`). Ver `docs/ARCHITECTURE.md`.
+3. **Cerrar los huecos conocidos**: reflejos (B3) y entrada al garaje (B4).
 4. **Cartucho sin bloquear**: `init` aún arranca el invitado de forma
    síncrona; el player ya lo hace en un hilo worker.
 5. **Android/Windows**: backends de plataforma y builds por target.

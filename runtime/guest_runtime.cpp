@@ -188,7 +188,7 @@ uint32_t lastImport{};
 std::string hostGameRoot;
 std::string guestLanguage="English UK";
 bool guestWidescreen=true;
-int guestScreenMode=2;  /* 0=widescreen, 1=4:3 original, 2=4:3 stretched (default: 4:3) */
+int guestScreenMode=0;  /* 0=widescreen, 1=4:3 original, 2=4:3 stretched (default: 4:3) */
 bool guestHudSafeArea=false;
 std::atomic<bool> stopRequested{false};
 std::atomic<bool> guestPaused{false};
@@ -1118,6 +1118,13 @@ extern "C" void recomp_dump_trace(const char*) {}
 std::array<AndroidRenderMode,6> guestRenderModes{};
 uint32_t guestActiveResolutionSlot=0;
 bool firstGameResolution=true;
+static std::atomic<bool> s_regionAllowAll{false};
+extern "C" int nfs_region_allow_all(){
+    if(!s_regionAllowAll.load(std::memory_order_relaxed))return 0;
+    // sub_005022C0 is cdecl: pop RECOMP_CALL's dummy return address here;
+    // the caller removes its pushed car-id argument as usual.
+    g_eax=1u; g_esp+=4u; return 1;
+}
 void configureAndroidResolutionModes(){
     guestRenderModes=androidRenderModes(displayWidth.load(),displayHeight.load(),renderWidth.load(),renderHeight.load(),guestActiveResolutionSlot);
     const uint32_t labels[]={0x78fa1c,0x78fa14,0x78fa08,0x78f9fc,0x78f9f0,0x78f9e4};
@@ -1135,8 +1142,11 @@ void configureAndroidResolutionModes(){
 }
 extern "C" int nfs_android_resolution(){
     uint32_t width=renderWidth.load(),height=renderHeight.load();if(!width||!height)return 0;
-    if(guestActiveResolutionSlot<guestRenderModes.size()){
-        write32(0x870d1c,guestActiveResolutionSlot);
+    // Prime the game's resolution slot once with the requested backbuffer;
+    // later queries use the slot the game/player actually selected.
+    if(firstGameResolution){
+        if(guestActiveResolutionSlot<guestRenderModes.size())write32(0x870d1c,guestActiveResolutionSlot);
+        firstGameResolution=false;
     }
     uint32_t index=read32(0x870d1c);if(index>=guestRenderModes.size())index=guestActiveResolutionSlot;
     if(index<guestRenderModes.size()&&guestRenderModes[index].width&&guestRenderModes[index].height){
@@ -1175,6 +1185,63 @@ std::string connectGuestRuntime(const char* executable) {
         configureD3D9Bridge(memory->base(),allocate,freeD3DGuest);
 #endif
         loadImage(executable);
+        // The North American v1.2 executable stores its territory in .bss at
+        // 0x00864F24 (0 = North America, 6 = Europe). The territory decides
+        // which region-only cars exist: NA expects CARS/CIVIC + CARS/RSX,
+        // Europe expects CARS/CORSA + CARS/PEUGOT106. The Spanish retail data
+        // is European while the supported executable is North American, so
+        // left at 0 the game picks a CIVIC geometry that does not exist and
+        // hangs on the Loading screen. Match the territory to the data.
+        if (memory->writable(0x00864F24u, 4)) {
+            uint32_t current = read32(0x00864F24u);
+            auto hasCar = [&](const char* relative) {
+                std::error_code ec;
+                auto path = std::filesystem::path(hostGameRoot) / relative;
+                return std::filesystem::is_regular_file(path, ec) &&
+                       std::filesystem::file_size(path, ec) > 0;
+            };
+            const bool hasNorthAmericanCars = hasCar("CARS/CIVIC/GEOMETRY.BIN") && hasCar("CARS/RSX/GEOMETRY.BIN");
+            const bool hasEuropeanCars = hasCar("CARS/CORSA/GEOMETRY.BIN") && hasCar("CARS/PEUGOT106/GEOMETRY.BIN");
+            uint32_t wanted = current;
+            bool allowAll = false;
+            const char* reason = "executable default";
+            const char* forced = std::getenv("NFSU2_REGION");
+            bool autoDetect = !forced || !*forced || strcasecmp(forced, "auto") == 0;
+            if (!autoDetect) {
+                if (strcasecmp(forced, "na") == 0 || strcasecmp(forced, "us") == 0) {
+                    wanted = 0; reason = "forced by NFSU2_REGION";
+                } else if (strcasecmp(forced, "eu") == 0) {
+                    wanted = 6; reason = "forced by NFSU2_REGION";
+                } else if (strcasecmp(forced, "all") == 0) {
+                    if (hasNorthAmericanCars && hasEuropeanCars) {
+                        allowAll = true; reason = "forced by NFSU2_REGION=all";
+                    } else {
+                        NFS_RUNTIME_LOG(ANDROID_LOG_WARN, "NFSU2", "Guest region override 'all' needs CARS/CIVIC+CARS/RSX and CARS/CORSA+CARS/PEUGOT106; using detected data");
+                        autoDetect = true;
+                    }
+                } else {
+                    NFS_RUNTIME_LOG(ANDROID_LOG_WARN, "NFSU2", "Guest region override '%s' not understood (auto|eu|na|all)", forced);
+                    autoDetect = true;
+                }
+            }
+            if (autoDetect) {
+                if (hasNorthAmericanCars && hasEuropeanCars) {
+                    allowAll = true; reason = "both region car sets present";
+                } else if (hasNorthAmericanCars) {
+                    wanted = 0; reason = "North American data";
+                } else if (hasEuropeanCars) {
+                    wanted = 6; reason = "European data";
+                }
+            }
+            if (current != 0u && current != 6u && !allowAll) {
+                NFS_RUNTIME_LOG(ANDROID_LOG_WARN, "NFSU2", "Guest region: unexpected territory %u, left unchanged", current);
+            } else {
+                if (wanted != current) write32(0x00864F24u, wanted);
+                s_regionAllowAll.store(allowAll, std::memory_order_relaxed);
+                NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "NFSU2", "Guest region: %s (territory %u -> %u, %s)",
+                    allowAll ? "all cars" : (wanted == 0 ? "North American" : "European"), current, wanted, reason);
+            }
+        }
         // Online Mode Lobby Patch: removes '*' from "*pcnfs05.ea.com" at 0x7FBDBCu (SPEED2.EXE v1.2 NA)
         // so DirtySock connects via plain TCP on port 20920 instead of SSL 2.0 on 20921.
         if (memory->readable(0x7FBDBCu, 16)) {

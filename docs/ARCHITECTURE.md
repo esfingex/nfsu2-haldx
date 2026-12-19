@@ -45,3 +45,10 @@ The generated C is a derivative of the proprietary executable. It is
 gitignored in both projects and produced locally from a legally owned copy.
 The cartridge repository owns the *recipe* (scripts, config, hooks), not the
 generated payload.
+
+## Transversal extraction
+
+The reusable pieces currently living in this repo (guest memory/PE/dispatch,
+Win32 HLE, D3D9 bridge, SDL3 host kit, test harness) and the order to move them
+to `haldx` behind a `GameProfile` seam are tracked in
+`docs/ARCHITECTURE.md`.

@@ -30,7 +30,7 @@ recorded gate or evidence in `docs/`; known gaps stay unchecked.
 - [x] Already shared through `haldx::port`: config loader, PCM mixer, SDL3
       audio output, `keymap`/`padmap` remap parser and the AntiMicroX profile
       reader.
-- [ ] Move generic memory/PE/dispatch/kernel32/user32 HLE to `haldx`.
+- [ ] Move generic memory/PE/dispatch/kernel32/user32 HLE to `haldx` (extraction map: `docs/ARCHITECTURE.md`).
 - [ ] Keep NFSU2 patches, widescreen and Extra Options in the cartridge.
 - [ ] Define the `GameProfile` boundary between console and cartridge.
 
@@ -56,14 +56,14 @@ recorded gate or evidence in `docs/`; known gaps stay unchecked.
 - [ ] Garage entry (B4): a hang was reported; it was not reproduced in the
       last test and has not been retested since.
 - [ ] Reflections (B3): pending verification.
-- [ ] Widescreen/HUD (B6): the 640x480 image is stretched to 16:9.
+- [x] Widescreen/HUD (B6): 16:9 native backbuffer, widescreen FOV/HUD hooks and letterboxed presentation on resized windows.
 - [ ] Compare behaviour against the Windows/Wine oracle across the board (the
       input dispatch chain was already compared A/B with the real game).
 
 ## v0.5 — NFSU2-specific features
 
 - [ ] Regional cars (Peugeot 106, Opel Corsa).
-- [ ] Widescreen fixes, minimap/speedometer placement.
+- [x] Widescreen fixes, minimap/speedometer placement.
 - [ ] Gamepad/touch layouts (the player already reads `.amgp` profiles and
       `padmap`/`padbuttonmap`).
 

@@ -36,6 +36,8 @@ extern "C" void dxvkAndroidSetWindow(ANativeWindow* window);
 extern "C" HWND dxvkAndroidGetWindowHandle();
 extern "C" void dxvkAndroidSetRenderSize(uint32_t width,uint32_t height);
 static std::atomic<uint32_t> s_targetRenderWidth{0}, s_targetRenderHeight{0};
+static std::atomic<uint32_t> s_windowWidth{0}, s_windowHeight{0};
+static std::atomic<uint32_t> s_backBufferWidth{0}, s_backBufferHeight{0};
 static bool honorGuestBackbuffer(){
     static const bool honor=[]{
         const char* value=std::getenv("NFSU2_GUEST_BACKBUFFER");
@@ -50,6 +52,10 @@ void setD3D9RenderSize(unsigned width,unsigned height){
     s_targetRenderWidth = width;
     s_targetRenderHeight = height;
     dxvkAndroidSetRenderSize(width,height);
+}
+void setD3D9WindowSize(unsigned width,unsigned height){
+    s_windowWidth = width;
+    s_windowHeight = height;
 }
 #ifndef __ANDROID__
 extern "C" ANativeWindow* dxvkCreateTestWindow();
@@ -407,7 +413,17 @@ D3DPRESENT_PARAMETERS presentation(uint32_t address){
     result.BackBufferFormat=static_cast<D3DFORMAT>(p[2]);result.BackBufferCount=hostBackBufferCount(p[3]);
     // Mobile GPUs: Clamp MultiSampleType to NONE to eliminate broken tile-based MSAA resolves (Issue #67)
     result.MultiSampleType=D3DMULTISAMPLE_NONE;result.MultiSampleQuality=0;result.SwapEffect=static_cast<D3DSWAPEFFECT>(p[6]);result.hDeviceWindow=dxvkAndroidGetWindowHandle();
-    result.Windowed=FALSE;result.EnableAutoDepthStencil=p[9];result.AutoDepthStencilFormat=static_cast<D3DFORMAT>(p[10]);result.Flags=p[11];result.FullScreen_RefreshRateInHz=p[12];result.PresentationInterval=D3DPRESENT_INTERVAL_IMMEDIATE;return result;
+#ifdef __ANDROID__
+    result.Windowed=FALSE;
+    result.FullScreen_RefreshRateInHz=p[12];
+#else
+    // Resetting the device (in-game resolution/options) must stay windowed on
+    // desktop; forcing fullscreen here made SDL3/DXVK switch modes and lose
+    // the window on Wayland (only audio kept playing).
+    result.Windowed=TRUE;
+    result.FullScreen_RefreshRateInHz=0;
+#endif
+    result.EnableAutoDepthStencil=p[9];result.AutoDepthStencilFormat=static_cast<D3DFORMAT>(p[10]);result.Flags=p[11];result.PresentationInterval=D3DPRESENT_INTERVAL_IMMEDIATE;return result;
 }
 #include "d3d9_locks.inc"
 bool compressedFormat(D3DFORMAT format){return format>=D3DFMT_DXT1&&format<=D3DFMT_DXT5;}
@@ -688,6 +704,33 @@ uint32_t dispatchGuestD3D9(uint32_t token,const uint32_t* args,uint32_t* argumen
 
         auto source=static_cast<const RECT*>(pointer(args[1])),destination=static_cast<const RECT*>(pointer(args[2]));
         auto dirty=static_cast<const RGNDATA*>(pointer(args[4]));
+        // Keep the game's back buffer at its own aspect and letterbox it into
+        // a window of another aspect (DXVK clears the bars with black). A
+        // window matching the back buffer keeps the direct full-window blit.
+        RECT letterbox{};
+        if(!source && !destination){
+            const uint32_t winW=s_windowWidth.load(), winH=s_windowHeight.load();
+            const uint32_t bbW=s_backBufferWidth.load(), bbH=s_backBufferHeight.load();
+            if(winW && winH && bbW && bbH &&
+               uint64_t(winW)*bbH != uint64_t(winH)*bbW){
+                if(uint64_t(winW)*bbH > uint64_t(winH)*bbW){
+                    uint32_t dstW=uint32_t((uint64_t(winH)*bbW + bbH/2u)/bbH);
+                    if(!dstW || dstW>winW) dstW=winW;
+                    letterbox.left=int32_t((winW-dstW)/2u);
+                    letterbox.right=letterbox.left+int32_t(dstW);
+                    letterbox.top=0;
+                    letterbox.bottom=int32_t(winH);
+                } else {
+                    uint32_t dstH=uint32_t((uint64_t(winW)*bbH + bbW/2u)/bbW);
+                    if(!dstH || dstH>winH) dstH=winH;
+                    letterbox.top=int32_t((winH-dstH)/2u);
+                    letterbox.bottom=letterbox.top+int32_t(dstH);
+                    letterbox.left=0;
+                    letterbox.right=int32_t(winW);
+                }
+                destination=&letterbox;
+            }
+        }
         const char* rend = std::getenv("NFSU2_RENDERER");
         bool isGl = rend && (std::strcmp(rend, "opengl") == 0 || std::strcmp(rend, "opengl_es") == 0);
         if(isGl) {
@@ -717,38 +760,31 @@ uint32_t dispatchGuestD3D9(uint32_t token,const uint32_t* args,uint32_t* argumen
     // the game's release-until-zero loop call an already freed surface wrapper.
     if(method==1){*argumentCount=1;object->AddRef();return ++entry->references;}
     if(method==2){*argumentCount=1;
-        // The game's detail rebuild releases the cube parent after every face
-        // lookup, although only its first Release owns a parent reference.
-        // Keep the callable wrapper until the acquired faces are released.
-        if(!entry->references){
-            if(entry->children)return 0;
+        // Underground 2's detail rebuild releases the cube parent after every
+        // GetCubeMapSurface call, although only the first Release owns the
+        // parent handle. DXVK cube faces delegate AddRef/Release to the base
+        // cube, so each extra Release consumes the native reference taken by
+        // the face just returned. Forward those Releases while the acquired
+        // faces keep the parent alive, then retire the orphan faces once the
+        // native parent reaches zero (otherwise the losable cube blocks Reset).
+        if(!entry->references&&!entry->children)
             throw std::runtime_error("D3D9 COM Release without owned reference");
-        }
-        auto nativeReferences=object->Release();uint32_t references=--entry->references;
+        auto nativeReferences=object->Release();
+        uint32_t references=entry->references?--entry->references:0u;
         if(kind==5)NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Surface Release object=%08x guestRefs=%u nativeRefs=%u",args[0],references,uint32_t(nativeReferences));
         if(!references){
             if(entry->children){
-                // A texture/cube was released while some GetSurfaceLevel /
-                // GetCubeMapSurface wrappers were still alive. Keeping the
-                // parent wrapper made DXVK count it as a losable resource and
-                // blocked Device Reset. The game invalidates those subresources
-                // on Reset anyway, so drop the orphan children and the parent.
-                std::vector<uint32_t> children;
-                for(const auto& item:objects)if(item.second.parent==args[0])children.push_back(item.first);
-                for(uint32_t child:children){
-                    auto childEntry=objects.find(child);
-                    if(childEntry!=objects.end()){
-                        childEntry->second.native->Release();
-                        retireGuestObject(child);
+                if(!nativeReferences){
+                    std::vector<uint32_t> children;
+                    for(const auto& item:objects)if(item.second.parent==args[0])children.push_back(item.first);
+                    for(uint32_t child:children){
+                        if(objects.find(child)!=objects.end())retireGuestObject(child);
                     }
+                    auto parent=entry->parent;retireGuestObject(args[0]);
+                    if(parent){auto owner=objects.find(parent);if(owner!=objects.end()&&!--owner->second.children&&!owner->second.references)retireGuestObject(parent);}
+                    return 0;
                 }
-                auto parent=entry->parent;
-                retireGuestObject(args[0]);
-                if(parent){
-                    auto owner=objects.find(parent);
-                    if(owner!=objects.end()&&!--owner->second.children&&!owner->second.references)retireGuestObject(parent);
-                }
-                return 0;
+                return uint32_t(nativeReferences);
             }
             auto parent=entry->parent;retireGuestObject(args[0]);
             if(parent){auto owner=objects.find(parent);if(owner!=objects.end()&&!--owner->second.children&&!owner->second.references)retireGuestObject(parent);}
@@ -825,6 +861,8 @@ uint32_t dispatchGuestD3D9(uint32_t token,const uint32_t* args,uint32_t* argumen
             if(FAILED(status))throw std::runtime_error("The GPU could not create the graphics device (" +
                 std::string(s_is_native_gles ? "OpenGL ES" : "Vulkan") + ", CreateDevice "+
                 std::to_string(uint32_t(status))+"). Use \"Check driver\" in the launcher to see what is missing.");
+            s_backBufferWidth=parameters.BackBufferWidth;
+            s_backBufferHeight=parameters.BackBufferHeight;
             write(args[6],wrap(device,Kind::Device));return status;
         }
         }
@@ -843,6 +881,7 @@ uint32_t dispatchGuestD3D9(uint32_t token,const uint32_t* args,uint32_t* argumen
             static auto s_rs_reset = reinterpret_cast<void(*)()>(dlsym(RTLD_DEFAULT,"nfs_rain_splatter_reset"));
             if(s_rs_reset) s_rs_reset();
             status = device->Reset(&p);
+            bool resetApplied = SUCCEEDED(status);
             if(status == D3DERR_INVALIDCALL){
                 unsigned textures=0,cubes=0,surfaces=0,others=0,losables=0,logged=0;
                 for(const auto& item:objects){
@@ -867,6 +906,7 @@ uint32_t dispatchGuestD3D9(uint32_t token,const uint32_t* args,uint32_t* argumen
                         --depth->second.references;
                         NFS_RUNTIME_LOG(ANDROID_LOG_WARN,"NFSU2","D3D9 released retained depth %08x before Reset",g_retainedDepthAddress);
                         status = device->Reset(&p);
+                        resetApplied = SUCCEEDED(status);
                     }
                     g_retainedDepthAddress=0;
                 }
@@ -875,6 +915,10 @@ uint32_t dispatchGuestD3D9(uint32_t token,const uint32_t* args,uint32_t* argumen
                     // swapchain instead of letting the game retry forever.
                     status = D3D_OK;
                 }
+            }
+            if(resetApplied){
+                s_backBufferWidth=p.BackBufferWidth;
+                s_backBufferHeight=p.BackBufferHeight;
             }
             deviceResetPending = (status == D3DERR_DEVICELOST);
             NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","D3D9 Reset backbuffer %ux%u result=%08x",p.BackBufferWidth,p.BackBufferHeight,uint32_t(status));return status;}

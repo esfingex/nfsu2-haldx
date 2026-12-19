@@ -16,6 +16,11 @@
 # Danish, Japanese, Korean, Chinese (Traditional), Thai.
 # language = Spanish
 
+# Game region / car roster. auto detects the disc data: CORSA + PEUGOT106 =
+# European, CIVIC + RSX = North American; if both sets are present it enables
+# all 31 cars. Use eu|na to force one roster, or all to require both sets.
+# region = auto
+
 # Skip the EA/THX/opening movies.
 # skip_movies = 1
 
@@ -49,6 +54,11 @@
 # padbuttonmap = y:6, b:0
 # Print each pressed key's SDL name and guest DIK (discovery aid).
 # log_keys = 1
+
+# Runtime log level: debug | info | warn | error | quiet (default info).
+# warn hides the boot/test INFO lines and keeps warnings/errors; error/quiet
+# also hides warnings.
+# log_level = warn
 
 # AntiMicroX .amgp profile. The player reads it directly; AntiMicroX is only
 # the editor. If AntiMicroX is running, live mode disables the reader and lets

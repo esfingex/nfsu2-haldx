@@ -84,38 +84,39 @@ inline bool overlayNodeExists(uint32_t name){
     uint32_t node=0;
     return overlayCollectNodes(name,&node,1)>0;
 }
-inline int moveOverlayScreenToFront(uint32_t name){
+inline int orderOverlayScreens(std::initializer_list<uint32_t> names){
     const uint32_t renderer=overlayRenderer();
     if(!renderer)return 0;
     const uint32_t sentinel=renderer+0x10u;
-    uint32_t nodes[8]{};
-    const int count=overlayCollectNodes(name,nodes,8);
+    uint32_t targets[16]{};
+    int count=0;
+    for(uint32_t name:names){
+        uint32_t tmp[8]{};
+        const int n=overlayCollectNodes(name,tmp,8);
+        for(int i=0;i<n&&count<16;++i)targets[count++]=tmp[i];
+    }
     if(count==0)return 0;
-    // The reorder is already a no-op when all matching nodes are exactly the
-    // last `count` nodes, in order. Checking this avoids re-running 0x5376B0
-    // and rewriting every screen index on every input tick (which also
-    // disrupted the live FEng menu).
+    // No-op when the matching nodes are already exactly the last `count`
+    // nodes in the requested order. Avoids re-running 0x5376B0 every tick.
     {
-        uint32_t tailNodes[8]{};
+        uint32_t tailNodes[16]{};
         uint32_t n=read32(sentinel);
         for(unsigned guard=0;n&&n!=sentinel&&guard<512;++guard){
             if(!memory->readable(n,0x1Cu))break;
             for(int i=0;i+1<count;++i)tailNodes[i]=tailNodes[i+1];
-            if(count>0)tailNodes[count-1]=n;
+            tailNodes[count-1]=n;
             uint32_t next=read32(n);
             if(next==n)break;
             n=next;
         }
         bool same=true;
-        for(int i=0;i<count;++i)if(tailNodes[i]!=nodes[i]){same=false;break;}
+        for(int i=0;i<count;++i)if(tailNodes[i]!=targets[i]){same=false;break;}
         if(same)return 0;
     }
     int moved=0;
     for(int i=0;i<count;++i){
-        const uint32_t node=nodes[i];
+        const uint32_t node=targets[i];
         if(!memory->readable(node,0x1Cu))continue;
-        // Already the last node in the draw list (topmost).
-        if(read32(sentinel+4u)==node)continue;
         uint32_t next=read32(node),prev=read32(node+4u);
         if(!next||!prev)continue;
         write32(next+4u,prev);
@@ -137,10 +138,11 @@ inline int moveOverlayScreenToFront(uint32_t name){
             throw;
         }
         g_ecx=saved;
-        inputActionLog("overlay layer %08x nodes=%d moved=%d",name,count,moved);
+        inputActionLog("overlay order nodes=%d moved=%d first=%08x",count,moved,targets[0]);
     }
     return moved;
 }
+inline int moveOverlayScreenToFront(uint32_t name){return orderOverlayScreens({name});}
 inline void hideOverlayScreen(uint32_t name){
     for(int i=0;i<8&&overlayNodeExists(name);++i)
         callGuest(0x5379A0,{name},4);
@@ -168,21 +170,22 @@ inline uint32_t s_pausePrevListenerScreen=0;
 inline void ensureOverlayScreenAtFront(uint32_t name){
     if(!overlayNodeExists(name))
         callGuest(0x555E80,{name,0u},8);
-    moveOverlayScreenToFront(name);
+    orderOverlayScreens({name});
 }
 inline void maintainOverlayLayer(){
     const int kind=guestOverlayKind.load(std::memory_order_acquire);
     if(kind==1){
-        // Pause background (UI_Pause.fng), the real options menu
-        // (UI_PauseOptionsMain.fng) and the help bar (Atrás/Continuar).
-        moveOverlayScreenToFront(0x79070Cu);
-        moveOverlayScreenToFront(0x79071Cu);
+        // Single pause menu (UI_PauseOptionsMain.fng) plus the help bar.
+        // UI_Pause.fng is only the backdrop/title; showing both produced two
+        // overlapping menus. Keep UI_Pause.fng out of the draw list if flow-6
+        // or a leftover re-adds it.
+        if(overlayNodeExists(0x79070Cu))hideOverlayScreen(0x79070Cu);
         if(!overlayNodeExists(0x790000u))ensureOverlayScreenAtFront(0x790000u);
-        else moveOverlayScreenToFront(0x790000u);
+        orderOverlayScreens({0x79071Cu,0x790000u});
     }else if(kind==2){
-        moveOverlayScreenToFront(0x799EA4u);
+        orderOverlayScreens({0x799EA4u});
     }else if(kind==3){
-        moveOverlayScreenToFront(0x78F7E4u);
+        orderOverlayScreens({0x78F7E4u});
     }
 }
 inline void closeOverlay(){
@@ -251,13 +254,11 @@ inline void openPauseOverlay(){
         write32(s_pauseInstance+0x10,1);
         write32(0x89CF48u,4);
         write8(0x89CF69u,1);
-        // Explicitly show the game's native pause screens. Relying only on
-        // the flow-6 swap left the pause screen unloaded when no flow event
-        // fired. UI_Pause.fng is the background; UI_PauseOptionsMain.fng is
-        // the actual pause options menu (the help bar alone is not a menu).
+        // Show only the native pause options menu. UI_Pause.fng is the
+        // backdrop/title and UI_PauseOptionsMain.fng is the menu; showing
+        // both stacked two overlapping menus.
         hideOverlayScreen(0x79070Cu);
         hideOverlayScreen(0x79071Cu);
-        const uint32_t pauseShow=callGuest(0x555E80,{0x79070Cu,0u},8);
         const uint32_t pauseMenuShow=callGuest(0x555E80,{0x79071Cu,0u},8);
         ensureOverlayScreenAtFront(0x790000u);
         // Attach the FEng listener's screen slot to the pause options screen
@@ -275,7 +276,7 @@ inline void openPauseOverlay(){
         }
         setOverlayKind(1);
         maintainOverlayLayer();
-        inputActionLog("overlay show pause ptr=%08x result=%u menu=%08x result=%u",0x79070Cu,pauseShow,0x79071Cu,pauseMenuShow);
+        inputActionLog("overlay show pause menu=%08x result=%u",0x79071Cu,pauseMenuShow);
     }
 }
 inline void processOverlayCommands(){

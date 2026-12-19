@@ -74,6 +74,10 @@ void notifyHaltToHost(const char* message);
 // inputMapEpoch: counts every real SetActionMap install (one per screen).
 std::atomic<unsigned> inputMapPhase{0};
 std::atomic<unsigned> inputMapEpoch{0};
+// Guest overlay (pause/map/messages) state shared with the host loop.
+// kind: 0 none, 1 pause, 2 world map, 3 SMS mailbox.
+std::atomic<int> guestOverlayKind{0};
+std::atomic<bool> guestOverlayFreezeRequest{false};
 // Screen-activation request from the host key-control channel ("s<i>" lines):
 // the guest thread consumes it on the next buffered delivery and writes the
 // screen's mode at 0x874F7C + i*0x370 (the sub_004ACE00 field). -1 = none.
@@ -1133,7 +1137,9 @@ void configureAndroidResolutionModes(){
         uint32_t capacity=i<2?8:12;
         if(std::strcmp(static_cast<const char*>(ptr(labels[i],capacity)),original[i]))throw GuestStop("Unexpected original resolution label");
         std::memset(ptr(labels[i],capacity),0,capacity);
-        std::snprintf(static_cast<char*>(ptr(labels[i],capacity)),capacity,"%u%%",guestRenderModes[i].percent);
+        const int labelLength=std::snprintf(static_cast<char*>(ptr(labels[i],capacity)),capacity,"%ux%u",guestRenderModes[i].width,guestRenderModes[i].height);
+        if(labelLength<0||static_cast<uint32_t>(labelLength)>=capacity)
+            throw GuestStop("Resolution label does not fit the original string buffer");
         write32(0x800538+i*4,guestRenderModes[i].width);
         write32(0x800550+i*4,guestRenderModes[i].height);
         write32(0x86e880+i*4,1);
@@ -1338,6 +1344,9 @@ std::string connectGuestRuntime(const char* executable) {
     }
 }
 void requestGuestRuntimeStop() {stopRequested=true;}
+int guestOverlayActiveKind(){return guestOverlayKind.load(std::memory_order_acquire);}
+bool takeGuestOverlayFreezeRequest(){return guestOverlayFreezeRequest.exchange(false,std::memory_order_acq_rel);}
+void guestOverlaySendCommand(int command){queueOverlayCommand(command);}
 void setGuestPaused(bool paused) {
     // When paused, soundCallback sends silence so looping voices do not repeat.
     // We avoid pausing AAudioStream directly on pause because Android AudioServer
@@ -1406,7 +1415,12 @@ void setGuestFrameLimit(unsigned framesPerSecond){
 #endif
     NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Android frame limit %u FPS (0 means uncapped)",frameLimit.load());
 }
-void setGuestKey(unsigned scan,bool down){if(scan>=256)return;forceInputGate();std::lock_guard<std::mutex> lock(inputMutex);if(bool(inputKeys[scan])==down)return;inputKeys[scan]=down?0x80:0;if(loggedActionScan(scan))inputActionLog("host scan=%02x down=%d",scan,down?1:0);recordInputKey(scan,down);enqueueGuestKey(scan,down);}
+void setGuestKey(unsigned scan,bool down){if(scan>=256)return;forceInputGate();std::lock_guard<std::mutex> lock(inputMutex);if(bool(inputKeys[scan])==down)return;inputKeys[scan]=down?0x80:0;if(loggedActionScan(scan))inputActionLog("host scan=%02x down=%d",scan,down?1:0);recordInputKey(scan,down);enqueueGuestKey(scan,down);
+    if(down&&inputDrivingMode.load()&&!inputUnitTestActive&&guestOverlayKind.load()==0){
+        if(scan==0x01)queueOverlayCommand(4);      // open pause menu
+        else if(scan==0x32)queueOverlayCommand(2); // toggle world map
+        else if(scan==0x0f)queueOverlayCommand(3); // toggle SMS messages
+    }}
 void clearGuestInput(){std::lock_guard<std::mutex> lock(inputMutex);for(unsigned scan=0;scan<256;++scan)if(inputKeys[scan]){recordInputKey(scan,false);enqueueGuestKey(scan,false);}inputKeys.fill(0);inputMouseButtons.fill(0);inputMouseX=inputMouseY=inputMouseZ=0;}
 void setGuestPointer(float x,float y,int phase){guestPointerX=std::clamp(x,0.f,1.f);guestPointerY=std::clamp(y,0.f,1.f);if(phase!=1){std::lock_guard<std::mutex> lock(inputMutex);inputMouseButtons[0]=phase==0?0x80:0;}enqueueGuestPointer(phase);}
 void setGuestPointerMiddle(float x,float y,int phase,float dx,float dy){

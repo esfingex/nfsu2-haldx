@@ -24,6 +24,111 @@ inline void inputActionLog(const char* format,...){
     file<<now<<" "<<buffer<<"\n";file.flush();
 }
 inline bool loggedActionScan(unsigned scan){return scan==0x01||scan==0x0f||scan==0x1c||scan==0x32||scan==0x11||scan==0x1e||scan==0x1f||scan==0x20;}  // action keys + WASD
+// Native FEng overlays reachable from the runtime without the dead
+// listener chain: UI_Pause.fng (create + bind + flow-6 state), the in-game
+// world map (UI_InGame_WorldMap.fng) and the SMS mailbox (UI_SMS_Mailbox.fng).
+// Commands arrive from the host thread when a driving key is pressed or from
+// the host key handler while frozen; they execute on the guest thread here.
+std::mutex overlayCommandMutex;
+std::deque<int> overlayCommands;
+inline void queueOverlayCommand(int command){std::lock_guard<std::mutex> lock(overlayCommandMutex);overlayCommands.push_back(command);}
+inline void setOverlayKind(int kind){
+    guestOverlayKind.store(kind,std::memory_order_release);
+    if(kind!=0)guestOverlayFreezeRequest.store(true,std::memory_order_release);
+    inputActionLog("overlay kind=%d",kind);
+}
+inline void showMapOverlay(){
+    uint32_t r=callGuest(0x555E80,{0x799EA4u,0u},8);
+    inputActionLog("overlay show map ptr=%08x result=%u",0x799EA4u,r);
+    setOverlayKind(2);
+}
+inline void showSmsOverlay(){
+    uint32_t r=callGuest(0x555E80,{0x78F7E4u,0u},8);
+    inputActionLog("overlay show sms ptr=%08x result=%u",0x78F7E4u,r);
+    setOverlayKind(3);
+}
+inline uint32_t s_pauseInstance=0;
+inline void hideOverlayScreen(uint32_t name){
+    callGuest(0x5379A0,{name},4);
+}
+inline void closeOverlay(){
+    int kind=guestOverlayKind.load(std::memory_order_acquire);
+    if(kind==1){
+        write32(0x89CF48u,0);
+        write8(0x89CF69u,0);
+        if(s_pauseInstance){
+            write32(s_pauseInstance+0xC,0);
+            write32(s_pauseInstance+0x10,0);
+            // Unbind the instance from the UI entry so the screen cannot be
+            // re-shown while the pause state is off; the next open rebinds it.
+            callGuest(0x50B8C0,{0x79070Cu,0u},8);
+        }
+        hideOverlayScreen(0x79070Cu);
+        hideOverlayScreen(0x794DA4u);
+        inputActionLog("overlay close pause");
+    } else if(kind==2){
+        hideOverlayScreen(0x799EA4u);
+        inputActionLog("overlay close map");
+    } else if(kind==3){
+        hideOverlayScreen(0x78F7E4u);
+        inputActionLog("overlay close sms");
+    }
+    guestOverlayKind.store(0,std::memory_order_release);
+}
+inline void openPauseOverlay(){
+    // Flow-6 gates UI_Pause.fng on [0x89CF48+0x21] (0x89CF69) and the
+    // mode dword 0x89CF48. The entry 0x7F81B8 has creator 0x4F4790 and
+    // name "UI_Pause.fng" at 0x79070C.
+    if(!s_pauseInstance||!memory->readable(s_pauseInstance,0x40)){
+        s_pauseInstance=callGuest(0x4F4790,{0x7F81B8u},4);
+        inputActionLog("overlay pause instance=%08x",s_pauseInstance);
+    }
+    if(s_pauseInstance){
+        // Rebind on every open: close unbinds the entry so flow-6 cannot
+        // keep showing the pause screen when the state is off.
+        callGuest(0x50B8C0,{0x79070Cu,s_pauseInstance},8);
+        write32(s_pauseInstance+0xC,1);
+        write32(s_pauseInstance+0x10,1);
+        write32(0x89CF48u,4);
+        write8(0x89CF69u,1);
+        setOverlayKind(1);
+    }
+}
+inline void processOverlayCommands(){
+    if(!memory)return;
+    for(;;){
+        int command=0;
+        {std::lock_guard<std::mutex> lock(overlayCommandMutex);
+         if(overlayCommands.empty())break;
+         command=overlayCommands.front();overlayCommands.pop_front();}
+        try{
+            int kind=guestOverlayKind.load(std::memory_order_acquire);
+            if(command==1){ // close current overlay
+                closeOverlay();
+            } else if(command==2){ // toggle map (or switch SMS -> map)
+                if(kind==2 || kind==1){closeOverlay();}
+                else{
+                    if(kind==3){hideOverlayScreen(0x78F7E4u);}
+                    showMapOverlay();
+                }
+            } else if(command==3){ // toggle SMS (or switch map -> SMS)
+                if(kind==3 || kind==1){closeOverlay();}
+                else{
+                    if(kind==2){hideOverlayScreen(0x799EA4u);}
+                    showSmsOverlay();
+                }
+            } else if(command==4){ // open pause menu
+                if(kind==0)openPauseOverlay();
+            }
+        }catch(const std::exception& e){
+            inputActionLog("overlay command %d FAILED: %s",command,e.what());
+            guestOverlayKind.store(0,std::memory_order_release);
+        }catch(...){
+            inputActionLog("overlay command %d FAILED unknown",command);
+            guestOverlayKind.store(0,std::memory_order_release);
+        }
+    }
+}
 constexpr uint32_t inputMethodBase=0x7d000000;
 constexpr uint32_t diInvalid=0x80070057,diNotAcquired=0x8007000c;
 std::mutex inputMutex;
@@ -485,6 +590,7 @@ void inputDispatch(){
             }}
         ret(0,3);return;}
     case 10:{forceInputGate();
+        processOverlayCommands();
         {int screenReq=screenActivateRequest.exchange(-1);
          if(screenReq>=0){const unsigned si=static_cast<unsigned>(screenReq);
              if(memory->readable(0x874F7C+si*0x370,4)&&memory->readable(0x874C40+si*0x370,4)){

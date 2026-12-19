@@ -39,6 +39,12 @@ void setGuestFrameLimit(unsigned framesPerSecond);
 void setGuestAudioMuted(bool muted);
 void requestGuestAudioRestart();
 void checkGuestProgress();
+// Native FEng overlay bridge (pause/map/messages) driven by the guest thread.
+// The host freezes the guest while the overlay is open and sends key commands
+// back to the guest thread.
+int guestOverlayActiveKind();
+bool takeGuestOverlayFreezeRequest();
+void guestOverlaySendCommand(int command);
 /** Input-gate diagnostics live in the buffered-delivery log (guest thread):
  *  host-thread guest probes are unsafe (no machine lease) and were removed. */
 extern "C" void guest_post_window_activation();

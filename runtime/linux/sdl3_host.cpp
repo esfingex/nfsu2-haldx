@@ -405,6 +405,41 @@ int nfsu2_linux_run(const char* executable) {
     int window_width = 1280;
     int window_height = 720;
 
+    // Native FEng overlays (pause/map/messages): while open, the guest is
+    // frozen after the overlay frame is presented; keys drive the overlay
+    // state and send a command back to the guest thread on resume.
+    bool overlayPaused = false;
+    bool overlayFreezePending = false;
+    std::chrono::steady_clock::time_point overlayFreezeAt{};
+    auto sendHostKey = [&](unsigned dik, bool down) {
+        if (overlayPaused) {
+            if (down) {
+                const int kind = guestOverlayActiveKind();
+                int command = 0;
+                if (dik == 0x01) command = 1;                       // Escape closes
+                else if (dik == 0x1c && kind == 1) command = 1;     // Enter resumes pause
+                else if (dik == 0x32) {                             // M: toggle/switch map
+                    if (kind == 2) command = 1;
+                    else if (kind == 3) command = 2;
+                } else if (dik == 0x0f) {                           // Tab: toggle/switch SMS
+                    if (kind == 3) command = 1;
+                    else if (kind == 2) command = 3;
+                }
+                if (command) {
+                    setGuestPaused(false);
+                    setGuestAudioMuted(false);
+                    overlayPaused = false;
+                    overlayFreezePending = false;
+                    guestOverlaySendCommand(command);
+                    std::fprintf(stderr, "nfsu2-player: overlay command %d (kind=%d)\n",
+                                 command, kind);
+                }
+            }
+            return;
+        }
+        setGuestKey(dik, down);
+    };
+
     while (running) {
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
@@ -434,7 +469,7 @@ int nfsu2_linux_run(const char* executable) {
                         logKeyEvent(name, dik, down);
                     }
                     if (dik != 0) {
-                        setGuestKey(static_cast<unsigned>(dik), down);
+                        sendHostKey(static_cast<unsigned>(dik), down);
                     }
                     if (auto mapped = remap.pad.find(event.key.scancode); mapped != remap.pad.end()) {
                         setGuestPadButton(static_cast<unsigned>(mapped->second), down);
@@ -528,7 +563,7 @@ int nfsu2_linux_run(const char* executable) {
                     if (entry != amProfile.buttons.end()) {
                         const int dik = haldx::port::qtKeyToDik(entry->second);
                         if (dik != 0) {
-                            setGuestKey(static_cast<unsigned>(dik), down);
+                            sendHostKey(static_cast<unsigned>(dik), down);
                             mapped = true;
                         }
                     }
@@ -537,7 +572,7 @@ int nfsu2_linux_run(const char* executable) {
                     if (entry != amProfile.dpad.end()) {
                         const int dik = haldx::port::qtKeyToDik(entry->second);
                         if (dik != 0) {
-                            setGuestKey(static_cast<unsigned>(dik), down);
+                            sendHostKey(static_cast<unsigned>(dik), down);
                             mapped = true;
                         }
                     }
@@ -613,6 +648,24 @@ int nfsu2_linux_run(const char* executable) {
             }
             default:
                 break;
+            }
+        }
+
+        if (!overlayPaused) {
+            const auto now = std::chrono::steady_clock::now();
+            if (takeGuestOverlayFreezeRequest()) {
+                overlayFreezePending = true;
+                overlayFreezeAt = now + std::chrono::milliseconds(420);
+            }
+            if (overlayFreezePending && now >= overlayFreezeAt) {
+                overlayFreezePending = false;
+                if (guestOverlayActiveKind() != 0) {
+                    setGuestPaused(true);
+                    setGuestAudioMuted(true);
+                    overlayPaused = true;
+                    std::fprintf(stderr, "nfsu2-player: overlay frozen kind=%d\n",
+                                 guestOverlayActiveKind());
+                }
             }
         }
 
@@ -696,13 +749,13 @@ int nfsu2_linux_run(const char* executable) {
                 if (screenshotsEnabled && key.scan == 0x58) {
                     captureScreenshot(window);
                 }
-                setGuestKey(key.scan, true);
+                sendHostKey(key.scan, true);
                 key.release_ms = elapsed_ms + key.hold_ms;
                 key.sent = true;
                 std::fprintf(stderr, "nfsu2-player: scripted key down scan=%02x at=%lldms hold=%lldms\n",
                              key.scan, key.at_ms, key.hold_ms);
             } else if (key.sent && key.release_ms >= 0 && elapsed_ms >= key.release_ms) {
-                setGuestKey(key.scan, false);
+                sendHostKey(key.scan, false);
                 key.release_ms = -1;
                 std::fprintf(stderr, "nfsu2-player: scripted key up scan=%02x\n", key.scan);
             }

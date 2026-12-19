@@ -90,6 +90,26 @@ inline int moveOverlayScreenToFront(uint32_t name){
     const uint32_t sentinel=renderer+0x10u;
     uint32_t nodes[8]{};
     const int count=overlayCollectNodes(name,nodes,8);
+    if(count==0)return 0;
+    // The reorder is already a no-op when all matching nodes are exactly the
+    // last `count` nodes, in order. Checking this avoids re-running 0x5376B0
+    // and rewriting every screen index on every input tick (which also
+    // disrupted the live FEng menu).
+    {
+        uint32_t tailNodes[8]{};
+        uint32_t n=read32(sentinel);
+        for(unsigned guard=0;n&&n!=sentinel&&guard<512;++guard){
+            if(!memory->readable(n,0x1Cu))break;
+            for(int i=0;i+1<count;++i)tailNodes[i]=tailNodes[i+1];
+            if(count>0)tailNodes[count-1]=n;
+            uint32_t next=read32(n);
+            if(next==n)break;
+            n=next;
+        }
+        bool same=true;
+        for(int i=0;i<count;++i)if(tailNodes[i]!=nodes[i]){same=false;break;}
+        if(same)return 0;
+    }
     int moved=0;
     for(int i=0;i<count;++i){
         const uint32_t node=nodes[i];
@@ -178,10 +198,20 @@ inline void closeOverlay(){
             callGuest(0x537980,{0x79070Cu,0x794DA4u,0u},12);
         hideOverlayScreen(0x79070Cu);
         hideOverlayScreen(0x79071Cu);
+        hideOverlayScreen(0x78FA60u); // UI_PauseOptions.fng
         // The pause screenset constructor adds UI_PC_Help_Bar.fng at
         // 0x790000; this is the Atrás/Continuar bar that stayed behind
         // when only UI_Pause.fng was removed.
         hideOverlayScreen(0x790000u);
+        // Native pause options can open in-game confirmation/help dialogs
+        // ("¿Seguro que quieres volver al modo de exploración?"). They are
+        // separate FEng screens and remained on screen when only the pause
+        // screens were hidden.
+        for(uint32_t dialog: {0x795000u,0x78FD7Cu,0x790038u,0x78F2F8u,0x78FA24u,
+                              0x799E74u,0x799E54u,0x799E34u,0x799E14u,
+                              0x799DF8u,0x799DDCu,0x795484u,
+                              0x799DC4u,0x790444u,0x790458u,0x799DB0u})
+            hideOverlayScreen(dialog);
         if(s_pauseListener&&memory->readable(s_pauseListener+0x8C,4))
             write32(s_pauseListener+0x8Cu,s_pausePrevListenerScreen);
         s_pauseListener=0;

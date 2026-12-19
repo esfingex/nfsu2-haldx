@@ -440,8 +440,9 @@ int nfsu2_linux_run(const char* executable) {
                     return;
                 }
             }
-            // Pause is live: the guest keeps running for FEng/menu/audio.
-            // Forward navigation keys (and their releases) to the guest.
+            // Pause is live and its native menu receives navigation keys.
+            // Map/SMS keep swallowing other keys so driving input does not
+            // leak into the running world.
             if (kind == 1) {
                 setGuestKey(static_cast<unsigned>(dik), down);
             }
@@ -675,20 +676,14 @@ int nfsu2_linux_run(const char* executable) {
                 const int kind = guestOverlayActiveKind();
                 if (kind != 0) {
                     // Final sweep: a key pressed during the 420 ms settle
-                    // window could still be latched when the guest stops.
+                    // window could still be latched.
                     clearGuestInput();
-                    // Pause (kind 1) is live: keep the guest thread and audio
-                    // running so the FEng menu animates/accepts input and the
-                    // streaming music keeps publishing. Map/SMS stay frozen.
-                    if (kind == 1) {
-                        overlayPaused = true;
-                        std::fprintf(stderr, "nfsu2-player: overlay live-paused kind=1\n");
-                    } else {
-                        setGuestPaused(true);
-                        setGuestAudioMuted(true);
-                        overlayPaused = true;
-                        std::fprintf(stderr, "nfsu2-player: overlay frozen kind=%d\n", kind);
-                    }
+                    // All overlays stay live: keep the guest thread and audio
+                    // running so FEng/menus animate and the streaming music
+                    // keeps publishing. The host still captures the overlay
+                    // control keys below.
+                    overlayPaused = true;
+                    std::fprintf(stderr, "nfsu2-player: overlay live-paused kind=%d\n", kind);
                 }
             }
         }

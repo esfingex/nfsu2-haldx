@@ -142,6 +142,7 @@ inline void showSmsOverlay(){
     setOverlayKind(3);
 }
 inline uint32_t s_pauseInstance=0;
+inline bool s_pauseHadPreRaceSlot=false;
 inline void ensureOverlayScreenAtFront(uint32_t name){
     if(!overlayNodeExists(name))
         callGuest(0x555E80,{name,0u},8);
@@ -150,9 +151,10 @@ inline void ensureOverlayScreenAtFront(uint32_t name){
 inline void maintainOverlayLayer(){
     const int kind=guestOverlayKind.load(std::memory_order_acquire);
     if(kind==1){
-        // Pause screen node is inserted by the flow-6 swap; the help bar
-        // (Atrás/Continuar) comes from the screenset constructor.
+        // Pause background (UI_Pause.fng), the real options menu
+        // (UI_PauseOptionsMain.fng) and the help bar (Atrás/Continuar).
         moveOverlayScreenToFront(0x79070Cu);
+        moveOverlayScreenToFront(0x79071Cu);
         if(!overlayNodeExists(0x790000u))ensureOverlayScreenAtFront(0x790000u);
         else moveOverlayScreenToFront(0x790000u);
     }else if(kind==2){
@@ -169,9 +171,11 @@ inline void closeOverlay(){
         // Restore the node slot flow-6 swapped: UI_Pause.fng occupies
         // UI_OLPreRaceStart.fng's place while paused. Swap it back before
         // removing any leftovers instead of hiding UI_OLPreRaceStart.
-        if(overlayNodeExists(0x79070Cu))
+        if(s_pauseHadPreRaceSlot && overlayNodeExists(0x79070Cu) &&
+           !overlayNodeExists(0x794DA4u))
             callGuest(0x537980,{0x79070Cu,0x794DA4u,0u},12);
         hideOverlayScreen(0x79070Cu);
+        hideOverlayScreen(0x79071Cu);
         // The pause screenset constructor adds UI_PC_Help_Bar.fng at
         // 0x790000; this is the Atrás/Continuar bar that stayed behind
         // when only UI_Pause.fng was removed.
@@ -199,8 +203,9 @@ inline void openPauseOverlay(){
     // name "UI_Pause.fng" at 0x79070C. Creating the screenset also adds the
     // Atrás/Continuar help bar (UI_PC_Help_Bar.fng at 0x790000).
     if(!s_pauseInstance||!memory->readable(s_pauseInstance,0x40)){
+        s_pauseHadPreRaceSlot=overlayNodeExists(0x794DA4u);
         s_pauseInstance=callGuest(0x4F4790,{0x7F81B8u},4);
-        inputActionLog("overlay pause instance=%08x",s_pauseInstance);
+        inputActionLog("overlay pause instance=%08x prerece=%d",s_pauseInstance,s_pauseHadPreRaceSlot?1:0);
     }
     if(s_pauseInstance){
         // Rebind on every open: close unbinds the entry so flow-6 cannot
@@ -210,9 +215,18 @@ inline void openPauseOverlay(){
         write32(s_pauseInstance+0x10,1);
         write32(0x89CF48u,4);
         write8(0x89CF69u,1);
+        // Explicitly show the game's native pause screens. Relying only on
+        // the flow-6 swap left the pause screen unloaded when no flow event
+        // fired. UI_Pause.fng is the background; UI_PauseOptionsMain.fng is
+        // the actual pause options menu (the help bar alone is not a menu).
+        hideOverlayScreen(0x79070Cu);
+        hideOverlayScreen(0x79071Cu);
+        const uint32_t pauseShow=callGuest(0x555E80,{0x79070Cu,0u},8);
+        const uint32_t pauseMenuShow=callGuest(0x555E80,{0x79071Cu,0u},8);
         ensureOverlayScreenAtFront(0x790000u);
         setOverlayKind(1);
         maintainOverlayLayer();
+        inputActionLog("overlay show pause ptr=%08x result=%u menu=%08x result=%u",0x79070Cu,pauseShow,0x79071Cu,pauseMenuShow);
     }
 }
 inline void processOverlayCommands(){

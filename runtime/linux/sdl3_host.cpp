@@ -417,7 +417,6 @@ int nfsu2_linux_run(const char* executable) {
             if (down) {
                 int command = 0;
                 if (dik == 0x01) command = 1;                       // Escape closes
-                else if (dik == 0x1c && kind == 1) command = 1;     // Enter resumes pause
                 else if (dik == 0x32) {                             // M: toggle/switch map
                     if (kind == 2) command = 1;
                     else if (kind == 3) command = 2;
@@ -440,7 +439,9 @@ int nfsu2_linux_run(const char* executable) {
                     return;
                 }
             }
-            // Pause is live and its native menu receives navigation keys.
+            // Pause is live and its native menu receives navigation keys,
+            // including Enter/KP-Enter so it can enter submenus/confirm
+            // options; only Escape is reserved as the host close key.
             // Map/SMS keep swallowing other keys so driving input does not
             // leak into the running world.
             if (kind == 1) {

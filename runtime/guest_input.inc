@@ -23,7 +23,7 @@ inline void inputActionLog(const char* format,...){
     const auto now=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
     file<<now<<" "<<buffer<<"\n";file.flush();
 }
-inline bool loggedActionScan(unsigned scan){return scan==0x01||scan==0x0f||scan==0x1c||scan==0x32||scan==0x11||scan==0x1e||scan==0x1f||scan==0x20;}  // action keys + WASD
+inline bool loggedActionScan(unsigned scan){return scan==0x01||scan==0x0f||scan==0x1c||scan==0x32||scan==0x11||scan==0x1e||scan==0x1f||scan==0x20||scan==0xc8||scan==0xd0||scan==0xcb||scan==0xcd||scan==0x9c;}  // action/navigation keys + WASD
 // Native FEng overlays reachable from the runtime without the dead
 // listener chain: UI_Pause.fng (create + bind + flow-6 state), the in-game
 // world map (UI_InGame_WorldMap.fng) and the SMS mailbox (UI_SMS_Mailbox.fng).
@@ -37,6 +37,10 @@ inline void setOverlayKind(int kind){
     if(kind!=0)guestOverlayFreezeRequest.store(true,std::memory_order_release);
     inputActionLog("overlay kind=%d",kind);
 }
+// Defined after the DirectInput device table: while the pause menu is live,
+// the keyboard action map has to be the frontend/menu map (Up/Down/Enter ->
+// UI actions 27..32), not the race map (arrows -> steering 1..4).
+void switchKeyboardOverlayMap(bool menu);
 // Screen draw order: FEng keeps a linked list of draw nodes at
 // [0x8384C4]+0x10 (next=+0, prev=+4, name=+8, index=+0xC). Index 0 (head)
 // draws first/underneath and the tail draws last/on top. The race HUD is an
@@ -88,18 +92,18 @@ inline int orderOverlayScreens(std::initializer_list<uint32_t> names){
     const uint32_t renderer=overlayRenderer();
     if(!renderer)return 0;
     const uint32_t sentinel=renderer+0x10u;
-    uint32_t targets[16]{};
+    uint32_t targets[32]{};
     int count=0;
     for(uint32_t name:names){
         uint32_t tmp[8]{};
         const int n=overlayCollectNodes(name,tmp,8);
-        for(int i=0;i<n&&count<16;++i)targets[count++]=tmp[i];
+        for(int i=0;i<n&&count<32;++i)targets[count++]=tmp[i];
     }
     if(count==0)return 0;
     // No-op when the matching nodes are already exactly the last `count`
     // nodes in the requested order. Avoids re-running 0x5376B0 every tick.
     {
-        uint32_t tailNodes[16]{};
+        uint32_t tailNodes[32]{};
         uint32_t n=read32(sentinel);
         for(unsigned guard=0;n&&n!=sentinel&&guard<512;++guard){
             if(!memory->readable(n,0x1Cu))break;
@@ -178,10 +182,14 @@ inline void maintainOverlayLayer(){
         // Single pause menu (UI_PauseOptionsMain.fng) plus the help bar.
         // UI_Pause.fng is only the backdrop/title; showing both produced two
         // overlapping menus. Keep UI_Pause.fng out of the draw list if flow-6
-        // or a leftover re-adds it.
+        // or a leftover re-adds it. Submenus and native dialogs opened by the
+        // live menu also go above the HUD, with the help bar on top.
         if(overlayNodeExists(0x79070Cu))hideOverlayScreen(0x79070Cu);
         if(!overlayNodeExists(0x790000u))ensureOverlayScreenAtFront(0x790000u);
-        orderOverlayScreens({0x79071Cu,0x790000u});
+        orderOverlayScreens({0x79071Cu,0x78FA60u,0x795000u,0x78FD7Cu,0x790038u,
+                             0x78F2F8u,0x78FA24u,0x799E74u,0x799E54u,0x799E34u,
+                             0x799E14u,0x799DF8u,0x799DDCu,0x795484u,0x799DC4u,
+                             0x790444u,0x790458u,0x799DB0u,0x790000u});
     }else if(kind==2){
         orderOverlayScreens({0x799EA4u});
     }else if(kind==3){
@@ -226,6 +234,7 @@ inline void closeOverlay(){
             // re-shown while the pause state is off; the next open rebinds it.
             callGuest(0x50B8C0,{0x79070Cu,0u},8);
         }
+        switchKeyboardOverlayMap(false);
         inputActionLog("overlay close pause");
     } else if(kind==2){
         hideOverlayScreen(0x799EA4u);
@@ -275,6 +284,7 @@ inline void openPauseOverlay(){
             }
         }
         setOverlayKind(1);
+        switchKeyboardOverlayMap(true);
         maintainOverlayLayer();
         inputActionLog("overlay show pause menu=%08x result=%u",0x79071Cu,pauseMenuShow);
     }
@@ -351,6 +361,14 @@ struct InputObject {
     std::vector<InputFormatObject> format;
     uint64_t sequence=0;bool overflow=false;
     std::deque<InputBufferedEvent> pending;
+    // Last frontend/menu action map installed by the game (32 actions, 128
+    // bytes). Live overlays temporarily swap the keyboard device to it so
+    // arrows/Enter produce UI actions instead of driving actions.
+    std::vector<InputFormatObject> menuFormat;
+    uint32_t menuSize=0,menuBufferSize=0;bool menuFormatValid=false;
+    std::vector<InputFormatObject> overlaySavedFormat;
+    uint32_t overlaySavedSize=0,overlaySavedBufferSize=0;
+    bool overlayMapActive=false;
     // Joystick (kind 4): per-axis range/dead zone/saturation and the values last
     // reported per format item, for buffered data.
     std::array<int32_t,6> rangeMin{{0,0,0,0,0,0}},rangeMax{{65535,65535,65535,65535,65535,65535}};
@@ -440,6 +458,46 @@ uint32_t padItemValue(const InputObject& object,const InputFormatObject& item){
     return index<16&&(inputPad.buttons>>index&1)?0x80u:0u;
 }
 std::map<uint32_t,InputObject> inputObjects;
+void switchKeyboardOverlayMap(bool menu){
+    std::lock_guard<std::mutex> lock(inputMutex);
+    for(auto& entry:inputObjects){
+        auto& object=entry.second;
+        if(object.kind!=2)continue;
+        if(menu){
+            if(object.overlayMapActive)continue;
+            if(!object.menuFormatValid||object.menuFormat.empty()){
+                inputActionLog("overlay actionmap menu UNAVAILABLE current=%zu/%u",object.format.size(),object.size);
+                continue;
+            }
+            object.overlaySavedFormat=object.format;
+            object.overlaySavedSize=object.size;
+            object.overlaySavedBufferSize=object.bufferSize;
+            object.overlayMapActive=true;
+            object.format=object.menuFormat;
+            object.size=object.menuSize;
+            object.bufferSize=object.menuBufferSize;
+            object.pending.clear();object.overflow=false;
+            object.sequence=inputSequence;
+            inputDrivingMode=false;
+            inputActionLog("overlay actionmap menu actions=%zu size=%u saved=%zu/%u",
+                           object.format.size(),object.size,
+                           object.overlaySavedFormat.size(),object.overlaySavedSize);
+        }else{
+            if(!object.overlayMapActive)continue;
+            object.format=std::move(object.overlaySavedFormat);
+            object.size=object.overlaySavedSize;
+            object.bufferSize=object.overlaySavedBufferSize;
+            object.overlaySavedFormat.clear();
+            object.overlayMapActive=false;
+            object.pending.clear();object.overflow=false;
+            object.sequence=inputSequence;
+            inputDrivingMode=std::any_of(object.format.begin(),object.format.end(),
+                [](const InputFormatObject& item){return item.user==1&&((item.type>>8)&0xffff)==0xc8;});
+            inputActionLog("overlay actionmap restore actions=%zu size=%u driving=%d",
+                           object.format.size(),object.size,inputDrivingMode.load()?1:0);
+        }
+    }
+}
 std::map<uint32_t,uint32_t> inputMethodCalls;
 uint32_t inputToken{};
 const std::array<uint8_t,16> keyboardGuid={0x61,0x2b,0x1d,0x6f,0xa0,0xd5,0xcf,0x11,0xbf,0xc7,0x44,0x45,0x53,0x54,0,0};
@@ -560,9 +618,10 @@ bool joystickMethod(InputObject& object,uint32_t self,uint32_t method){
         }
         ret(0,3);return true;}
     case 9:{syncPreTimestepPacing();if(!object.acquired){ret(diNotAcquired,3);return true;}
-        if(arg(1)!=object.size||!arg(2)){ret(diInvalid,3);return true;}
-        std::lock_guard<std::mutex> lock(inputMutex);std::memset(ptr(arg(2),object.size),0,object.size);
-        for(auto& item:object.format){uint32_t value=padItemValue(object,item);
+        const uint32_t requested=arg(1);
+        if(!arg(2)||!requested||requested>4096||!memory->writable(arg(2),requested)){ret(diInvalid,3);return true;}
+        std::lock_guard<std::mutex> lock(inputMutex);std::memset(ptr(arg(2),requested),0,requested);
+        for(auto& item:object.format){if(uint64_t(item.offset)+item.bytes>requested)continue;uint32_t value=padItemValue(object,item);
             if(item.bytes==4)write32(arg(2)+item.offset,value);else *static_cast<uint8_t*>(ptr(arg(2)+item.offset,1))=uint8_t(value);}
         ret(0,3);return true;}
     case 10:{uint32_t bytes=arg(1),out=arg(2),count=arg(3),flags=arg(4);
@@ -900,9 +959,15 @@ void inputDispatch(){
             auto type=read32(action+32);if(((type>>8)&0xffff)>255||!(type&4)){ret(diInvalid,4);return;}items.push_back({i*4,type,4,read32(action)});
             if(count>3)NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Keyboard action user=%u scan=%02x semantic=%08x",read32(action),(type>>8)&0xffff,read32(action+4));
         }
-        if(read32(format+40)>4096){ret(diInvalid,4);return;}
-        object.format=std::move(items);object.size=read32(format+8);object.bufferSize=read32(format+40);object.pending.clear();object.overflow=false;
-        inputDrivingMode=std::any_of(object.format.begin(),object.format.end(),[](const InputFormatObject& item){return item.user==1&&((item.type>>8)&0xffff)==0xc8;});
+        const uint32_t formatSize=read32(format+8),formatBuffer=read32(format+40);
+        if(formatBuffer>4096){ret(diInvalid,4);return;}
+        const bool driving=std::any_of(items.begin(),items.end(),[](const InputFormatObject& item){return item.user==1&&((item.type>>8)&0xffff)==0xc8;});
+        if(!inputUnitTestActive&&!driving&&items.size()>=16&&formatSize>=64){
+            object.menuFormat=items;object.menuSize=formatSize;object.menuBufferSize=formatBuffer;object.menuFormatValid=true;
+            NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Keyboard menu action map captured: %zu actions, %u bytes",items.size(),formatSize);
+        }
+        object.format=std::move(items);object.size=formatSize;object.bufferSize=formatBuffer;object.pending.clear();object.overflow=false;
+        inputDrivingMode=driving;
         if(!inputUnitTestActive){::inputMapPhase.store(inputDrivingMode.load()?3u:(object.format.size()>=8?2u:1u));::inputMapEpoch.fetch_add(1u,std::memory_order_relaxed);}
         NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Keyboard SetActionMap installed %zu actions, %u bytes, buffer=%u driving=%u test=%u",object.format.size(),object.size,object.bufferSize,inputDrivingMode.load()?1u:0u,inputUnitTestActive?1u:0u);ret(0,4);return;}
     case 31:ret(0x80004001,2);return; // GetImageInfo

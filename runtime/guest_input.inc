@@ -8,6 +8,7 @@ inline void forceInputGate(){
     static const bool enabled=std::getenv("NFSU2_FORCE_INPUT")!=nullptr;
     if(enabled&&memory&&memory->readable(0x870768,1)&&!*static_cast<uint8_t*>(ptr(0x870768,1)))*static_cast<uint8_t*>(ptr(0x870768,1))=1;
 }
+#include <algorithm>
 #include <fstream>
 #include <cstdarg>
 #include <cstdio>
@@ -153,6 +154,81 @@ inline void hideOverlayScreen(uint32_t name){
     if(overlayNodeExists(name))
         inputActionLog("overlay hide %08x still present",name);
 }
+inline bool overlayNodeNameStartsWith(uint32_t node,const char* prefix){
+    if(!memory||!memory->readable(node,0x1Cu))return false;
+    const uint32_t name=read32(node+8u);
+    if(!name||!memory->readable(name,1))return false;
+    for(unsigned i=0;;++i){
+        const unsigned char want=static_cast<unsigned char>(prefix[i]);
+        if(!want)return true;
+        if(!memory->readable(name+i,1))return false;
+        unsigned char got=*static_cast<unsigned char*>(ptr(name+i,1));
+        if(got>=0x61&&got<=0x7a)got=static_cast<unsigned char>(got&0x5fu);
+        unsigned char w=want;if(w>=0x61&&w<=0x7a)w=static_cast<unsigned char>(w&0x5fu);
+        if(got!=w)return false;
+    }
+}
+inline void overlayCollectAllNodes(std::vector<uint32_t>& out){
+    out.clear();
+    const uint32_t renderer=overlayRenderer();
+    if(!renderer)return;
+    const uint32_t sentinel=renderer+0x10u;
+    uint32_t node=read32(sentinel);
+    for(unsigned guard=0;node&&node!=sentinel&&guard<512;++guard){
+        if(!memory->readable(node,0x1Cu))break;
+        out.push_back(node);
+        const uint32_t next=read32(node);
+        if(next==node)break;
+        node=next;
+    }
+}
+// Snapshot of the renderer list before the pause overlay adds its screens.
+// Screens added afterwards by the native pause script (submenus/options/
+// dialogs) are removed on close even if their names are not in our table.
+std::vector<uint32_t> s_pauseBaselineNodes;
+// After closing the pause, keep sweeping stray pause/options screens for a
+// few frames in case the native screen controller re-adds the previous menu
+// during its own transition.
+int s_overlayCloseSweep=0;
+inline void overlayHideExtraPauseScreens(bool sweep){
+    if(!memory)return;
+    const uint32_t flow=memory->readable(0x8654A4u,4)?read32(0x8654A4u):0;
+    if(sweep&&flow!=6)return;
+    std::vector<uint32_t> nodes;
+    overlayCollectAllNodes(nodes);
+    std::vector<uint32_t> hideNames;
+    for(uint32_t node:nodes){
+        if(!sweep&&std::find(s_pauseBaselineNodes.begin(),s_pauseBaselineNodes.end(),node)!=s_pauseBaselineNodes.end())
+            continue;
+        if(!overlayNodeNameStartsWith(node,"UI_Pause")&&
+           !overlayNodeNameStartsWith(node,"UI_Options")&&
+           !overlayNodeNameStartsWith(node,"UI_PC_Help_Bar")&&
+           !overlayNodeNameStartsWith(node,"GenericDialog")&&
+           !overlayNodeNameStartsWith(node,"GenericerDialog")&&
+           !overlayNodeNameStartsWith(node,"IG_GenericDialog")&&
+           !overlayNodeNameStartsWith(node,"HelpDialog")&&
+           !overlayNodeNameStartsWith(node,"UI_InGameDialog"))
+            continue;
+        const uint32_t name=memory->readable(node+8u,4)?read32(node+8u):0;
+        if(!name||!memory->readable(name,1))continue;
+        if(std::find(hideNames.begin(),hideNames.end(),name)==hideNames.end())
+            hideNames.push_back(name);
+    }
+    for(uint32_t name:hideNames){
+        if(!overlayNodeExists(name))continue;
+        hideOverlayScreen(name);
+        inputActionLog("overlay close extra screen=%08x sweep=%d",name,sweep?1:0);
+    }
+}
+inline void overlayHidePauseKnownScreens(){
+    for(uint32_t name:{0x79070Cu,0x79071Cu,0x78FA60u,0x790000u,
+                       0x78FA3Cu,0x78FA50u,0x78FA74u,0x78FA8Cu,0x793DCCu,0x78F380u,
+                       0x795000u,0x78FD7Cu,0x790038u,0x78F2F8u,0x78FA24u,
+                       0x799E74u,0x799E54u,0x799E34u,0x799E14u,
+                       0x799DF8u,0x799DDCu,0x795484u,
+                       0x799DC4u,0x790444u,0x790458u,0x799DB0u})
+        if(overlayNodeExists(name))hideOverlayScreen(name);
+}
 inline void showMapOverlay(){
     hideOverlayScreen(0x799EA4u);
     uint32_t r=callGuest(0x555E80,{0x799EA4u,0u},8);
@@ -178,6 +254,10 @@ inline void ensureOverlayScreenAtFront(uint32_t name){
 }
 inline void maintainOverlayLayer(){
     const int kind=guestOverlayKind.load(std::memory_order_acquire);
+    if(kind==0){
+        if(s_overlayCloseSweep>0){--s_overlayCloseSweep;overlayHideExtraPauseScreens(true);}
+        return;
+    }
     if(kind==1){
         // Single pause menu (UI_PauseOptionsMain.fng) plus the help bar.
         // UI_Pause.fng is only the backdrop/title; showing both produced two
@@ -215,14 +295,14 @@ inline void closeOverlay(){
         // when only UI_Pause.fng was removed.
         hideOverlayScreen(0x790000u);
         // Native pause options can open in-game confirmation/help dialogs
-        // ("¿Seguro que quieres volver al modo de exploración?"). They are
-        // separate FEng screens and remained on screen when only the pause
-        // screens were hidden.
-        for(uint32_t dialog: {0x795000u,0x78FD7Cu,0x790038u,0x78F2F8u,0x78FA24u,
-                              0x799E74u,0x799E54u,0x799E34u,0x799E14u,
-                              0x799DF8u,0x799DDCu,0x795484u,
-                              0x799DC4u,0x790444u,0x790458u,0x799DB0u})
-            hideOverlayScreen(dialog);
+        // ("¿Seguro que quieres volver al modo de exploración?"), options
+        // submenus and other FEng screens not in the table. Remove every
+        // pause/options/dialog screen that appeared while the overlay was
+        // open so Escape always exits to gameplay, never to a parent menu.
+        overlayHideExtraPauseScreens(false);
+        overlayHidePauseKnownScreens();
+        s_pauseBaselineNodes.clear();
+        s_overlayCloseSweep=240;
         if(s_pauseListener&&memory->readable(s_pauseListener+0x8C,4))
             write32(s_pauseListener+0x8Cu,s_pausePrevListenerScreen);
         s_pauseListener=0;
@@ -246,6 +326,7 @@ inline void closeOverlay(){
     guestOverlayKind.store(0,std::memory_order_release);
 }
 inline void openPauseOverlay(){
+    overlayCollectAllNodes(s_pauseBaselineNodes);
     // Flow-6 gates UI_Pause.fng on [0x89CF48+0x21] (0x89CF69) and the
     // mode dword 0x89CF48. The entry 0x7F81B8 has creator 0x4F4790 and
     // name "UI_Pause.fng" at 0x79070C. Creating the screenset also adds the

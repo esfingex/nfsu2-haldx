@@ -43,6 +43,7 @@ void checkGuestProgress();
 // The host freezes the guest while the overlay is open and sends key commands
 // back to the guest thread.
 int guestOverlayActiveKind();
+bool guestOverlayHasSubmenu();
 bool takeGuestOverlayFreezeRequest();
 void guestOverlaySendCommand(int command);
 /** Input-gate diagnostics live in the buffered-delivery log (guest thread):

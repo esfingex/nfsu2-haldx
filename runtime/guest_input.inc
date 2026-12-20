@@ -247,6 +247,30 @@ inline void overlayCollectAllNodes(std::vector<uint32_t>& out){
 // Screens added afterwards by the native pause script (submenus/options/
 // dialogs) are removed on close even if their names are not in our table.
 std::vector<uint32_t> s_pauseBaselineNodes;
+// Native pause submenus/options/dialogs add FEng nodes on top of the main
+// pause options screen. Keep host Escape forwarding to the native Menu Back
+// action while one is visible instead of tearing down the whole pause.
+inline bool overlayPauseHasSubmenu(){
+    if(!memory)return false;
+    std::vector<uint32_t> nodes;
+    overlayCollectAllNodes(nodes);
+    for(uint32_t node:nodes){
+        if(std::find(s_pauseBaselineNodes.begin(),s_pauseBaselineNodes.end(),node)!=s_pauseBaselineNodes.end())continue;
+        if(!memory->readable(node,0x1Cu))continue;
+        const uint32_t name=read32(node+8u);
+        if(!name||!memory->readable(name,1))continue;
+        if(overlayNameEquals(name,0x79071Cu)||overlayNameEquals(name,0x790000u)||overlayNameEquals(name,0x79070Cu))continue;
+        if(overlayNodeNameStartsWith(node,"UI_Options")||
+           overlayNodeNameStartsWith(node,"UI_PauseOptions")||
+           overlayNodeNameStartsWith(node,"GenericDialog")||
+           overlayNodeNameStartsWith(node,"GenericerDialog")||
+           overlayNodeNameStartsWith(node,"IG_GenericDialog")||
+           overlayNodeNameStartsWith(node,"HelpDialog")||
+           overlayNodeNameStartsWith(node,"UI_InGameDialog"))
+            return true;
+    }
+    return false;
+}
 // After closing the pause, keep sweeping stray pause/options screens for a
 // few frames in case the native screen controller re-adds the previous menu
 // during its own transition.
@@ -345,6 +369,9 @@ inline void showSmsOverlay(){
 }
 inline void maintainOverlayLayer(){
     const int kind=guestOverlayKind.load(std::memory_order_acquire);
+    const bool submenu=kind==1&&overlayPauseHasSubmenu();
+    const bool previousSubmenu=guestOverlaySubmenu.exchange(submenu,std::memory_order_acq_rel);
+    if(previousSubmenu!=submenu)inputActionLog("overlay pause submenu=%d",submenu?1:0);
     if(kind==0){
         if(s_overlayCloseSweep>0){--s_overlayCloseSweep;overlayHideExtraPauseScreens(true);hideSharedOverlayScreen(0x790000u);}
         return;
@@ -431,6 +458,7 @@ inline void closeOverlay(){
         inputActionLog("overlay close sms");
     }
     guestOverlayKind.store(0,std::memory_order_release);
+    guestOverlaySubmenu.store(false,std::memory_order_release);
 }
 inline void openPauseOverlay(){
     overlayCollectAllNodes(s_pauseBaselineNodes);
@@ -468,6 +496,28 @@ inline void openPauseOverlay(){
         inputActionLog("overlay show pause menu=%08x present=%d",0x79071Cu,pauseMenuPresent?1:0);
     }
 }
+// Engage world interaction (UI_EngageShopDialog / garage prompt). The world
+// trigger code updates 0x863444/0x86344c while the player is near a shop or
+// garage, but the frontend overlay action that normally calls 0x499640 is not
+// registered in this runtime. Call the native engage state machine on the
+// guest thread when the host presses Enter in driving mode; it is a no-op
+// when no trigger is active.
+inline void engageWorldInteraction(){
+    if(!memory||!memory->readable(0x863444u,4)||!memory->readable(0x86344Cu,4))return;
+    const uint32_t active=read32(0x863444u);
+    const uint32_t trigger=read32(0x86344Cu);
+    const bool dialog=overlayNodeExists(0x78F910u)||overlayNodeExists(0x78F928u)||overlayNodeExists(0x78F8F4u);
+    inputActionLog("engage enter active=%08x trigger=%08x dialog=%d",active,trigger,dialog?1:0);
+    if(!active||!trigger)return;
+    try{
+        const unsigned result=callGuest(0x499640u,{});
+        inputActionLog("engage enter result=%u",result);
+    }catch(const std::exception& e){
+        inputActionLog("engage enter FAILED: %s",e.what());
+    }catch(...){
+        inputActionLog("engage enter FAILED unknown");
+    }
+}
 inline void processOverlayCommands(){
     if(!memory)return;
     for(;;){
@@ -493,13 +543,17 @@ inline void processOverlayCommands(){
                 }
             } else if(command==4){ // open pause menu
                 if(kind==0)openPauseOverlay();
+            } else if(command==5){ // engage shop/garage prompt
+                engageWorldInteraction();
             }
         }catch(const std::exception& e){
             inputActionLog("overlay command %d FAILED: %s",command,e.what());
             guestOverlayKind.store(0,std::memory_order_release);
+            guestOverlaySubmenu.store(false,std::memory_order_release);
         }catch(...){
             inputActionLog("overlay command %d FAILED unknown",command);
             guestOverlayKind.store(0,std::memory_order_release);
+            guestOverlaySubmenu.store(false,std::memory_order_release);
         }
     }
     try{

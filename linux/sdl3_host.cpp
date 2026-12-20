@@ -422,7 +422,12 @@ int nfsu2_linux_run(const char* executable) {
             if (kind == 0) return;
             if (down) {
                 int command = 0;
-                if (dik == 0x01) command = 1;                       // Escape closes
+                if (dik == 0x01) {
+                    // In a pause submenu/dialog Escape is the native Menu Back
+                    // action (return to the parent menu); only close the whole
+                    // overlay from the pause root or map/SMS.
+                    if (!(kind == 1 && guestOverlayHasSubmenu())) command = 1;
+                }
                 else if (dik == 0x32) {                             // M: toggle/switch map
                     if (kind == 2) command = 1;
                     else if (kind == 3) command = 2;
@@ -467,6 +472,14 @@ int nfsu2_linux_run(const char* executable) {
             overlayFreezePending = false;
             guestOverlaySendCommand(command);
             std::fprintf(stderr, "nfsu2-player: overlay open command %d\n", command);
+            return;
+        }
+        if (down && dik == 0x1c && guestDrivingControls() && guestOverlayActiveKind() == 0) {
+            // Enter is the Engage action in the driving action map. The native
+            // frontend overlay action is not registered here, so ask the guest
+            // thread to run the shop/garage engage state machine directly.
+            guestOverlaySendCommand(5);
+            std::fprintf(stderr, "nfsu2-player: engage command\n");
             return;
         }
         setGuestKey(dik, down);

@@ -93,6 +93,21 @@ export NFSU2_GAME_ROOT="/ruta/a/Need for Speed Underground 2"
 
 Sin `NFSU2_GAME_ROOT`, el cartucho lo avisa y corre como stub.
 
+### Juego original bajo Wine (oráculo de QA)
+
+Para comparar comportamiento con el `SPEED2.EXE` original sin tocar tu prefijo
+ni el `d3d9.dll` de ReShade de la carpeta del juego:
+
+```bash
+scripts/run_wine_original.sh
+# opcional: DXVK_HUD=fps scripts/run_wine_original.sh
+```
+
+El script prepara un directorio temporal con symlinks a los datos del juego y
+DXVK 3.1.1 x32 extraído del release local, y ejecuta Wine con
+`WINEDLLOVERRIDES=d3d9=native`. Opciones útiles: `--dry-run`, `--prefix DIR`,
+`--game-root DIR`, `--no-dxvk` y `--help`.
+
 ### Harness funcional
 
 `scripts/test_funcional.sh` arranca el player sin supervisión bajo Xvfb con una

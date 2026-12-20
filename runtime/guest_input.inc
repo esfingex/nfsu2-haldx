@@ -160,13 +160,12 @@ inline void hideOverlayScreen(uint32_t name){
     if(overlayNodeExists(name))
         inputActionLog("overlay hide %08x still present",name);
 }
-// Unlink a shared FEng draw node (the generic PC help bar is used by several
-// screensets) without deactivating/freeing its screen resource. Calling
-// 0x5379A0 on it drops the shared screen object while other controllers still
-// reference it and crashes later in the FEng update.
-inline void softHideOverlayScreen(uint32_t name){
+// Unlink all draw nodes for a screen name and reindex the renderer without
+// deactivating/freeing the FEng screen resource. Only a last-resort fallback
+// for a node whose resource is already gone; normal closes use `0x5379A0`.
+inline int unlinkOverlayNodes(uint32_t name){
     const uint32_t renderer=overlayRenderer();
-    if(!renderer)return;
+    if(!renderer)return 0;
     const uint32_t sentinel=renderer+0x10u;
     uint32_t nodes[16]{};int count=0;
     uint32_t node=read32(sentinel);
@@ -177,7 +176,7 @@ inline void softHideOverlayScreen(uint32_t name){
         if(next==node)break;
         node=next;
     }
-    if(!count)return;
+    if(!count)return 0;
     int unlinked=0;
     for(int i=0;i<count;++i){
         const uint32_t n=nodes[i];
@@ -195,8 +194,26 @@ inline void softHideOverlayScreen(uint32_t name){
         const unsigned saved=g_ecx;g_ecx=renderer;
         try{callGuest(0x5376B0u,{});}catch(...){g_ecx=saved;throw;}
         g_ecx=saved;
-        inputActionLog("overlay soft-hide %08x nodes=%d",name,unlinked);
+        inputActionLog("overlay unlink %08x nodes=%d",name,unlinked);
     }
+    return unlinked;
+}
+// Close a shared FEng screen the way the game's own controllers do:
+// 0x52CF60(name) reports whether the screen resource exists, and only then
+// 0x5379A0 hides/deactivates it (UI_PC_Help_Bar is closed exactly like this by
+// the native pause controller 0x4A7D60). Calling 0x5379A0 repeatedly on an
+// already-freed shared resource caused the FEng UAF of ;
+// keep the resource guard and unlink any leftover node without freeing twice.
+inline void hideSharedOverlayScreen(uint32_t name){
+    if(!overlayNodeExists(name))return;
+    const uint32_t present=callGuest(0x52CF60u,{name},4);
+    if(present){
+        callGuest(0x5379A0u,{name},4);
+        inputActionLog("overlay hide shared %08x native present=1",name);
+    }else{
+        inputActionLog("overlay hide shared %08x native present=0",name);
+    }
+    if(overlayNodeExists(name))unlinkOverlayNodes(name);
 }
 inline bool overlayNodeNameStartsWith(uint32_t node,const char* prefix){
     if(!memory||!memory->readable(node,0x1Cu))return false;
@@ -329,7 +346,7 @@ inline void showSmsOverlay(){
 inline void maintainOverlayLayer(){
     const int kind=guestOverlayKind.load(std::memory_order_acquire);
     if(kind==0){
-        if(s_overlayCloseSweep>0){--s_overlayCloseSweep;overlayHideExtraPauseScreens(true);softHideOverlayScreen(0x790000u);}
+        if(s_overlayCloseSweep>0){--s_overlayCloseSweep;overlayHideExtraPauseScreens(true);hideSharedOverlayScreen(0x790000u);}
         return;
     }
     if(kind==1){
@@ -368,9 +385,10 @@ inline void closeOverlay(){
         hideOverlayScreen(0x79071Cu);
         hideOverlayScreen(0x78FA60u); // UI_PauseOptions.fng
         // The pause screenset constructor adds UI_PC_Help_Bar.fng at
-        // 0x790000; this is the Atrás/Continuar bar. It is shared with other
-        // screensets, so only unlink its draw node (never deactivate/free it).
-        softHideOverlayScreen(0x790000u);
+        // 0x790000; this is the Atrás/Continuar bar. Close it with the same
+        // guarded native hide the game controllers use (0x52CF60 + 0x5379A0),
+        // so the FEng manager stops drawing it instead of leaving it stuck.
+        hideSharedOverlayScreen(0x790000u);
         // Native pause options can open in-game confirmation/help dialogs
         // ("¿Seguro que quieres volver al modo de exploración?"), options
         // submenus and other FEng screens not in the table. Remove every
@@ -395,7 +413,7 @@ inline void closeOverlay(){
         inputActionLog("overlay close pause");
     } else if(kind==2){
         hideOverlayScreen(0x799EA4u);
-        softHideOverlayScreen(0x790000u);
+        hideSharedOverlayScreen(0x790000u);
         if(s_pauseListener&&memory->readable(s_pauseListener+0x8Cu,4))
             write32(s_pauseListener+0x8Cu,s_pausePrevListenerScreen);
         s_pauseListener=0;s_pausePrevListenerScreen=0;
@@ -404,7 +422,7 @@ inline void closeOverlay(){
         inputActionLog("overlay close map");
     } else if(kind==3){
         closeSmsOverlayScreens();
-        softHideOverlayScreen(0x790000u);
+        hideSharedOverlayScreen(0x790000u);
         if(s_pauseListener&&memory->readable(s_pauseListener+0x8Cu,4))
             write32(s_pauseListener+0x8Cu,s_pausePrevListenerScreen);
         s_pauseListener=0;s_pausePrevListenerScreen=0;

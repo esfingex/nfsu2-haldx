@@ -33,6 +33,7 @@ case 17:{*argumentCount=5;static int s_present_logs=0;if(s_present_logs++<8)NFS_
         if(s_metrics_record) s_metrics_record(frame_dur_ns);
     }
     s_last_dev_present_ns = now_ns;
+#ifdef __ANDROID__
     static int(*s_contrast_post)(void*) = nullptr;
     if(!s_contrast_post) s_contrast_post = reinterpret_cast<int(*)(void*)>(resolveGraphicsCacheSymbol("nfs_contrast_regulator_post_frame"));
     if(s_contrast_post) s_contrast_post(guestBase);
@@ -41,6 +42,7 @@ case 17:{*argumentCount=5;static int s_present_logs=0;if(s_present_logs++<8)NFS_
         if(!s_contrast_sync) s_contrast_sync = reinterpret_cast<uint32_t(*)(void*)>(resolveGraphicsCacheSymbol("nfs_contrast_sync_ingame"));
         if(s_contrast_sync) s_contrast_sync(guestBase);
     }
+#endif
     static uint32_t s_cull_log_frame = 0;
     if (++s_cull_log_frame % 300 == 0) {
         static void(*s_cull_stats)(uint64_t*, uint64_t*) = nullptr;
@@ -90,8 +92,8 @@ case 22:{*argumentCount=3;device->GetGammaRamp(static_cast<UINT>(args[1]),static
 case 24:{*argumentCount=10;IDirect3DVolumeTexture9* object8=nullptr;if(args[9])throw std::runtime_error("D3D9 shared resource handles pending");HRESULT status=device->CreateVolumeTexture(static_cast<UINT>(args[1]),static_cast<UINT>(args[2]),static_cast<UINT>(args[3]),static_cast<UINT>(args[4]),static_cast<DWORD>(args[5]),static_cast<D3DFORMAT>(args[6]),static_cast<D3DPOOL>(args[7]),args[8]?&object8:nullptr,nullptr);if(args[8])write(args[8],SUCCEEDED(status)?wrap(object8,Kind::VolumeTexture):0);return status;}
 case 26:{*argumentCount=7;IDirect3DVertexBuffer9* object5=nullptr;if(args[6])throw std::runtime_error("D3D9 shared resource handles pending");HRESULT status=device->CreateVertexBuffer(static_cast<UINT>(args[1]),static_cast<DWORD>(args[2]),static_cast<DWORD>(args[3]),static_cast<D3DPOOL>(args[4]),args[5]?&object5:nullptr,nullptr);if(args[5])write(args[5],SUCCEEDED(status)?wrap(object5,Kind::VertexBuffer):0);return status;}
 case 27:{*argumentCount=7;IDirect3DIndexBuffer9* object5=nullptr;if(args[6])throw std::runtime_error("D3D9 shared resource handles pending");HRESULT status=device->CreateIndexBuffer(static_cast<UINT>(args[1]),static_cast<DWORD>(args[2]),static_cast<D3DFORMAT>(args[3]),static_cast<D3DPOOL>(args[4]),args[5]?&object5:nullptr,nullptr);if(args[5])write(args[5],SUCCEEDED(status)?wrap(object5,Kind::IndexBuffer):0);return status;}
-case 28:{*argumentCount=9;IDirect3DSurface9* object7=nullptr;if(args[8])throw std::runtime_error("D3D9 shared resource handles pending");HRESULT status=device->CreateRenderTarget(static_cast<UINT>(args[1]),static_cast<UINT>(args[2]),static_cast<D3DFORMAT>(args[3]),D3DMULTISAMPLE_NONE,0,static_cast<WINBOOL>(args[6]),args[7]?&object7:nullptr,nullptr);if(args[7])write(args[7],SUCCEEDED(status)?wrap(object7,Kind::Surface):0);return status;}
-case 29:{*argumentCount=9;IDirect3DSurface9* object7=nullptr;if(args[8])throw std::runtime_error("D3D9 shared resource handles pending");HRESULT status=device->CreateDepthStencilSurface(static_cast<UINT>(args[1]),static_cast<UINT>(args[2]),static_cast<D3DFORMAT>(args[3]),D3DMULTISAMPLE_NONE,0,static_cast<WINBOOL>(args[6]),args[7]?&object7:nullptr,nullptr);if(args[7])write(args[7],SUCCEEDED(status)?wrap(object7,Kind::Surface):0);return status;}
+case 28:{*argumentCount=9;IDirect3DSurface9* object7=nullptr;if(args[8])throw std::runtime_error("D3D9 shared resource handles pending");HRESULT status=device->CreateRenderTarget(static_cast<UINT>(args[1]),static_cast<UINT>(args[2]),static_cast<D3DFORMAT>(args[3]),effectiveMultiSampleType(static_cast<uint32_t>(args[4])),effectiveMultiSampleQuality(static_cast<uint32_t>(args[5])),static_cast<WINBOOL>(args[6]),args[7]?&object7:nullptr,nullptr);if(args[7])write(args[7],SUCCEEDED(status)?wrap(object7,Kind::Surface):0);return status;}
+case 29:{*argumentCount=9;IDirect3DSurface9* object7=nullptr;if(args[8])throw std::runtime_error("D3D9 shared resource handles pending");HRESULT status=device->CreateDepthStencilSurface(static_cast<UINT>(args[1]),static_cast<UINT>(args[2]),static_cast<D3DFORMAT>(args[3]),effectiveMultiSampleType(static_cast<uint32_t>(args[4])),effectiveMultiSampleQuality(static_cast<uint32_t>(args[5])),static_cast<WINBOOL>(args[6]),args[7]?&object7:nullptr,nullptr);if(args[7])write(args[7],SUCCEEDED(status)?wrap(object7,Kind::Surface):0);return status;}
 case 30:{*argumentCount=5;return device->UpdateSurface(nativeObject<IDirect3DSurface9>(args[1]),static_cast<const RECT*>(pointer(args[2])),nativeObject<IDirect3DSurface9>(args[3]),static_cast<const POINT*>(pointer(args[4])));}
 case 31:{*argumentCount=3;return device->UpdateTexture(nativeObject<IDirect3DBaseTexture9>(args[1]),nativeObject<IDirect3DBaseTexture9>(args[2]));}
 case 32:{*argumentCount=3;return device->GetRenderTargetData(nativeObject<IDirect3DSurface9>(args[1]),nativeObject<IDirect3DSurface9>(args[2]));}
@@ -117,9 +119,11 @@ case 41:{*argumentCount=1;
     static void(*s_cam_apply)(void*) = nullptr;
     if(!s_cam_apply) s_cam_apply = reinterpret_cast<void(*)(void*)>(resolveGraphicsCacheSymbol("nfs_camera_stick_apply_frame"));
     if(s_cam_apply) s_cam_apply(guestBase);
+#ifdef __ANDROID__
     static int(*s_contrast_pre)(void*) = nullptr;
     if(!s_contrast_pre) s_contrast_pre = reinterpret_cast<int(*)(void*)>(resolveGraphicsCacheSymbol("nfs_contrast_regulator_pre_frame"));
     if(s_contrast_pre) s_contrast_pre(guestBase);
+#endif
     if (__builtin_expect(s_is_native_vk, 0)) {
         static auto s_vk_begin = reinterpret_cast<int(*)()>(resolveGraphicsCacheSymbol("nfs_native_vk_begin_scene"));
         if(s_vk_begin && s_vk_begin() == 0) return D3D_OK;

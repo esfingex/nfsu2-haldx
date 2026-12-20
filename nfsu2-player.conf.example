@@ -27,7 +27,8 @@
 # Return DSERR_NODRIVER from DirectSoundCreate (silences the game).
 # no_audio = 1
 
-# Disable the graphics-cache camera culling.
+# Android: disable the graphics-cache camera culling (desktop already keeps
+# culling off for visual parity; use NFSU2_CULL=1 to opt back in).
 # no_cull = 1
 
 # Honour the game's 640x480 back buffer (default) or force the window size.

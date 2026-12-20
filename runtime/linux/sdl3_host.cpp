@@ -455,16 +455,21 @@ int nfsu2_linux_run(const char* executable) {
         }
         const bool hotkey = down && guestDrivingControls() && guestOverlayActiveKind() == 0 &&
                             (dik == 0x01 || dik == 0x32 || dik == 0x0f);
-        setGuestKey(dik, down);
         if (hotkey) {
-            // Enter overlay capture immediately rather than waiting for the
-            // guest poll/settle window (during which a second Escape could
-            // reach the game/native menu and desynchronize the pause state).
+            // Queue the overlay command directly instead of also injecting the
+            // hotkey into the guest keyboard: the deferred buffered event was
+            // delivered after the menu action map was installed and acted as
+            // the menu "back" action inside the freshly opened pause.
+            const int command = dik == 0x01 ? 4 : (dik == 0x32 ? 2 : 3);
             overlayPaused = true;
             overlayOpening = true;
             overlayOpeningAt = std::chrono::steady_clock::now();
             overlayFreezePending = false;
+            guestOverlaySendCommand(command);
+            std::fprintf(stderr, "nfsu2-player: overlay open command %d\n", command);
+            return;
         }
+        setGuestKey(dik, down);
     };
 
     while (running) {

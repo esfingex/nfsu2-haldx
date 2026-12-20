@@ -17,15 +17,17 @@ este repositorio; el HLE genérico está pendiente de separarse hacia `haldx`.
 > Huecos conocidos: la pausa/mapa/mensajes del juego en el mundo libre
 > (Escape/Tab/M) ya muestran pantallas FEng nativas desde el hilo invitado
 > (`UI_PauseOptionsMain`, `UI_InGame_WorldMap`, `UI_SMS_Mailbox`) con action
-> map de menú y listener FEng; las milestones 2026-12-20_1/_2 endurecen el
-> cierre nativo de pausa/mapa/SMS (hide FEng sin tocar la help bar compartida),
-> el shutdown D3D9 y la reapertura de SMS. Falta la QA manual de reapertura
-> repetida y la navegación interna de submenús FEng
-> (ver `docs/ROADMAP.md` y B14). Existe un fallback de pausa del
-> lado del host (solo Escape) aparcado en la rama `respaldo-pausa-host`.
-> Reflejos (B3) y entrada al garaje (B4) sin reverificar. El HLE genérico
-> está pendiente de separarse hacia `haldx`; el camino está en
-> `docs/ARCHITECTURE.md`. El aspecto 16:9 (B6) ya está corregido.
+> map de menú y listener FEng; las milestones 2026-12-20_1/_2/_4 endurecen el
+> cierre nativo de pausa/mapa/SMS (hide FEng real de la help bar compartida),
+> el shutdown D3D9, la reapertura de SMS y la paridad visual de escritorio
+> (post-proceso original, DXVK con defaults visuales, MSAA real, sin culling
+> de cámara Android). Falta la QA manual de una sola carga y la navegación
+> interna de submenús FEng (ver `docs/ROADMAP.md` y B14). Existe un
+> fallback de pausa del lado del host (solo Escape) aparcado en la rama
+> `respaldo-pausa-host`. Reflejos (B3) y entrada al garaje (B4) sin
+> reverificar. El HLE genérico está pendiente de separarse hacia `haldx`; el
+> camino está en `docs/ARCHITECTURE.md`. El aspecto 16:9 (B6)
+> ya está corregido.
 
 ## Requisitos
 
@@ -175,9 +177,11 @@ tests/              test DIK (ctest) y escenarios en tests/funcional/
 
 ## Estado siguiente
 
-1. **Pausa/mapa/mensajes nativos (FEng)**: validar en QA manual la reapertura
-   de SMS/mapa/pausa y cerrar la navegación interna de submenús FEng. Es el
-   frente activo (ver B14 y `docs/ROADMAP.md`).
+1. **Pausa/mapa/mensajes nativos (FEng) + paridad visual**: validar en QA
+   manual el cierre limpio de pausa/help bar, la reapertura de SMS/mapa/pausa
+   y la comparación visual contra el original Wine+DXVK;
+   cerrar la navegación interna de submenús FEng. Es el frente activo (ver
+   B14 y `docs/ROADMAP.md`).
 2. **Separar el HLE**: mover memoria/PE/dispatch/kernel32/user32 genéricos a
    `haldx` y dejar en el cartucho solo los parches de NFSU2 (frontera
    `GameProfile`). Ver `docs/ARCHITECTURE.md`.

@@ -30,7 +30,9 @@
 #include <filesystem>
 
 void* getGraphicsCacheHandle();
+#ifdef __ANDROID__
 extern "C" void nfs_d3d9_set_enhanced_contrast_ramp(int enable);
+#endif
 
 extern "C" IDirect3D9* Direct3DCreate9(UINT sdk);
 extern "C" void dxvkAndroidSetWindow(ANativeWindow* window);
@@ -423,6 +425,23 @@ uint32_t hostBackBufferCount(uint32_t requested){
     if(!logged){logged=true;NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","D3D9 game back buffers %u -> host %u",requested,count);}
     return count;
 }
+static D3DMULTISAMPLE_TYPE effectiveMultiSampleType(uint32_t type){
+#ifdef __ANDROID__
+    // Mobile GPUs: Clamp MultiSampleType to NONE to eliminate broken
+    // tile-based MSAA resolves (Issue #67).
+    (void)type;return D3DMULTISAMPLE_NONE;
+#else
+    // Desktop must honor the game's requested MSAA type for visual parity.
+    return static_cast<D3DMULTISAMPLE_TYPE>(type);
+#endif
+}
+static DWORD effectiveMultiSampleQuality(uint32_t quality){
+#ifdef __ANDROID__
+    (void)quality;return 0;
+#else
+    return static_cast<DWORD>(quality);
+#endif
+}
 D3DPRESENT_PARAMETERS presentation(uint32_t address){
     auto p=static_cast<const uint32_t*>(pointer(address));if(!p)throw std::runtime_error("Null D3D9 presentation parameters");
     D3DPRESENT_PARAMETERS result{};
@@ -430,8 +449,9 @@ D3DPRESENT_PARAMETERS presentation(uint32_t address){
     result.BackBufferWidth=(targetW>0)?targetW:p[0];
     result.BackBufferHeight=(targetH>0)?targetH:p[1];
     result.BackBufferFormat=static_cast<D3DFORMAT>(p[2]);result.BackBufferCount=hostBackBufferCount(p[3]);
-    // Mobile GPUs: Clamp MultiSampleType to NONE to eliminate broken tile-based MSAA resolves (Issue #67)
-    result.MultiSampleType=D3DMULTISAMPLE_NONE;result.MultiSampleQuality=0;result.SwapEffect=static_cast<D3DSWAPEFFECT>(p[6]);result.hDeviceWindow=dxvkAndroidGetWindowHandle();
+    result.MultiSampleType=effectiveMultiSampleType(p[4]);
+    result.MultiSampleQuality=effectiveMultiSampleQuality(p[5]);
+    result.SwapEffect=static_cast<D3DSWAPEFFECT>(p[6]);result.hDeviceWindow=dxvkAndroidGetWindowHandle();
 #ifdef __ANDROID__
     result.Windowed=FALSE;
     result.FullScreen_RefreshRateInHz=p[12];
@@ -465,14 +485,27 @@ void configureD3D9Bridge(void* base,uint32_t (*allocator)(uint32_t),void (*deall
     guestBase=base;allocateGuest=allocator;freeGuest=deallocator;
     if(const char* cpu=std::getenv("NFSU2_CPU_TEXTURES");cpu&&*cpu&&std::strcmp(cpu,"0")!=0)forceCpuTextures=true;
     getGraphicsCacheHandle();
+#ifdef __ANDROID__
     auto reg_fn = reinterpret_cast<void(*)(void(*)(int))>(resolveGraphicsCacheSymbol("nfs_contrast_regulator_register_callback"));
     if (!reg_fn) reg_fn = reinterpret_cast<void(*)(void(*)(int))>(resolveGraphicsCacheSymbol("nfs_contrast_register_ramp_callback"));
     if (reg_fn) reg_fn(nfs_d3d9_set_enhanced_contrast_ramp);
     static auto s_tuner_env = reinterpret_cast<int(*)()>(dlsym(RTLD_DEFAULT,"nfs_dxvk_tuner_apply_environment"));
     if(s_tuner_env) s_tuner_env();
-    if(std::getenv("NFSU2_NO_CULL")){
-        static auto s_cull_enable = reinterpret_cast<void(*)(int)>(resolveGraphicsCacheSymbol("nfs_camera_cull_set_enabled"));
-        if(s_cull_enable) s_cull_enable(0);
+#endif
+    // Camera forward-culling is an Android performance filter; on desktop it
+    // hides real geometry/reflections that the original renders. Keep it off
+    // unless explicitly requested for comparison.
+    {
+#ifdef __ANDROID__
+        const bool disableCull=std::getenv("NFSU2_NO_CULL")!=nullptr;
+#else
+        const char* cull=std::getenv("NFSU2_CULL");
+        const bool disableCull=!(cull&&*cull&&std::strcmp(cull,"0")!=0);
+#endif
+        if(disableCull){
+            static auto s_cull_enable = reinterpret_cast<void(*)(int)>(resolveGraphicsCacheSymbol("nfs_camera_cull_set_enabled"));
+            if(s_cull_enable) s_cull_enable(0);
+        }
     }
     if(s_is_native_gles) {
         static auto s_gles_init = reinterpret_cast<int(*)()>(resolveGraphicsCacheSymbol("nfs_native_gles_init"));
@@ -670,6 +703,7 @@ void* resolveGraphicsCacheSymbol(const char* name) {
     return sym;
 }
 
+#ifdef __ANDROID__
 static IDirect3DDevice9* s_active_d3d9_device = nullptr;
 
 extern "C" void nfs_d3d9_set_enhanced_contrast_ramp(int enable) {
@@ -713,6 +747,7 @@ extern "C" void nfs_d3d9_set_enhanced_contrast_ramp(int enable) {
     }
     s_active_d3d9_device->SetGammaRamp(0, D3DSGR_NO_CALIBRATION, &ramp);
 }
+#endif
 
 uint32_t dispatchGuestD3D9(uint32_t token,const uint32_t* args,uint32_t* argumentCount){
     uint32_t kind=(token-methodBase)/4096,method=((token-methodBase)%4096)/16;
@@ -758,6 +793,7 @@ uint32_t dispatchGuestD3D9(uint32_t token,const uint32_t* args,uint32_t* argumen
             if(s_metrics_record) s_metrics_record(frame_dur_ns);
         }
         s_last_present_ns = now_ns;
+#ifdef __ANDROID__
         static int(*s_contrast_post)(void*) = nullptr;
         if(!s_contrast_post) s_contrast_post = reinterpret_cast<int(*)(void*)>(resolveGraphicsCacheSymbol("nfs_contrast_regulator_post_frame"));
         if(s_contrast_post) s_contrast_post(guestBase);
@@ -766,6 +802,7 @@ uint32_t dispatchGuestD3D9(uint32_t token,const uint32_t* args,uint32_t* argumen
             if(!s_contrast_sync) s_contrast_sync = reinterpret_cast<uint32_t(*)(void*)>(resolveGraphicsCacheSymbol("nfs_contrast_sync_ingame"));
             if(s_contrast_sync) s_contrast_sync(guestBase);
         }
+#endif
 
         auto source=static_cast<const RECT*>(pointer(args[1])),destination=static_cast<const RECT*>(pointer(args[2]));
         auto dirty=static_cast<const RGNDATA*>(pointer(args[4]));
@@ -887,8 +924,9 @@ uint32_t dispatchGuestD3D9(uint32_t token,const uint32_t* args,uint32_t* argumen
             parameters.BackBufferWidth=(targetW>0)?targetW:p[0];
             parameters.BackBufferHeight=(targetH>0)?targetH:p[1];
             parameters.BackBufferFormat=static_cast<D3DFORMAT>(p[2]);parameters.BackBufferCount=hostBackBufferCount(p[3]);
-            // Mobile GPUs: Clamp MultiSampleType to NONE to eliminate broken tile-based MSAA resolves (Issue #67)
-            parameters.MultiSampleType=D3DMULTISAMPLE_NONE;parameters.MultiSampleQuality=0;parameters.SwapEffect=static_cast<D3DSWAPEFFECT>(p[6]);parameters.hDeviceWindow=window;
+            parameters.MultiSampleType=effectiveMultiSampleType(p[4]);
+            parameters.MultiSampleQuality=effectiveMultiSampleQuality(p[5]);
+            parameters.SwapEffect=static_cast<D3DSWAPEFFECT>(p[6]);parameters.hDeviceWindow=window;
 #ifdef __ANDROID__
             parameters.Windowed=FALSE;
             parameters.FullScreen_RefreshRateInHz=p[12];
@@ -929,7 +967,9 @@ uint32_t dispatchGuestD3D9(uint32_t token,const uint32_t* args,uint32_t* argumen
     }
     if(kind==2){
         auto device=static_cast<IDirect3DDevice9*>(object);
+#ifdef __ANDROID__
         s_active_d3d9_device = device;
+#endif
         switch(method){
         case 9:{*argumentCount=2;D3DDEVICE_CREATION_PARAMETERS p{};HRESULT status=device->GetCreationParameters(&p);if(SUCCEEDED(status)){write(args[1],p.AdapterOrdinal);write(args[1]+4,p.DeviceType);write(args[1]+8,0xf0000301);write(args[1]+12,p.BehaviorFlags);}return status;}
         case 13:{*argumentCount=3;auto p=presentation(args[1]);IDirect3DSwapChain9* result=nullptr;HRESULT status=device->CreateAdditionalSwapChain(&p,&result);write(args[2],SUCCEEDED(status)?wrap(result,Kind::SwapChain):0);return status;}

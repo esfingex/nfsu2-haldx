@@ -41,13 +41,17 @@ static void ov_crt_memmove(void) {
 }
 
 /* 0x005C68D0: Bleach Bypass post-processing pass.
- * Original PC code executes a 3-pass ping-pong render target pipeline across
- * full-screen surfaces and calls CPU LockRect, saturating memory bandwidth on mobile
- * TBDR GPUs and dropping framerate from 60 to 40-45 FPS (Issue #70).
- * Replaced with zero-bandwidth hardware tone regulation (SetGammaRamp S-curve),
- * maintaining the full Enhanced Contrast aesthetic with solid 60 FPS. */
+ * On Android, original PC code executes a 3-pass ping-pong render target
+ * pipeline across full-screen surfaces and calls CPU LockRect, saturating
+ * memory bandwidth on mobile TBDR GPUs and dropping framerate from 60 to
+ * 40-45 FPS (Issue #70). There it is replaced with zero-bandwidth hardware
+ * tone regulation (SetGammaRamp S-curve), maintaining the Enhanced Contrast
+ * aesthetic with solid 60 FPS.
+ * On desktop the original pass must run: replacing it with a gamma curve
+ * changes the image and was one of the causes of the visible parity gap
+ * against the Wine+DXVK original. */
+#if defined(__ANDROID__)
 static void ov_bleach_bypass(void) {
-#if !defined(_WIN32)
     static void (*s_contrast_tone)(int) = NULL;
     if (!s_contrast_tone) {
         void *h = dlopen("libgame_core.so", RTLD_NOLOAD);
@@ -58,15 +62,17 @@ static void ov_bleach_bypass(void) {
         if (!s_contrast_tone) s_contrast_tone = (void (*)(int))dlsym(RTLD_DEFAULT, "nfs_contrast_apply_hardware_tone");
     }
     if (s_contrast_tone) s_contrast_tone(1);
-#endif
     if (MEM32(0x008708F4u) != 0xFFFFFFFFu) {
         MEM32(0x008708F4u) = 0xFFFFFFFFu;
     }
     g_esp += 4;
 }
+#endif
 
 static const struct { uint32_t va; nfs_override_fn fn; } k_overrides[] = {
+#if defined(__ANDROID__)
     { 0x005C68D0u, ov_bleach_bypass },
+#endif
     { 0x006F5FC5u, ov_is_cyrix },
     { 0x0075CFD0u, ov_crt_memmove },
 };

@@ -49,10 +49,12 @@ recorded gate or evidence in `docs/`; known gaps stay unchecked.
 ## v0.4 — Playable
 
 - [x] Intro chain, menus, free roam and race run.
-- [ ] Native pause (FEng) in free roam: Escape does not open the game's pause
-      menu yet (its screenset renders when created by hand from the hot
-      toolkit; the natural activation chain is the active front). A host-side
-      pause fallback is parked on branch `respaldo-pausa-host`.
+- [ ] Native pause/map/SMS (FEng) in free roam: the guest bridge shows the
+      game's native pause options, world map and SMS mailbox with the menu
+      action map and FEng listener. Close/reopen soft-hide hardening (milestone
+      2026-12-20_1) awaits manual QA, and submenu navigation/Escape parity
+      remains open. A host-side pause fallback is parked on branch
+      `respaldo-pausa-host`.
 - [ ] Garage entry (B4): a hang was reported; it was not reproduced in the
       last test and has not been retested since.
 - [ ] Reflections (B3): pending verification.

@@ -148,16 +148,12 @@ inline int orderOverlayScreens(std::initializer_list<uint32_t> names){
     return moved;
 }
 inline int moveOverlayScreenToFront(uint32_t name){return orderOverlayScreens({name});}
-inline void hideOverlayScreen(uint32_t name){
-    for(int i=0;i<8&&overlayNodeExists(name);++i)
-        callGuest(0x5379A0,{name},4);
-    if(overlayNodeExists(name))
-        inputActionLog("overlay hide %08x still present",name);
-}
-// Hide a shared FEng draw node (the generic PC help bar is used by several
-// screensets) without deactivating/freeing its screen resource. Calling
-// 0x5379A0 on it drops the shared screen object while other controllers still
-// reference it and crashes later in the FEng update.
+// Hide an FEng draw node without deactivating/freeing its screen resource.
+// 0x5379A0 (-> 0x5376F0) deactivates the screen controller and frees the draw
+// node; on a later 0x555E80 reopen the screen lookup/controller can still point
+// at that dead object and crash (SMS reopen, ). Unlink only
+// and reindex with 0x5376B0 so shared screens (help bar) and our own pause/map/
+// SMS screens stay alive for the next open.
 inline void softHideOverlayScreen(uint32_t name){
     const uint32_t renderer=overlayRenderer();
     if(!renderer)return;
@@ -253,7 +249,7 @@ inline void overlayHideExtraPauseScreens(bool sweep){
     }
     for(uint32_t name:hideNames){
         if(!overlayNodeExists(name))continue;
-        hideOverlayScreen(name);
+        softHideOverlayScreen(name);
         inputActionLog("overlay close extra screen=%08x sweep=%d",name,sweep?1:0);
     }
 }
@@ -264,7 +260,7 @@ inline void overlayHidePauseKnownScreens(){
                        0x799E74u,0x799E54u,0x799E34u,0x799E14u,
                        0x799DF8u,0x799DDCu,0x795484u,
                        0x799DC4u,0x790444u,0x790458u,0x799DB0u})
-        if(overlayNodeExists(name))hideOverlayScreen(name);
+        if(overlayNodeExists(name))softHideOverlayScreen(name);
 }
 inline uint32_t s_pauseInstance=0;
 inline bool s_pauseHadPreRaceSlot=false;
@@ -291,23 +287,25 @@ inline void ensureOverlayScreenAtFront(uint32_t name){
     orderOverlayScreens({name});
 }
 inline void showMapOverlay(){
-    hideOverlayScreen(0x799EA4u);
-    uint32_t r=callGuest(0x555E80,{0x799EA4u,0u},8);
+    const bool existed=overlayNodeExists(0x799EA4u);
+    if(!existed)callGuest(0x555E80,{0x799EA4u,0u},8);
+    const bool present=overlayNodeExists(0x799EA4u);
     const int moved=moveOverlayScreenToFront(0x799EA4u);
     ensureOverlayScreenAtFront(0x790000u);
     attachOverlayListener(0x799EA4u,"map");
     switchKeyboardOverlayMap(true);
-    inputActionLog("overlay show map ptr=%08x result=%u moved=%d",0x799EA4u,r,moved);
+    inputActionLog("overlay show map ptr=%08x existed=%d present=%d moved=%d",0x799EA4u,existed?1:0,present?1:0,moved);
     setOverlayKind(2);
 }
 inline void showSmsOverlay(){
-    hideOverlayScreen(0x78F7E4u);
-    uint32_t r=callGuest(0x555E80,{0x78F7E4u,0u},8);
+    const bool existed=overlayNodeExists(0x78F7E4u);
+    if(!existed)callGuest(0x555E80,{0x78F7E4u,0u},8);
+    const bool present=overlayNodeExists(0x78F7E4u);
     const int moved=moveOverlayScreenToFront(0x78F7E4u);
     ensureOverlayScreenAtFront(0x790000u);
     attachOverlayListener(0x78F7E4u,"sms");
     switchKeyboardOverlayMap(true);
-    inputActionLog("overlay show sms ptr=%08x result=%u moved=%d",0x78F7E4u,r,moved);
+    inputActionLog("overlay show sms ptr=%08x existed=%d present=%d moved=%d",0x78F7E4u,existed?1:0,present?1:0,moved);
     setOverlayKind(3);
 }
 inline void maintainOverlayLayer(){
@@ -322,7 +320,7 @@ inline void maintainOverlayLayer(){
         // overlapping menus. Keep UI_Pause.fng out of the draw list if flow-6
         // or a leftover re-adds it. Submenus and native dialogs opened by the
         // live menu also go above the HUD, with the help bar on top.
-        if(overlayNodeExists(0x79070Cu))hideOverlayScreen(0x79070Cu);
+        if(overlayNodeExists(0x79070Cu))softHideOverlayScreen(0x79070Cu);
         // Do not re-create the help bar when a native submenu hides it:
         // that caused Atrás/Continuar to appear late or stay stuck during
         // screen transitions. Only keep existing pause screens above the HUD.
@@ -348,9 +346,9 @@ inline void closeOverlay(){
         if(s_pauseHadPreRaceSlot && overlayNodeExists(0x79070Cu) &&
            !overlayNodeExists(0x794DA4u))
             callGuest(0x537980,{0x79070Cu,0x794DA4u,0u},12);
-        hideOverlayScreen(0x79070Cu);
-        hideOverlayScreen(0x79071Cu);
-        hideOverlayScreen(0x78FA60u); // UI_PauseOptions.fng
+        softHideOverlayScreen(0x79070Cu);
+        softHideOverlayScreen(0x79071Cu);
+        softHideOverlayScreen(0x78FA60u); // UI_PauseOptions.fng
         // The pause screenset constructor adds UI_PC_Help_Bar.fng at
         // 0x790000; this is the Atrás/Continuar bar. It is shared with other
         // screensets, so only unlink its draw node (never deactivate/free it).
@@ -378,7 +376,7 @@ inline void closeOverlay(){
         switchKeyboardOverlayMap(false);
         inputActionLog("overlay close pause");
     } else if(kind==2){
-        hideOverlayScreen(0x799EA4u);
+        softHideOverlayScreen(0x799EA4u);
         softHideOverlayScreen(0x790000u);
         if(s_pauseListener&&memory->readable(s_pauseListener+0x8Cu,4))
             write32(s_pauseListener+0x8Cu,s_pausePrevListenerScreen);
@@ -387,7 +385,7 @@ inline void closeOverlay(){
         s_overlayCloseSweep=120;
         inputActionLog("overlay close map");
     } else if(kind==3){
-        hideOverlayScreen(0x78F7E4u);
+        softHideOverlayScreen(0x78F7E4u);
         softHideOverlayScreen(0x790000u);
         if(s_pauseListener&&memory->readable(s_pauseListener+0x8Cu,4))
             write32(s_pauseListener+0x8Cu,s_pausePrevListenerScreen);
@@ -420,9 +418,10 @@ inline void openPauseOverlay(){
         // Show only the native pause options menu. UI_Pause.fng is the
         // backdrop/title and UI_PauseOptionsMain.fng is the menu; showing
         // both stacked two overlapping menus.
-        hideOverlayScreen(0x79070Cu);
-        hideOverlayScreen(0x79071Cu);
-        const uint32_t pauseMenuShow=callGuest(0x555E80,{0x79071Cu,0u},8);
+        softHideOverlayScreen(0x79070Cu);
+        softHideOverlayScreen(0x79071Cu);
+        callGuest(0x555E80,{0x79071Cu,0u},8);
+        const bool pauseMenuPresent=overlayNodeExists(0x79071Cu);
         ensureOverlayScreenAtFront(0x790000u);
         // Attach the FEng listener's screen slot to the pause options screen
         // so action-map events reach its script. Restore the old slot on close.
@@ -430,7 +429,7 @@ inline void openPauseOverlay(){
         setOverlayKind(1);
         switchKeyboardOverlayMap(true);
         maintainOverlayLayer();
-        inputActionLog("overlay show pause menu=%08x result=%u",0x79071Cu,pauseMenuShow);
+        inputActionLog("overlay show pause menu=%08x present=%d",0x79071Cu,pauseMenuPresent?1:0);
     }
 }
 inline void processOverlayCommands(){
@@ -447,13 +446,13 @@ inline void processOverlayCommands(){
             } else if(command==2){ // toggle map (or switch SMS -> map)
                 if(kind==2 || kind==1){closeOverlay();}
                 else{
-                    if(kind==3){hideOverlayScreen(0x78F7E4u);}
+                    if(kind==3){softHideOverlayScreen(0x78F7E4u);}
                     showMapOverlay();
                 }
             } else if(command==3){ // toggle SMS (or switch map -> SMS)
                 if(kind==3 || kind==1){closeOverlay();}
                 else{
-                    if(kind==2){hideOverlayScreen(0x799EA4u);}
+                    if(kind==2){softHideOverlayScreen(0x799EA4u);}
                     showSmsOverlay();
                 }
             } else if(command==4){ // open pause menu

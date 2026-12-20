@@ -27,6 +27,7 @@
 #include <chrono>
 #include <thread>
 #include <cstdlib>
+#include <filesystem>
 
 void* getGraphicsCacheHandle();
 extern "C" void nfs_d3d9_set_enhanced_contrast_ramp(int enable);
@@ -360,6 +361,24 @@ void retireGuestObject(uint32_t address){
     uint32_t table;std::memcpy(&table,pointer(address),4);
     freeGuest(table);freeGuest(address);addresses.erase(found->second.native);objects.erase(found);
 }
+// A native D3D9 Release returned zero: DXVK destroyed that object. Cube/front
+// faces and texture levels are embedded in their parent or delegate their
+// public AddRef/Release to it, so any guest wrappers that still point at that
+// native storage are dead too. Drop them from the tables without touching the
+// freed native pointers again.
+void retireDeadNativeFamily(uint32_t address){
+    auto found=objects.find(address);
+    if(found==objects.end())return;
+    uint32_t root=address;
+    const uint32_t parent=found->second.parent;
+    if(parent&&objects.find(parent)!=objects.end())root=parent;
+    std::vector<uint32_t> family;
+    family.push_back(root);
+    for(const auto& item:objects)
+        if(item.second.parent==root)family.push_back(item.first);
+    for(uint32_t member:family)
+        if(objects.find(member)!=objects.end())retireGuestObject(member);
+}
 void attachTextureSurface(uint32_t texture,uint32_t surface){
     if(!surface)return;
     auto& child=objects.at(surface);
@@ -473,19 +492,65 @@ void configureD3D9Bridge(void* base,uint32_t (*allocator)(uint32_t),void (*deall
     // Other bring-up callers can still run without a writable working directory.
     if(!std::getenv("DXVK_STATE_CACHE_PATH"))setenv("DXVK_STATE_CACHE","0",1);
     setenv("DXVK_LOG_PATH","none",1);
-#endif
-#ifndef __ANDROID__
+#else
+    // The desktop player used to leave nfsu2-player_d3d9.log in the launch
+    // directory (often the repository root), which breaks qa_static. Keep the
+    // DXVK log in the user's cache unless the caller (functional harness or
+    // user) already chose a directory. Empty values are treated as unset.
+    const char* dxvkLogPath=std::getenv("DXVK_LOG_PATH");
+    if(!dxvkLogPath||!*dxvkLogPath){
+        std::string directory;
+        if(const char* cache=std::getenv("XDG_CACHE_HOME");cache&&*cache)
+            directory=std::string(cache)+"/nfsu2-haldx";
+        else if(const char* home=std::getenv("HOME");home&&*home)
+            directory=std::string(home)+"/.cache/nfsu2-haldx";
+        else
+            directory="/tmp/nfsu2-haldx";
+        std::error_code error;
+        std::filesystem::create_directories(directory,error);
+        setenv("DXVK_LOG_PATH",error?"none":directory.c_str(),1);
+    }
     if(std::getenv("NFS_D3D9_TEST_DISPLAY")){auto window=dxvkCreateTestWindow();if(!window)throw std::runtime_error("Xlib test display unavailable");setD3D9HostWindow(window);acknowledgeD3D9Surface(true);}
 #endif
 }
 void shutdownD3D9Bridge(){
     for(auto& lock:resourceLocks)freeGuest(lock.second.guest);resourceLocks.clear();
-    for(uint32_t kind=15;kind;--kind)for(auto it=objects.begin();it!=objects.end();){
-        if(static_cast<uint32_t>(it->second.kind)!=kind){++it;continue;}
-        auto object=it->second;for(uint32_t n=0;n<object.references;++n)object.native->Release();
-        clearObjectCache();
-        uint32_t table;std::memcpy(&table,pointer(it->first),4);freeGuest(table);freeGuest(it->first);addresses.erase(object.native);it=objects.erase(it);
+    // Shut down in dependency order (surfaces before their parents). A cube
+    // face or texture level delegates Release to its parent, so a parent can
+    // reach zero while its guest wrappers are still listed: retireDeadNativeFamily
+    // removes them immediately so we never Release freed native storage again.
+    std::vector<uint32_t> order;order.reserve(objects.size());
+    for(uint32_t kind=15;kind;--kind)
+        for(const auto& item:objects)
+            if(static_cast<uint32_t>(item.second.kind)==kind)order.push_back(item.first);
+    for(uint32_t address:order){
+        auto found=objects.find(address);
+        if(found==objects.end())continue;
+        const uint32_t references=found->second.references;
+        for(uint32_t n=0;n<references;++n){
+            auto current=objects.find(address);
+            if(current==objects.end())break;
+            if(!current->second.native->Release()){
+                retireDeadNativeFamily(address);
+                break;
+            }
+        }
+        auto remaining=objects.find(address);
+        if(remaining!=objects.end()){
+            const uint32_t parent=remaining->second.parent;
+            retireGuestObject(address);
+            if(parent){
+                auto owner=objects.find(parent);
+                if(owner!=objects.end()&&owner->second.children)--owner->second.children;
+            }
+        }
     }
+    clearObjectCache();
+    for(auto it=objects.begin();it!=objects.end();){
+        uint32_t table;std::memcpy(&table,pointer(it->first),4);freeGuest(table);freeGuest(it->first);
+        addresses.erase(it->second.native);it=objects.erase(it);
+    }
+    addresses.clear();
     surfaceRequested=false;surfaceAvailable=false;
 #ifndef __ANDROID__
     if(std::getenv("NFS_D3D9_TEST_DISPLAY")){auto window=hostWindow.load();setD3D9HostWindow(nullptr);dxvkDestroyTestWindow(window);}
@@ -763,29 +828,24 @@ uint32_t dispatchGuestD3D9(uint32_t token,const uint32_t* args,uint32_t* argumen
         // Underground 2's detail rebuild releases the cube parent after every
         // GetCubeMapSurface call, although only the first Release owns the
         // parent handle. DXVK cube faces delegate AddRef/Release to the base
-        // cube, so each extra Release consumes the native reference taken by
-        // the face just returned. Forward those Releases while the acquired
-        // faces keep the parent alive, then retire the orphan faces once the
-        // native parent reaches zero (otherwise the losable cube blocks Reset).
+        // cube, so each extra Release consumes a native reference taken by a
+        // face. Forward those Releases while the acquired faces keep the
+        // parent alive, but as soon as any native Release returns zero the DXVK
+        // object (and every embedded/delegating child) is gone: retire the
+        // whole family immediately instead of releasing freed storage later.
         if(!entry->references&&!entry->children)
             throw std::runtime_error("D3D9 COM Release without owned reference");
         auto nativeReferences=object->Release();
         uint32_t references=entry->references?--entry->references:0u;
+        if(!nativeReferences){
+            NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","D3D9 native retired object=%08x kind=%u guestRefs=%u children=%u",args[0],kind,references,entry->children);
+            retireDeadNativeFamily(args[0]);
+            return 0;
+        }
         if(kind==5)NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Surface Release object=%08x guestRefs=%u nativeRefs=%u",args[0],references,uint32_t(nativeReferences));
         if(!references){
-            if(entry->children){
-                if(!nativeReferences){
-                    std::vector<uint32_t> children;
-                    for(const auto& item:objects)if(item.second.parent==args[0])children.push_back(item.first);
-                    for(uint32_t child:children){
-                        if(objects.find(child)!=objects.end())retireGuestObject(child);
-                    }
-                    auto parent=entry->parent;retireGuestObject(args[0]);
-                    if(parent){auto owner=objects.find(parent);if(owner!=objects.end()&&!--owner->second.children&&!owner->second.references)retireGuestObject(parent);}
-                    return 0;
-                }
+            if(entry->children)
                 return uint32_t(nativeReferences);
-            }
             auto parent=entry->parent;retireGuestObject(args[0]);
             if(parent){auto owner=objects.find(parent);if(owner!=objects.end()&&!--owner->second.children&&!owner->second.references)retireGuestObject(parent);}
         }

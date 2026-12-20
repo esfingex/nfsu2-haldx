@@ -52,3 +52,21 @@ The reusable pieces currently living in this repo (guest memory/PE/dispatch,
 Win32 HLE, D3D9 bridge, SDL3 host kit, test harness) and the order to move them
 to `haldx` behind a `GameProfile` seam are tracked in
 `docs/ARCHITECTURE.md`.
+
+
+## Separación de plataformas (objetivo)
+
+El núcleo portable (`src/` + `runtime/`) no debe contener lógica exclusiva de
+una plataforma ni nuevos `#ifdef __ANDROID__`. Las fuentes de plataforma se
+separan en dos árboles independientes que corren sobre el mismo `haldx`:
+
+- `linux/`: player SDL3 + DXVK Native, audio SDL3, `dxvk.conf` Linux, overrides
+  de escritorio y `input_mapper` SDL3.
+- `android/`: `ANativeWindow`, AAudio, GLES/Vulkan nativo, tuner/contraste
+  Android, overrides Android y la UI Android de mapeo cuando se retome.
+
+CMake compila `src/ + runtime/ + linux/` en Linux y `src/ + runtime/ +
+android/` en Android. El build Linux no compila fuentes Android. El modelo de
+remapeo de input (teclas/botones → DIK/botón invitado, persistencia `keymap`/
+`padmap`/`padbuttonmap`) es común y testeable; las interfaces gráficas son
+específicas de cada plataforma.

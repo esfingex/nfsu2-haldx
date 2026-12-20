@@ -33,16 +33,7 @@ case 17:{*argumentCount=5;static int s_present_logs=0;if(s_present_logs++<8)NFS_
         if(s_metrics_record) s_metrics_record(frame_dur_ns);
     }
     s_last_dev_present_ns = now_ns;
-#ifdef __ANDROID__
-    static int(*s_contrast_post)(void*) = nullptr;
-    if(!s_contrast_post) s_contrast_post = reinterpret_cast<int(*)(void*)>(resolveGraphicsCacheSymbol("nfs_contrast_regulator_post_frame"));
-    if(s_contrast_post) s_contrast_post(guestBase);
-    else {
-        static uint32_t(*s_contrast_sync)(void*) = nullptr;
-        if(!s_contrast_sync) s_contrast_sync = reinterpret_cast<uint32_t(*)(void*)>(resolveGraphicsCacheSymbol("nfs_contrast_sync_ingame"));
-        if(s_contrast_sync) s_contrast_sync(guestBase);
-    }
-#endif
+    nfsu2D3D9PlatformContrastPostFrame(guestBase);
     static uint32_t s_cull_log_frame = 0;
     if (++s_cull_log_frame % 300 == 0) {
         static void(*s_cull_stats)(uint64_t*, uint64_t*) = nullptr;
@@ -119,11 +110,7 @@ case 41:{*argumentCount=1;
     static void(*s_cam_apply)(void*) = nullptr;
     if(!s_cam_apply) s_cam_apply = reinterpret_cast<void(*)(void*)>(resolveGraphicsCacheSymbol("nfs_camera_stick_apply_frame"));
     if(s_cam_apply) s_cam_apply(guestBase);
-#ifdef __ANDROID__
-    static int(*s_contrast_pre)(void*) = nullptr;
-    if(!s_contrast_pre) s_contrast_pre = reinterpret_cast<int(*)(void*)>(resolveGraphicsCacheSymbol("nfs_contrast_regulator_pre_frame"));
-    if(s_contrast_pre) s_contrast_pre(guestBase);
-#endif
+    nfsu2D3D9PlatformContrastPreFrame(guestBase);
     if (__builtin_expect(s_is_native_vk, 0)) {
         static auto s_vk_begin = reinterpret_cast<int(*)()>(resolveGraphicsCacheSymbol("nfs_native_vk_begin_scene"));
         if(s_vk_begin && s_vk_begin() == 0) return D3D_OK;

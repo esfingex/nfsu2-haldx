@@ -160,11 +160,14 @@ un lift ya producido (reemplaza el contenido actual de `gen/`) y
 ## Estructura
 
 ```
-src/cartridge.cpp   implementación del ABI de cartucho
-apps/player/        player Linux (entrada + carga de nfsu2-player.conf)
-apps/input_mapper/  editor gráfico de remapeo (nfsu2-input)
-runtime/            runtime portable + HLE Win32 (importado de NFSU2 Revived),
-                    puente D3D9 → DXVK Native y host Linux SDL3
+src/cartridge.cpp   implementación del ABI de cartucho (común)
+runtime/            runtime invitado/HLE portable + puente D3D9 común
+                    (sin código de plataforma; input_mapping común)
+linux/              fuentes exclusivas Linux: player, input_mapper SDL3,
+                    host SDL3, audio SDL3, DXVK Native, hooks de plataforma
+android/            fuentes exclusivas Android aisladas (AAudio, JNI, DXVK
+                    Android, overrides, hooks de plataforma); no se compilan
+                    en el build Linux
 config/             configuración local (rutas, offsets) — futuro
 hooks/              parches por juego — futuro
 gen/                C liftado (gitignored)
@@ -172,7 +175,7 @@ work/               artefactos del lift y dependencias locales (gitignored)
 docs/               arquitectura, contrato, roadmap y planificación
 scripts/            check.sh, qa_static.sh, test_funcional.sh, prepare_gen.sh,
                     prepare_dxvk.sh, install.sh
-tests/              test DIK (ctest) y escenarios en tests/funcional/
+tests/              test DIK, input_mapping (ctest) y escenarios funcionales
 ```
 
 ## Estado siguiente

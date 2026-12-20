@@ -425,6 +425,7 @@ void savePersistedRegistry(){
 }
 std::map<uint32_t,bool> registryHandles;
 uint32_t nextRegistryHandle=0xf0050000;
+#include "guest_kernel_platform.inc"
 void registryOpen(uint32_t output,uint32_t argc){
     auto key=lower(guestString(arg(1)));
     NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Registry open %08x\\%s",arg(0),key.c_str());
@@ -435,23 +436,7 @@ void registryOpen(uint32_t output,uint32_t argc){
         const char path[]="C:\\nfsu2\\";gameRegistry.emplace("install dir",RegistryValue{1,{std::begin(path),std::end(path)}});
         auto language=guestLanguage;language.push_back('\0');gameRegistry.emplace("language",RegistryValue{1,{language.begin(),language.end()}});
         loadPersistedRegistry();
-#ifndef __ANDROID__
-        // The Android runtime forced crowd/overbright/bleach to 0 when the
-        // game queried or saved its display options. Repair that once on
-        // desktop so the original post-processing and trackside crowd match
-        // the retail game; later user changes are respected.
-        if(gameRegistry.find("desktop_visual_defaults_v1")==gameRegistry.end()){
-            for(const char* key:{"g_bleachbypassenable","g_overbrightenable","g_crowdenable"}){
-                uint32_t val=1;
-                const uint8_t* p=reinterpret_cast<const uint8_t*>(&val);
-                gameRegistry[key]=RegistryValue{4,{p,p+4}};
-            }
-            uint32_t migrated=1;
-            const uint8_t* p=reinterpret_cast<const uint8_t*>(&migrated);
-            gameRegistry["desktop_visual_defaults_v1"]=RegistryValue{4,{p,p+4}};
-            savePersistedRegistry();
-        }
-#endif
+        platformMigrateRegistry();
         if(gameRegistry.find("g_worldlodlevel")==gameRegistry.end()){
             uint32_t val=2;
             const uint8_t* p=reinterpret_cast<const uint8_t*>(&val);
@@ -478,21 +463,12 @@ void registryOpen(uint32_t output,uint32_t argc){
             gameRegistry.emplace("g_carheadlightenable",RegistryValue{4,{p,p+4}});
         }
         if(gameRegistry.find("g_crowdenable")==gameRegistry.end()){
-            const char* envCrowd=std::getenv("NFSU2_CROWD");
-#ifdef __ANDROID__
-            uint32_t val=(envCrowd&&(std::strcmp(envCrowd,"1")==0||strcasecmp(envCrowd,"on")==0))?1:0;
-#else
-            uint32_t val=(envCrowd&&(std::strcmp(envCrowd,"0")==0||strcasecmp(envCrowd,"off")==0))?0:1;
-#endif
+            uint32_t val=platformDefaultCrowdEnable();
             const uint8_t* p=reinterpret_cast<const uint8_t*>(&val);
             gameRegistry.emplace("g_crowdenable",RegistryValue{4,{p,p+4}});
         }
         if(gameRegistry.find("g_overbrightenable")==gameRegistry.end()){
-#ifdef __ANDROID__
-            uint32_t val=0;
-#else
-            uint32_t val=1;
-#endif
+            uint32_t val=platformDefaultOverbrightEnable();
             const uint8_t* p=reinterpret_cast<const uint8_t*>(&val);
             gameRegistry.emplace("g_overbrightenable",RegistryValue{4,{p,p+4}});
         }
@@ -519,18 +495,7 @@ void regQueryValueExA(){
         uint32_t val=*reinterpret_cast<const uint32_t*>(value->second.bytes.data());
         if(val>1){val=1;std::memcpy(const_cast<uint8_t*>(value->second.bytes.data()),&val,4);}
     }
-#ifdef __ANDROID__
-    if(name=="g_crowdenable"&&value->second.bytes.size()>=4){
-        const char* envCrowd=std::getenv("NFSU2_CROWD");
-        bool allowCrowd=(envCrowd&&(std::strcmp(envCrowd,"1")==0||strcasecmp(envCrowd,"on")==0));
-        if(!allowCrowd){
-            uint32_t val=0;std::memcpy(const_cast<uint8_t*>(value->second.bytes.data()),&val,4);
-        }
-    }
-    if(name=="g_overbrightenable"&&value->second.bytes.size()>=4){
-        uint32_t val=0;std::memcpy(const_cast<uint8_t*>(value->second.bytes.data()),&val,4);
-    }
-#endif
+    platformClampRegistryRead(name,value->second);
     if(!arg(5)){ret(87,6);return;}uint32_t size=read32(arg(5));write32(arg(5),value->second.bytes.size());
     if(arg(3))write32(arg(3),value->second.type);
     if(arg(4)){if(size<value->second.bytes.size()){ret(234,6);return;}std::memcpy(ptr(arg(4),value->second.bytes.size()),value->second.bytes.data(),value->second.bytes.size());}
@@ -545,15 +510,7 @@ void regSetValueExA(){
         uint32_t val=*reinterpret_cast<const uint32_t*>(value.bytes.data());
         if(val>1){val=1;std::memcpy(value.bytes.data(),&val,4);}
     }
-#ifdef __ANDROID__
-    if(name=="g_crowdenable"&&value.bytes.size()>=4){
-        const char* envCrowd=std::getenv("NFSU2_CROWD");
-        bool allowCrowd=(envCrowd&&(std::strcmp(envCrowd,"1")==0||strcasecmp(envCrowd,"on")==0));
-        if(!allowCrowd){
-            uint32_t val=0;std::memcpy(value.bytes.data(),&val,4);
-        }
-    }
-#endif
+    platformClampRegistryWrite(name,value);
     gameRegistry[name]=std::move(value);
     if(registryPersisted(name))savePersistedRegistry();
     ret(0,6);

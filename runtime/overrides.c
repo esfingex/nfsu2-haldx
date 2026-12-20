@@ -40,47 +40,25 @@ static void ov_crt_memmove(void) {
     g_esp += 4;
 }
 
-/* 0x005C68D0: Bleach Bypass post-processing pass.
- * On Android, original PC code executes a 3-pass ping-pong render target
- * pipeline across full-screen surfaces and calls CPU LockRect, saturating
- * memory bandwidth on mobile TBDR GPUs and dropping framerate from 60 to
- * 40-45 FPS (Issue #70). There it is replaced with zero-bandwidth hardware
- * tone regulation (SetGammaRamp S-curve), maintaining the Enhanced Contrast
- * aesthetic with solid 60 FPS.
- * On desktop the original pass must run: replacing it with a gamma curve
- * changes the image and was one of the causes of the visible parity gap
- * against the Wine+DXVK original. */
-#if defined(__ANDROID__)
-static void ov_bleach_bypass(void) {
-    static void (*s_contrast_tone)(int) = NULL;
-    if (!s_contrast_tone) {
-        void *h = dlopen("libgame_core.so", RTLD_NOLOAD);
-        if (!h) h = dlopen("libgame_core.so", RTLD_NOW | RTLD_GLOBAL);
-        if (!h) h = dlopen("libgraphics_cache.so", RTLD_NOW | RTLD_LOCAL);
-        s_contrast_tone = h ? (void (*)(int))dlsym(h, "nfs_contrast_regulator_post_frame") : NULL;
-        if (!s_contrast_tone) s_contrast_tone = h ? (void (*)(int))dlsym(h, "nfs_contrast_apply_hardware_tone") : NULL;
-        if (!s_contrast_tone) s_contrast_tone = (void (*)(int))dlsym(RTLD_DEFAULT, "nfs_contrast_apply_hardware_tone");
-    }
-    if (s_contrast_tone) s_contrast_tone(1);
-    if (MEM32(0x008708F4u) != 0xFFFFFFFFu) {
-        MEM32(0x008708F4u) = 0xFFFFFFFFu;
-    }
-    g_esp += 4;
-}
-#endif
+/* Platform-specific guest overrides (e.g. Android Bleach Bypass gamma for
+ * 0x005C68D0) live in linux/platform/overrides_linux.c and
+ * android/platform/overrides_android.c. On desktop 0x005C68D0 runs its
+ * original lifted body (gen/recomp_0029.c). */
 
 static const struct { uint32_t va; nfs_override_fn fn; } k_overrides[] = {
-#if defined(__ANDROID__)
-    { 0x005C68D0u, ov_bleach_bypass },
-#endif
     { 0x006F5FC5u, ov_is_cyrix },
     { 0x0075CFD0u, ov_crt_memmove },
 };
 
+extern nfs_override_fn nfs_platform_override_lookup(uint32_t va);
+extern int nfs_platform_override_count(void);
+
 nfs_override_fn nfs_override_lookup(uint32_t va) {
     for (unsigned i = 0; i < sizeof k_overrides / sizeof k_overrides[0]; i++)
         if (k_overrides[i].va == va) return k_overrides[i].fn;
-    return 0;
+    return nfs_platform_override_lookup(va);
 }
 
-int nfs_override_count(void) { return (int)(sizeof k_overrides / sizeof k_overrides[0]); }
+int nfs_override_count(void) {
+    return (int)(sizeof k_overrides / sizeof k_overrides[0]) + nfs_platform_override_count();
+}

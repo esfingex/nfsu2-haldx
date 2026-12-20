@@ -26,7 +26,7 @@
 #include "guest_dik.h"
 #include <haldx/port/input_remap.h>
 #include <haldx/port/antimicrox.h>
-#include "linux/anative_window.h"
+#include "anative_window.h"
 
 namespace {
 

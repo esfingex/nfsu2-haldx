@@ -54,19 +54,21 @@ to `haldx` behind a `GameProfile` seam are tracked in
 `docs/ARCHITECTURE.md`.
 
 
-## Separación de plataformas (objetivo)
+## Separación de plataformas
 
-El núcleo portable (`src/` + `runtime/`) no debe contener lógica exclusiva de
-una plataforma ni nuevos `#ifdef __ANDROID__`. Las fuentes de plataforma se
-separan en dos árboles independientes que corren sobre el mismo `haldx`:
+El núcleo portable (`src/` + `runtime/`) no contiene lógica exclusiva de una
+plataforma ni macros `__ANDROID__`. Las fuentes de plataforma viven en dos
+árboles independientes que corren sobre el mismo `haldx`:
 
-- `linux/`: player SDL3 + DXVK Native, audio SDL3, `dxvk.conf` Linux, overrides
-  de escritorio y `input_mapper` SDL3.
-- `android/`: `ANativeWindow`, AAudio, GLES/Vulkan nativo, tuner/contraste
+- `linux/`: player SDL3 + DXVK Native, audio SDL3, overrides de escritorio y
+  `input_mapper` SDL3; el `dxvk.conf` de la raíz es el perfil Linux.
+- `android/`: `ANativeWindow`, AAudio, JNI, GLES/Vulkan nativo, tuner/contraste
   Android, overrides Android y la UI Android de mapeo cuando se retome.
 
-CMake compila `src/ + runtime/ + linux/` en Linux y `src/ + runtime/ +
-android/` en Android. El build Linux no compila fuentes Android. El modelo de
-remapeo de input (teclas/botones → DIK/botón invitado, persistencia `keymap`/
-`padmap`/`padbuttonmap`) es común y testeable; las interfaces gráficas son
-específicas de cada plataforma.
+`CMakeLists.txt` selecciona la plataforma con `NFSU2_PLATFORM=linux` (el único
+build cableado en esta pass; Android queda aislado en `android/` y no se compila
+en Linux). Los fragmentos HLE acoplados al runtime se incluyen desde
+`linux/platform/*.inc` o `android/platform/*.inc` según la plataforma; los
+hooks D3D9 se declaran en `runtime/d3d9/d3d9_platform.h`. El modelo de remapeo
+de input (`runtime/input_mapping.{h,cpp}`) es común y testeable; las interfaces
+gráficas son específicas de cada plataforma.

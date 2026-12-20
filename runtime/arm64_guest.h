@@ -6,7 +6,7 @@
 #include "recomp_types.h"
 // The PC's six-resolution selector cannot describe Android display sizes.
 // Intercept its entry for direct calls as well as dispatch calls; no x86 patch.
-extern int nfs_android_resolution(void);
+extern int nfs_guest_resolution(void);
 // Regional car-existence filter: bypass when both disc car sets are installed
 // (region = auto|all), so the other region's exclusive pair is not hidden.
 extern int nfs_region_allow_all(void);
@@ -15,7 +15,7 @@ extern int nfs_region_allow_all(void);
     g_cur_func=(va); RECOMP_FLAGS_IN(); \
     if((va)==0x005BF610u){ \
         RECOMP_REGS_OUT(); \
-        if(nfs_android_resolution()){RECOMP_REGS_IN();return;} \
+        if(nfs_guest_resolution()){RECOMP_REGS_IN();return;} \
         RECOMP_REGS_IN(); \
     } \
     if((va)==0x005022C0u){ \

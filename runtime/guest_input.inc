@@ -563,14 +563,7 @@ InputPad inputPad;bool inputPadConnected=false;
 // Android touch overlay asks for it). NFSU2 switches prompts/actions to the
 // pad when it sees one, so a permanently-neutral phantom pad makes in-world
 // actions such as "enter shop" wait for a button that never comes.
-bool virtualPadAvailable(){
-#ifdef __ANDROID__
-    return true;
-#else
-    if(std::getenv("NFSU2_VIRTUAL_PAD"))return true;
-    return inputPadConnected;
-#endif
-}
+#include "guest_input_platform.inc"
 std::atomic<bool> padPlayStationNames{false};
 std::atomic<int> inputPadAcquired{0};
 std::array<uint8_t,16> directInputGuid(uint32_t data1){

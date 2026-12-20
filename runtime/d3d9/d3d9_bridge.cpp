@@ -5,9 +5,7 @@
 #include "dxt_shadow.h"
 #include "vertex_formats.h"
 #include "graphics_cache.h"
-#ifndef __ANDROID__
-#include "linux/anative_window.h"
-#endif
+#include "d3d9_platform.h"
 #include <d3d9.h>
 #include <dlfcn.h>
 #include <algorithm>
@@ -20,9 +18,6 @@
 #include <string>
 #include <vector>
 #include <stdexcept>
-#ifdef __ANDROID__
-#include <android/native_window.h>
-#endif
 #include <atomic>
 #include <chrono>
 #include <thread>
@@ -30,9 +25,6 @@
 #include <filesystem>
 
 void* getGraphicsCacheHandle();
-#ifdef __ANDROID__
-extern "C" void nfs_d3d9_set_enhanced_contrast_ramp(int enable);
-#endif
 
 extern "C" IDirect3D9* Direct3DCreate9(UINT sdk);
 extern "C" void dxvkAndroidSetWindow(ANativeWindow* window);
@@ -60,10 +52,6 @@ void setD3D9WindowSize(unsigned width,unsigned height){
     s_windowWidth = width;
     s_windowHeight = height;
 }
-#ifndef __ANDROID__
-extern "C" ANativeWindow* dxvkCreateTestWindow();
-extern "C" void dxvkDestroyTestWindow(ANativeWindow* window);
-#endif
 namespace {
 constexpr uint32_t methodBase=0x7e000000;
 enum class Kind:uint32_t {D3D9=1,Device=2,Texture=3,Cube=4,Surface=5,VertexBuffer=6,IndexBuffer=7,
@@ -426,21 +414,10 @@ uint32_t hostBackBufferCount(uint32_t requested){
     return count;
 }
 static D3DMULTISAMPLE_TYPE effectiveMultiSampleType(uint32_t type){
-#ifdef __ANDROID__
-    // Mobile GPUs: Clamp MultiSampleType to NONE to eliminate broken
-    // tile-based MSAA resolves (Issue #67).
-    (void)type;return D3DMULTISAMPLE_NONE;
-#else
-    // Desktop must honor the game's requested MSAA type for visual parity.
-    return static_cast<D3DMULTISAMPLE_TYPE>(type);
-#endif
+    return nfsu2D3D9PlatformMultiSampleType(type);
 }
 static DWORD effectiveMultiSampleQuality(uint32_t quality){
-#ifdef __ANDROID__
-    (void)quality;return 0;
-#else
-    return static_cast<DWORD>(quality);
-#endif
+    return nfsu2D3D9PlatformMultiSampleQuality(quality);
 }
 D3DPRESENT_PARAMETERS presentation(uint32_t address){
     auto p=static_cast<const uint32_t*>(pointer(address));if(!p)throw std::runtime_error("Null D3D9 presentation parameters");
@@ -452,16 +429,8 @@ D3DPRESENT_PARAMETERS presentation(uint32_t address){
     result.MultiSampleType=effectiveMultiSampleType(p[4]);
     result.MultiSampleQuality=effectiveMultiSampleQuality(p[5]);
     result.SwapEffect=static_cast<D3DSWAPEFFECT>(p[6]);result.hDeviceWindow=dxvkAndroidGetWindowHandle();
-#ifdef __ANDROID__
-    result.Windowed=FALSE;
-    result.FullScreen_RefreshRateInHz=p[12];
-#else
-    // Resetting the device (in-game resolution/options) must stay windowed on
-    // desktop; forcing fullscreen here made SDL3/DXVK switch modes and lose
-    // the window on Wayland (only audio kept playing).
-    result.Windowed=TRUE;
-    result.FullScreen_RefreshRateInHz=0;
-#endif
+    result.Windowed=nfsu2D3D9PlatformWindowed();
+    result.FullScreen_RefreshRateInHz=nfsu2D3D9PlatformRefreshRate(p[12]);
     result.EnableAutoDepthStencil=p[9];result.AutoDepthStencilFormat=static_cast<D3DFORMAT>(p[10]);result.Flags=p[11];result.PresentationInterval=D3DPRESENT_INTERVAL_IMMEDIATE;return result;
 }
 #include "d3d9_locks.inc"
@@ -485,28 +454,7 @@ void configureD3D9Bridge(void* base,uint32_t (*allocator)(uint32_t),void (*deall
     guestBase=base;allocateGuest=allocator;freeGuest=deallocator;
     if(const char* cpu=std::getenv("NFSU2_CPU_TEXTURES");cpu&&*cpu&&std::strcmp(cpu,"0")!=0)forceCpuTextures=true;
     getGraphicsCacheHandle();
-#ifdef __ANDROID__
-    auto reg_fn = reinterpret_cast<void(*)(void(*)(int))>(resolveGraphicsCacheSymbol("nfs_contrast_regulator_register_callback"));
-    if (!reg_fn) reg_fn = reinterpret_cast<void(*)(void(*)(int))>(resolveGraphicsCacheSymbol("nfs_contrast_register_ramp_callback"));
-    if (reg_fn) reg_fn(nfs_d3d9_set_enhanced_contrast_ramp);
-    static auto s_tuner_env = reinterpret_cast<int(*)()>(dlsym(RTLD_DEFAULT,"nfs_dxvk_tuner_apply_environment"));
-    if(s_tuner_env) s_tuner_env();
-#endif
-    // Camera forward-culling is an Android performance filter; on desktop it
-    // hides real geometry/reflections that the original renders. Keep it off
-    // unless explicitly requested for comparison.
-    {
-#ifdef __ANDROID__
-        const bool disableCull=std::getenv("NFSU2_NO_CULL")!=nullptr;
-#else
-        const char* cull=std::getenv("NFSU2_CULL");
-        const bool disableCull=!(cull&&*cull&&std::strcmp(cull,"0")!=0);
-#endif
-        if(disableCull){
-            static auto s_cull_enable = reinterpret_cast<void(*)(int)>(resolveGraphicsCacheSymbol("nfs_camera_cull_set_enabled"));
-            if(s_cull_enable) s_cull_enable(0);
-        }
-    }
+    nfsu2D3D9PlatformBeforeRendererInit();
     if(s_is_native_gles) {
         static auto s_gles_init = reinterpret_cast<int(*)()>(resolveGraphicsCacheSymbol("nfs_native_gles_init"));
         if(s_gles_init) {
@@ -520,31 +468,7 @@ void configureD3D9Bridge(void* base,uint32_t (*allocator)(uint32_t),void (*deall
             NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "NFSU2-VK", "Native Pure Rust Vulkan initialized (result=%d)", ret);
         }
     }
-#ifdef __ANDROID__
-    // android_main provides a writable private cache before creating DXVK.
-    // Other bring-up callers can still run without a writable working directory.
-    if(!std::getenv("DXVK_STATE_CACHE_PATH"))setenv("DXVK_STATE_CACHE","0",1);
-    setenv("DXVK_LOG_PATH","none",1);
-#else
-    // The desktop player used to leave nfsu2-player_d3d9.log in the launch
-    // directory (often the repository root), which breaks qa_static. Keep the
-    // DXVK log in the user's cache unless the caller (functional harness or
-    // user) already chose a directory. Empty values are treated as unset.
-    const char* dxvkLogPath=std::getenv("DXVK_LOG_PATH");
-    if(!dxvkLogPath||!*dxvkLogPath){
-        std::string directory;
-        if(const char* cache=std::getenv("XDG_CACHE_HOME");cache&&*cache)
-            directory=std::string(cache)+"/nfsu2-haldx";
-        else if(const char* home=std::getenv("HOME");home&&*home)
-            directory=std::string(home)+"/.cache/nfsu2-haldx";
-        else
-            directory="/tmp/nfsu2-haldx";
-        std::error_code error;
-        std::filesystem::create_directories(directory,error);
-        setenv("DXVK_LOG_PATH",error?"none":directory.c_str(),1);
-    }
-    if(std::getenv("NFS_D3D9_TEST_DISPLAY")){auto window=dxvkCreateTestWindow();if(!window)throw std::runtime_error("Xlib test display unavailable");setD3D9HostWindow(window);acknowledgeD3D9Surface(true);}
-#endif
+    nfsu2D3D9PlatformConfigureBackend();
 }
 void shutdownD3D9Bridge(){
     for(auto& lock:resourceLocks)freeGuest(lock.second.guest);resourceLocks.clear();
@@ -585,9 +509,7 @@ void shutdownD3D9Bridge(){
     }
     addresses.clear();
     surfaceRequested=false;surfaceAvailable=false;
-#ifndef __ANDROID__
-    if(std::getenv("NFS_D3D9_TEST_DISPLAY")){auto window=hostWindow.load();setD3D9HostWindow(nullptr);dxvkDestroyTestWindow(window);}
-#endif
+    nfsu2D3D9PlatformShutdown();
 }
 void setD3D9HostWindow(ANativeWindow* window){
     ANativeWindow* prev = hostWindow.load();
@@ -595,35 +517,7 @@ void setD3D9HostWindow(ANativeWindow* window){
         return;
     }
     hostWindow=window;
-#ifdef __ANDROID__
-    if(window){
-        typedef int32_t (*PFN_ANativeWindow_setFrameRateWithChangeFrameRateStrategy)(ANativeWindow*, float, int8_t, int8_t);
-        typedef int32_t (*PFN_ANativeWindow_setFrameRate)(ANativeWindow*, float, int8_t);
-        static auto pfnStrategy = reinterpret_cast<PFN_ANativeWindow_setFrameRateWithChangeFrameRateStrategy>(
-            dlsym(RTLD_DEFAULT, "ANativeWindow_setFrameRateWithChangeFrameRateStrategy"));
-        static auto pfnSetFrameRate = reinterpret_cast<PFN_ANativeWindow_setFrameRate>(
-            dlsym(RTLD_DEFAULT, "ANativeWindow_setFrameRate"));
-
-        if(pfnStrategy){
-            // ANATIVEWINDOW_FRAME_RATE_COMPATIBILITY_DEFAULT = 0
-            // ANATIVEWINDOW_CHANGE_FRAME_RATE_ALWAYS = 1
-            pfnStrategy(window, 60.0f, 0, 1);
-        } else if(pfnSetFrameRate){
-            pfnSetFrameRate(window, 60.0f, 0);
-        }
-    }
-    if(s_is_native_gles) {
-        static auto s_native_window = reinterpret_cast<int(*)(void*)>(resolveGraphicsCacheSymbol("nfs_native_gles_set_window"));
-        if(s_native_window) {
-            s_native_window(window);
-        }
-    } else if(s_is_native_vk) {
-        static auto s_native_vk_window = reinterpret_cast<int(*)(void*)>(resolveGraphicsCacheSymbol("nfs_native_vk_set_window"));
-        if(s_native_vk_window) {
-            s_native_vk_window(window);
-        }
-    }
-#endif
+    nfsu2D3D9PlatformSetHostWindow(window, s_is_native_gles, s_is_native_vk);
     dxvkAndroidSetWindow(window);
 }
 bool d3d9RequestsSurface(){return surfaceRequested;}
@@ -703,51 +597,6 @@ void* resolveGraphicsCacheSymbol(const char* name) {
     return sym;
 }
 
-#ifdef __ANDROID__
-static IDirect3DDevice9* s_active_d3d9_device = nullptr;
-
-extern "C" void nfs_d3d9_set_enhanced_contrast_ramp(int enable) {
-    if (!s_active_d3d9_device) return;
-    D3DGAMMARAMP ramp;
-    if (enable) {
-        static auto s_lr_ramp_fn = reinterpret_cast<int(*)(uint16_t*)>(resolveGraphicsCacheSymbol("nfs_lightroom_get_ramp"));
-        if (s_lr_ramp_fn && s_lr_ramp_fn(reinterpret_cast<uint16_t*>(ramp.red)) == 0) {
-            std::memcpy(ramp.green, ramp.red, sizeof(ramp.red));
-            std::memcpy(ramp.blue, ramp.red, sizeof(ramp.red));
-        } else {
-            // Lightroom photographic tone reproduction:
-            // EV+0.01, Contrast+15, Highlight-35, Shadow-12, White+16, Black+22, Dehaze+20
-            for (int i = 0; i < 256; i++) {
-                float c = i / 255.0f;
-                c = std::clamp(c * 1.00695555f, 0.0f, 1.0f);
-                float s_curve = c * c * (3.0f - 2.0f * c);
-                c = c * 0.85f + s_curve * 0.15f;
-                float th = std::clamp((c - 0.5f) / 0.5f, 0.0f, 1.0f);
-                c += -0.35f * 0.20f * (th * th * (3.0f - 2.0f * th)) * (c - 0.5f);
-                float tw = std::clamp((c - 0.75f) / 0.25f, 0.0f, 1.0f);
-                c += 0.16f * 0.15f * (tw * tw * (3.0f - 2.0f * tw)) * (1.0f - c);
-                float ts = std::clamp((0.5f - c) / 0.5f, 0.0f, 1.0f);
-                c += -0.12f * 0.18f * (ts * ts * (3.0f - 2.0f * ts)) * (0.5f - c);
-                float tb = std::clamp((0.25f - c) / 0.25f, 0.0f, 1.0f);
-                c += 0.22f * 0.10f * (tb * tb * (3.0f - 2.0f * tb)) * c;
-                c -= 0.20f * 0.12f * (1.0f - c) * c;
-                WORD w = static_cast<WORD>(std::clamp(c, 0.0f, 1.0f) * 65535.0f);
-                ramp.red[i] = w;
-                ramp.green[i] = w;
-                ramp.blue[i] = w;
-            }
-        }
-    } else {
-        for (int i = 0; i < 256; i++) {
-            WORD w = static_cast<WORD>(i * 257);
-            ramp.red[i] = w;
-            ramp.green[i] = w;
-            ramp.blue[i] = w;
-        }
-    }
-    s_active_d3d9_device->SetGammaRamp(0, D3DSGR_NO_CALIBRATION, &ramp);
-}
-#endif
 
 uint32_t dispatchGuestD3D9(uint32_t token,const uint32_t* args,uint32_t* argumentCount){
     uint32_t kind=(token-methodBase)/4096,method=((token-methodBase)%4096)/16;
@@ -793,16 +642,7 @@ uint32_t dispatchGuestD3D9(uint32_t token,const uint32_t* args,uint32_t* argumen
             if(s_metrics_record) s_metrics_record(frame_dur_ns);
         }
         s_last_present_ns = now_ns;
-#ifdef __ANDROID__
-        static int(*s_contrast_post)(void*) = nullptr;
-        if(!s_contrast_post) s_contrast_post = reinterpret_cast<int(*)(void*)>(resolveGraphicsCacheSymbol("nfs_contrast_regulator_post_frame"));
-        if(s_contrast_post) s_contrast_post(guestBase);
-        else {
-            static uint32_t(*s_contrast_sync)(void*) = nullptr;
-            if(!s_contrast_sync) s_contrast_sync = reinterpret_cast<uint32_t(*)(void*)>(resolveGraphicsCacheSymbol("nfs_contrast_sync_ingame"));
-            if(s_contrast_sync) s_contrast_sync(guestBase);
-        }
-#endif
+        nfsu2D3D9PlatformContrastPostFrame(guestBase);
 
         auto source=static_cast<const RECT*>(pointer(args[1])),destination=static_cast<const RECT*>(pointer(args[2]));
         auto dirty=static_cast<const RGNDATA*>(pointer(args[4]));
@@ -927,13 +767,8 @@ uint32_t dispatchGuestD3D9(uint32_t token,const uint32_t* args,uint32_t* argumen
             parameters.MultiSampleType=effectiveMultiSampleType(p[4]);
             parameters.MultiSampleQuality=effectiveMultiSampleQuality(p[5]);
             parameters.SwapEffect=static_cast<D3DSWAPEFFECT>(p[6]);parameters.hDeviceWindow=window;
-#ifdef __ANDROID__
-            parameters.Windowed=FALSE;
-            parameters.FullScreen_RefreshRateInHz=p[12];
-#else
-            parameters.Windowed=TRUE;
-            parameters.FullScreen_RefreshRateInHz=0;
-#endif
+            parameters.Windowed=nfsu2D3D9PlatformWindowed();
+            parameters.FullScreen_RefreshRateInHz=nfsu2D3D9PlatformRefreshRate(p[12]);
             parameters.EnableAutoDepthStencil=p[9];parameters.AutoDepthStencilFormat=static_cast<D3DFORMAT>(p[10]);parameters.Flags=p[11];parameters.PresentationInterval=D3DPRESENT_INTERVAL_IMMEDIATE;
             IDirect3DDevice9* device=nullptr;HRESULT status=d3d->CreateDevice(args[1],static_cast<D3DDEVTYPE>(args[2]),window,args[4],&parameters,&device);
             if (FAILED(status)) {
@@ -967,9 +802,7 @@ uint32_t dispatchGuestD3D9(uint32_t token,const uint32_t* args,uint32_t* argumen
     }
     if(kind==2){
         auto device=static_cast<IDirect3DDevice9*>(object);
-#ifdef __ANDROID__
-        s_active_d3d9_device = device;
-#endif
+        nfsu2D3D9PlatformDeviceActive(device);
         switch(method){
         case 9:{*argumentCount=2;D3DDEVICE_CREATION_PARAMETERS p{};HRESULT status=device->GetCreationParameters(&p);if(SUCCEEDED(status)){write(args[1],p.AdapterOrdinal);write(args[1]+4,p.DeviceType);write(args[1]+8,0xf0000301);write(args[1]+12,p.BehaviorFlags);}return status;}
         case 13:{*argumentCount=3;auto p=presentation(args[1]);IDirect3DSwapChain9* result=nullptr;HRESULT status=device->CreateAdditionalSwapChain(&p,&result);write(args[2],SUCCEEDED(status)?wrap(result,Kind::SwapChain):0);return status;}

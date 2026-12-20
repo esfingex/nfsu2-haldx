@@ -4,7 +4,7 @@
 #include <unistd.h>
 #include <pthread.h>
 #include <sys/resource.h>
-#include <android/log.h>
+#include "runtime_log.h"
 #include <dlfcn.h>
 #include <cstdio>
 #include <cstring>
@@ -121,7 +121,7 @@ void initTopology() {
     }
 
     s_topology_initialized = true;
-    __android_log_print(ANDROID_LOG_INFO, "NFSU2", "CPU Topology initialized: %d total cores, %d performance cores",
+    NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "NFSU2", "CPU Topology initialized: %d total cores, %d performance cores",
                         s_total_cores, s_perf_cores_count);
 }
 

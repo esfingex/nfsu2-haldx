@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // SDL scancode -> DirectInput (set-1) make code. One owner for the table:
-// runtime/linux includes this header; the guest action maps bind keyboard
+// linux/ includes this header; the guest action maps bind keyboard
 // objects by DIK, so any key the game binds must be covered here.
 #ifndef NFSU2_GUEST_DIK_H
 #define NFSU2_GUEST_DIK_H

@@ -4,7 +4,7 @@
 #include <condition_variable>
 #include <dlfcn.h>
 #include "guest_runtime.h"
-#include "android_resolution.h"
+#include "render_resolution.h"
 #include "guest_memory.h"
 #include "guest_heap.h"
 #include "runtime_log.h"
@@ -13,10 +13,8 @@
 #include "performance_tuner.h"
 #include "nfs_widescreen.h"
 #include "audio_watchdog.h"
-#if defined(__ANDROID__) || defined(NFS_D3D9_BACKEND)
+#ifdef NFS_D3D9_BACKEND
 #include "d3d9_bridge.h"
-#include "adpf_manager.h"
-#include "audio_watchdog.h"
 #endif
 #include <array>
 #include <vector>
@@ -40,11 +38,9 @@
 #include <sys/stat.h>
 #include <cerrno>
 #include <deque>
-#ifdef __ANDROID__
-#include <aaudio/AAudio.h>
-#include <android_native_app_glue.h>
-#include <jni.h>
-#endif
+#include <strings.h>
+#include "platform_headers.h"
+#include "guest_runtime_platform.inc"
 extern "C" {
 #include "recomp_types.h"
 #include "pe_format.h"
@@ -369,7 +365,7 @@ void heapSize() { ret(heaps->size(arg(0),arg(2)),3); }
 void heapDestroy() { ret(heaps->destroy(arg(0)),1); }
 void getProcessHeap() { ret(GuestHeaps::process,0); }
 void getProcAddress();
-#if defined(__ANDROID__) || defined(NFS_D3D9_BACKEND)
+#ifdef NFS_D3D9_BACKEND
 uint32_t d3dToken{};
 void direct3DCreate(){ret(createGuestD3D9(arg(0)),1);}
 void freeD3DGuest(uint32_t address){heaps->free(GuestHeaps::process,address);}
@@ -393,14 +389,9 @@ void d3dDispatch(){
         static bool s_adpf_inited=false;
         if(!s_adpf_inited){
             s_adpf_inited=true;
-            unsigned initial_fps = frameLimit.load(std::memory_order_relaxed);
-#ifdef __ANDROID__
-            nfs_adpf_init(initial_fps > 0 ? initial_fps : 120);
-#else
-            (void)initial_fps;
-#endif
+            platformAdpfInit(frameLimit.load(std::memory_order_relaxed));
         }
-        nfs_adpf_end_frame();
+        platformAdpfEndFrame();
         nfs_widescreen_apply_frame_rate();
         static void (*s_roam_tick)()=nullptr;
         static bool s_roam_checked = false;
@@ -455,7 +446,7 @@ void d3dDispatch(){
             lastPresentMs=steadyMs();
             serviceGuestSound();
         }
-        nfs_adpf_begin_frame();
+        platformAdpfBeginFrame();
         static int s_profile_bridge = -1;
         if(s_profile_bridge < 0){
             s_profile_bridge = (std::getenv("NFSU2_PROFILE_BRIDGE") != nullptr) ? 1 : 0;
@@ -563,9 +554,7 @@ static void writeNativeHaltLog(const std::string& dump) {
             // Keep synthetic clock alive if audio stream is running so DirectSound calls don't block
             if(!guestPaused.load(std::memory_order_relaxed)){
                 nfs_audio_watchdog::serviceSyntheticClock(soundMixer);
-                if(nfs_audio_watchdog::isCallbackStalled()&&nfs_audio_watchdog::canAttemptReconnect()){
-                    soundStreamRestartPending.store(true,std::memory_order_release);
-                }
+                platformAudioStallTick(guestPaused.load(std::memory_order_relaxed));
             }
             int64_t last=lastPresentMs.load(),idle=steadyMs()-last;
             static const int64_t stallLimit = [] {
@@ -573,11 +562,7 @@ static void writeNativeHaltLog(const std::string& dump) {
                 if (env != nullptr && env[0] != '\0') {
                     return static_cast<int64_t>(std::strtoll(env, nullptr, 10));
                 }
-#ifdef __ANDROID__
-                return static_cast<int64_t>(4000);
-#else
-                return static_cast<int64_t>(60000);
-#endif
+                return platformStallLimitMs();
             }();
             if(guestPaused.load()||idle<stallLimit||reportedFor==last)continue;
             reportedFor=last;
@@ -656,7 +641,7 @@ recomp_func_t resolveFunction(const std::string& dll, const std::string& name) {
     if(dll=="dsound.dll"&&(name=="#1"||name=="DirectSoundCreate"))return directSoundCreate;
     if(dll=="dinput8.dll"&&name=="DirectInput8Create")return directInputCreate;
     if(dll=="gdi32.dll"&&name=="DeleteObject")return deleteGdiObject;
-#if defined(__ANDROID__) || defined(NFS_D3D9_BACKEND)
+#ifdef NFS_D3D9_BACKEND
     if(dll=="d3d9.dll"&&name=="Direct3DCreate9")return direct3DCreate;
 #endif
     if(dll=="advapi32.dll"&&name=="RegOpenKeyA")return regOpenKeyA;
@@ -1082,7 +1067,7 @@ extern "C" recomp_func_t recomp_lookup_import(uint32_t va) {
     if(va>=soundMethodBase+0x1000&&va<soundMethodBase+0x3000&&!(va%16)){soundToken=va;return soundDispatch;}
     if(va>=inputMethodBase+0x1000&&va<inputMethodBase+0x6000&&!(va%16)){inputToken=va;return inputDispatch;}  // kinds 1-5: DirectInput, keyboard, mouse, gamepad, effect
     if(va>=ddrawMethodBase+0x1000&&va<ddrawMethodBase+0x3000&&!(va%16)){ddrawToken=va;return ddrawDispatch;}
-#if defined(__ANDROID__) || defined(NFS_D3D9_BACKEND)
+#ifdef NFS_D3D9_BACKEND
     if(va>=0x7e001000u&&va<0x7e010000u&&!(va%16)){d3dToken=va;return d3dDispatch;}
 #endif
     if (va<importBase || (va-importBase)%16) return nullptr;
@@ -1119,7 +1104,7 @@ extern "C" void recomp_unimpl(uint32_t va,const char* what) {
     throw GuestStop("Instruction unsupported at "+hex(va)+": "+what);
 }
 extern "C" void recomp_dump_trace(const char*) {}
-std::array<AndroidRenderMode,6> guestRenderModes{};
+std::array<GuestRenderMode,6> guestRenderModes{};
 uint32_t guestActiveResolutionSlot=0;
 bool firstGameResolution=true;
 static std::atomic<bool> s_regionAllowAll{false};
@@ -1129,8 +1114,8 @@ extern "C" int nfs_region_allow_all(){
     // the caller removes its pushed car-id argument as usual.
     g_eax=1u; g_esp+=4u; return 1;
 }
-void configureAndroidResolutionModes(){
-    guestRenderModes=androidRenderModes(displayWidth.load(),displayHeight.load(),renderWidth.load(),renderHeight.load(),guestActiveResolutionSlot);
+void configureGuestResolutionModes(){
+    guestRenderModes=guestRenderModesForDisplay(displayWidth.load(),displayHeight.load(),renderWidth.load(),renderHeight.load(),guestActiveResolutionSlot);
     const uint32_t labels[]={0x78fa1c,0x78fa14,0x78fa08,0x78f9fc,0x78f9f0,0x78f9e4};
     const char* original[]={"640x480","800x600","1024x768","1280x960","1280x1024","1600x1200"};
     for(unsigned i=0;i<6;++i){
@@ -1146,7 +1131,7 @@ void configureAndroidResolutionModes(){
     }
     write32(0x870d1c,guestActiveResolutionSlot);
 }
-extern "C" int nfs_android_resolution(){
+extern "C" int nfs_guest_resolution(){
     uint32_t width=renderWidth.load(),height=renderHeight.load();if(!width||!height)return 0;
     // Prime the game's resolution slot once with the requested backbuffer;
     // later queries use the slot the game/player actually selected.
@@ -1170,12 +1155,7 @@ std::string connectGuestRuntime(const char* executable) {
     State original; original.save();
     try {
         stopRequested=false;
-        // Interactive Android sessions stop through lifecycle cancellation.
-#ifdef __ANDROID__
-        bootDeadline=std::chrono::steady_clock::time_point::max();
-#else
-        bootDeadline=std::chrono::steady_clock::now()+std::chrono::minutes(5);
-#endif
+        bootDeadline=platformBootDeadline();
         recomp_yield_hook=checkGuestProgress;
         memory=std::make_unique<GuestMemory>();
         hostGameRoot=std::string(executable); hostGameRoot=hostGameRoot.substr(0,hostGameRoot.find_last_of('/'));
@@ -1187,7 +1167,7 @@ std::string connectGuestRuntime(const char* executable) {
         testGuestHeaps(*memory);
         NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Guest heaps passed ownership, realloc preservation, zero tail, in-place failure and reuse checks");
         heaps=std::make_unique<GuestHeaps>(*memory);
-#if defined(__ANDROID__) || defined(NFS_D3D9_BACKEND)
+#ifdef NFS_D3D9_BACKEND
         configureD3D9Bridge(memory->base(),allocate,freeD3DGuest);
 #endif
         loadImage(executable);
@@ -1301,7 +1281,7 @@ std::string connectGuestRuntime(const char* executable) {
             NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Widescreen disabled: original 4:3 geometry");
         }
         applyExtraOptions(hostGameRoot.c_str());
-        if(renderWidth.load()&&renderHeight.load())configureAndroidResolutionModes();
+        if(renderWidth.load()&&renderHeight.load())configureGuestResolutionModes();
         memory->commit(stackBase,stackSize); memory->commit(tib,0x1000);
         State fresh; fresh.esp=stackBase+stackSize-64; fresh.fs=tib; fresh.load();
         write32(tib,0xffffffff); write32(tib+4,stackBase+stackSize); write32(tib+8,stackBase); write32(tib+0x18,tib);
@@ -1328,7 +1308,7 @@ std::string connectGuestRuntime(const char* executable) {
         NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Entering actual lifted CRT entry %08x",entry);
         uint32_t result=callGuest(entry,{});
         joinGuestThreads(guard);machineLease=nullptr;shutdownGuestSound();
-#if defined(__ANDROID__) || defined(NFS_D3D9_BACKEND)
+#ifdef NFS_D3D9_BACKEND
         shutdownD3D9Bridge();
 #endif
         original.load();
@@ -1336,7 +1316,7 @@ std::string connectGuestRuntime(const char* executable) {
     } catch (const std::exception& e) {
         NFS_RUNTIME_LOG(ANDROID_LOG_WARN,"NFSU2","Guest integration boundary: %s",e.what());
         joinGuestThreads(guard);machineLease=nullptr;shutdownGuestSound();
-#if defined(__ANDROID__) || defined(NFS_D3D9_BACKEND)
+#ifdef NFS_D3D9_BACKEND
         shutdownD3D9Bridge();
 #endif
         original.load();
@@ -1353,26 +1333,7 @@ void setGuestPaused(bool paused) {
     // disconnects paused streams during screen recording route changes.
     // On resume, if the stream became disconnected, we close and restart it.
     bool previous = guestPaused.exchange(paused);
-#ifdef __ANDROID__
-    if (previous != paused && soundStream && !paused) {
-        aaudio_stream_state_t state = AAudioStream_getState(soundStream);
-        if (state == AAUDIO_STREAM_STATE_DISCONNECTED || state == AAUDIO_STREAM_STATE_CLOSING ||
-            state == AAUDIO_STREAM_STATE_CLOSED) {
-            NFS_RUNTIME_LOG(ANDROID_LOG_WARN, "NFSU2",
-                            "AAudio stream disconnected while paused, recreating stream...");
-            restartSoundStreamOnly();
-        } else {
-            aaudio_result_t status = AAudioStream_requestStart(soundStream);
-            if (status != AAUDIO_OK && status != AAUDIO_ERROR_INVALID_STATE) {
-                NFS_RUNTIME_LOG(ANDROID_LOG_WARN, "NFSU2",
-                                "AAudio resume failed: %d, recreating stream", int(status));
-                restartSoundStreamOnly();
-            }
-        }
-    }
-#else
-    (void)previous;
-#endif
+    platformAudioOnPauseChanged(previous, paused);
 }
 bool guestDrivingControls() {return inputDrivingMode.load();}
 void setGuestPad(const float axes[6],uint32_t buttons,int hatX,int hatY){
@@ -1397,7 +1358,7 @@ void setGuestResolution(unsigned width,unsigned height){
     std::lock_guard<MachineMutex> lock(machine);if(memory)return;
     if(width<320||height<240||width>8192||height>8192){renderWidth=renderHeight=0;return;}
     renderWidth=width;renderHeight=height;
-#if defined(__ANDROID__) || defined(NFS_D3D9_BACKEND)
+#ifdef NFS_D3D9_BACKEND
     setD3D9RenderSize(width,height);
 #endif
     const char* dd=std::getenv("NFSU2_DRAW_DISTANCE");
@@ -1410,10 +1371,8 @@ void setGuestResolution(unsigned width,unsigned height){
 void setGuestFrameLimit(unsigned framesPerSecond){
     frameLimit=(framesPerSecond>=30&&framesPerSecond<=240)?framesPerSecond:0;
     nfs_widescreen_set_frame_rate(frameLimit.load());
-#ifdef __ANDROID__
-    nfs_adpf_init(frameLimit.load() > 0 ? frameLimit.load() : 120);
-#endif
-    NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Android frame limit %u FPS (0 means uncapped)",frameLimit.load());
+    platformAdpfInit(frameLimit.load());
+    NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Frame limit %u FPS (0 means uncapped)",frameLimit.load());
 }
 void setGuestKey(unsigned scan,bool down){if(scan>=256)return;forceInputGate();std::lock_guard<std::mutex> lock(inputMutex);if(bool(inputKeys[scan])==down)return;inputKeys[scan]=down?0x80:0;if(loggedActionScan(scan))inputActionLog("host scan=%02x down=%d",scan,down?1:0);recordInputKey(scan,down);enqueueGuestKey(scan,down);
     if(down&&inputDrivingMode.load()&&!inputUnitTestActive&&guestOverlayKind.load()==0){
@@ -1469,5 +1428,5 @@ void setGuestAudioMuted(bool muted) {
     guestAudioMuted.store(muted, std::memory_order_release);
 }
 void requestGuestAudioRestart() {
-    soundStreamRestartPending.store(true, std::memory_order_release);
+    platformAudioRequestRestart();
 }

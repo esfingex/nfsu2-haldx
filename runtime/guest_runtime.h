@@ -48,6 +48,4 @@ void guestOverlaySendCommand(int command);
 /** Input-gate diagnostics live in the buffered-delivery log (guest thread):
  *  host-thread guest probes are unsafe (no machine lease) and were removed. */
 extern "C" void guest_post_window_activation();
-struct android_app;
-android_app* getActiveAndroidApp();
 

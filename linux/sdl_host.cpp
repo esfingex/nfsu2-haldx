@@ -14,7 +14,7 @@
 
 #include "d3d9_bridge.h"
 #include "guest_runtime.h"
-#include "linux/anative_window.h"
+#include "anative_window.h"
 
 namespace {
 

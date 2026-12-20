@@ -8,7 +8,6 @@
 #include <string>
 #include <sys/stat.h>
 #include <dlfcn.h>
-#include <android/log.h>
 
 typedef int (*pfn_extra_init)(const char*, int, int);
 typedef size_t (*pfn_extra_count)();

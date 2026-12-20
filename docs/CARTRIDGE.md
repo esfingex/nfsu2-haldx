@@ -39,7 +39,7 @@ The cartridge loaded through `haldx-console` is headless: it runs the real
 CRT, the guest threads and the registry/file HLE, and stops at the D3D9
 boundary (`HLE pending: d3d9.dll!Direct3DCreate9`) because the D3D9 bridge is
 only compiled into the player. The interactive path is the Linux player
-(`apps/player`, SDL3 + DXVK Native), which links the same runtime with the
+(`linux/player`, SDL3 + DXVK Native), which links the same runtime with the
 D3D9 → DXVK Native bridge enabled.
 
 ## Game root

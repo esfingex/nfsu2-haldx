@@ -7,7 +7,7 @@
 #include <d3d9.h>
 
 #include "d3d9_bridge.h"
-#include "linux/anative_window.h"
+#include "anative_window.h"
 
 namespace {
 ANativeWindow* g_window = nullptr;

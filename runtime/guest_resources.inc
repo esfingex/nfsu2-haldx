@@ -1,11 +1,7 @@
 // SPDX-License-Identifier: MIT
+#include "guest_resources_platform.inc"
 static bool rustResourcesEnabled(){
-#ifdef __ANDROID__
-    return true;
-#else
-    const char* env=std::getenv("NFSU2_USE_RUST_RESOURCES");
-    return env!=nullptr&&env[0]=='1';
-#endif
+    return platformRustResourcesEnabled();
 }
 
 struct ResourceRecord {uint32_t address,size;};

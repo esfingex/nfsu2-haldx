@@ -6,7 +6,11 @@ reference implementation (MIT) and adapted to build headless on Linux.
 - `guest_runtime.cpp` owns the guest memory, PE load, dispatch, HLE and the
   NFSU2 boot sequence.
 - `*.inc` are the HLE modules included into that translation unit.
-- `linux/` has the headless stubs and the non-Android `<android/log.h>` shim.
+- Platform sources are selected from `../linux/` (active) or `../android/`
+  (isolated); `runtime/` itself contains no platform-specific branches.
+- `linux/compat/android/log.h` is the non-Android `<android/log.h>` shim.
+- `input_mapping.{h,cpp}` is the shared input-remap model; platform UIs live
+  under `linux/input_mapper/` and (future) `android/input_mapper/`.
 
 The lifted C itself lives in `../gen/` (gitignored). This directory is the
 runtime source that will be split into a generic `haldx` runtime and an

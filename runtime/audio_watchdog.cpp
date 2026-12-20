@@ -5,7 +5,6 @@
 #include <chrono>
 #include <algorithm>
 #include <pthread.h>
-#include <android/log.h>
 
 namespace nfs_audio_watchdog {
 

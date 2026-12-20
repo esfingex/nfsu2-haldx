@@ -22,47 +22,10 @@ constexpr uint32_t socketError=0xffffffffu,invalidSocket=0xffffffffu;
 constexpr uint32_t wsaEinval=10022,wsaEwouldblock=10035,wsaEnotsock=10038,wsaEfault=10014,wsaEmsgsize=10040,
     wsaEtimedout=10060,wsaEafnosupport=10047,wsaNotinitialised=10093,wsaHostNotFound=11001,wsaNoData=11004;
 constexpr char localHostName[]="nfsu2-android";
+#include "guest_network_platform.inc"
 static std::string nfs_fetch_news_payload() {
-#ifdef __ANDROID__
-    android_app* app = getActiveAndroidApp();
-    if (app && app->activity && app->activity->vm) {
-        JNIEnv* env = nullptr;
-        bool detached = false;
-        if (app->activity->vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK) {
-            if (app->activity->vm->AttachCurrentThread(&env, nullptr) == JNI_OK) {
-                detached = true;
-            }
-        }
-        if (env) {
-            jclass cls = app->activity->clazz ? env->GetObjectClass(app->activity->clazz) : nullptr;
-            if (!cls) {
-                cls = env->FindClass("io/mininxd/nfsu2/GameActivity");
-            }
-            if (cls) {
-                jmethodID mid = env->GetStaticMethodID(cls, "fetchNewsContent", "()Ljava/lang/String;");
-                if (mid) {
-                    jstring jstr = static_cast<jstring>(env->CallStaticObjectMethod(cls, mid));
-                    if (jstr) {
-                        const char* utf = env->GetStringUTFChars(jstr, nullptr);
-                        std::string res(utf ? utf : "");
-                        if (utf) env->ReleaseStringUTFChars(jstr, utf);
-                        env->DeleteLocalRef(jstr);
-                        env->DeleteLocalRef(cls);
-                        if (env->ExceptionCheck()) { env->ExceptionClear(); }
-                        if (detached) app->activity->vm->DetachCurrentThread();
-                        if (!res.empty()) return res;
-                    }
-                }
-                env->DeleteLocalRef(cls);
-            }
-            if (env->ExceptionCheck()) {
-                env->ExceptionDescribe();
-                env->ExceptionClear();
-            }
-            if (detached) app->activity->vm->DetachCurrentThread();
-        }
-    }
-#endif
+    const std::string jniPayload = platformFetchNewsPayload();
+    if (!jniPayload.empty()) return jniPayload;
     return " %{START CMD=news TITLE=\"NFSU2 Revived Core\" BTN1=\"OK\" BTN1-GOTO=\"$exit=0\" %}\r\n"
            "Welcome to Need for Speed Underground 2 Revived.\r\n\r\n"
            "Engine Architecture & Core:\r\n"

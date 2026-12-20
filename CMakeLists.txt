@@ -41,6 +41,19 @@ if(EXISTS "${NFSU2_GEN_DIR}/recomp_funcs.h" AND EXISTS "${NFSU2_PCRECOMP}/runtim
 endif()
 option(NFSU2_WITH_RUNTIME "Compile the lifted C and the guest runtime into the cartridge" ${NFSU2_RUNTIME_DEFAULT})
 
+# Platform source tree selection. Linux is the active target in this pass;
+# Android platform sources live under android/ and are kept for a later build.
+set(NFSU2_PLATFORM "linux" CACHE STRING "Platform source tree (linux)")
+if(NOT NFSU2_PLATFORM STREQUAL "linux")
+    message(FATAL_ERROR "NFSU2_PLATFORM='${NFSU2_PLATFORM}' is not wired yet; use linux (android/ sources are isolated for the future port)")
+endif()
+set(NFSU2_PLATFORM_DIR "${CMAKE_CURRENT_SOURCE_DIR}/${NFSU2_PLATFORM}")
+set(NFSU2_PLATFORM_INCLUDE_DIRS
+    "${NFSU2_PLATFORM_DIR}"
+    "${NFSU2_PLATFORM_DIR}/platform"
+    "${NFSU2_PLATFORM_DIR}/compat"
+)
+
 add_library(nfsu2_cartridge SHARED src/cartridge.cpp)
 target_link_libraries(nfsu2_cartridge PRIVATE haldx::haldx)
 
@@ -86,11 +99,12 @@ if(NFSU2_WITH_RUNTIME)
         runtime/audio_watchdog.cpp
         runtime/overrides.c
         runtime/widescreen.c
-        runtime/linux/headless_stubs.cpp
+        "${NFSU2_PLATFORM_DIR}/headless_stubs.cpp"
+        "${NFSU2_PLATFORM_DIR}/platform/overrides_linux.c"
     )
     target_include_directories(nfsu2_runtime PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/runtime"
-        "${CMAKE_CURRENT_SOURCE_DIR}/runtime/linux/compat"
+        ${NFSU2_PLATFORM_INCLUDE_DIRS}
         "${NFSU2_PCRECOMP}/runtime/recomp32"
         "${NFSU2_PCRECOMP}/runtime/win32hle"
         "${NFSU2_GEN_DIR}"
@@ -140,33 +154,38 @@ if(NFSU2_WITH_RUNTIME AND NFSU2_BUILD_PLAYER AND UNIX AND NOT APPLE)
             "Run scripts/prepare_dxvk.sh <dxvk-native.tar.gz>.")
     else()
         add_executable(nfsu2-input
-            apps/input_mapper/main.cpp
+            "${NFSU2_PLATFORM_DIR}/input_mapper/main.cpp"
+            runtime/input_mapping.cpp
         )
-        target_include_directories(nfsu2-input PRIVATE ${SDL3_INCLUDE_DIRS})
+        target_include_directories(nfsu2-input PRIVATE
+            "${CMAKE_CURRENT_SOURCE_DIR}/runtime"
+            ${SDL3_INCLUDE_DIRS}
+        )
         target_link_directories(nfsu2-input PRIVATE ${SDL3_LIBRARY_DIRS})
         target_link_libraries(nfsu2-input PRIVATE ${SDL3_LIBRARIES})
 
         add_executable(nfsu2-player
-            apps/player/main.cpp
-            apps/player/player_config.cpp
-            runtime/linux/sdl3_host.cpp
-            runtime/linux/sdl_audio.cpp
-            runtime/linux/dxvk_window.cpp
+            "${NFSU2_PLATFORM_DIR}/player/main.cpp"
+            "${NFSU2_PLATFORM_DIR}/player/player_config.cpp"
+            "${NFSU2_PLATFORM_DIR}/sdl3_host.cpp"
+            "${NFSU2_PLATFORM_DIR}/sdl_audio.cpp"
+            "${NFSU2_PLATFORM_DIR}/dxvk_window.cpp"
+            "${NFSU2_PLATFORM_DIR}/platform/d3d9_platform.cpp"
+            "${NFSU2_PLATFORM_DIR}/platform/overrides_linux.c"
             runtime/d3d9/d3d9_bridge.cpp
             runtime/guest_runtime.cpp
             runtime/performance_tuner.cpp
             runtime/audio_watchdog.cpp
             runtime/overrides.c
-            runtime/linux/headless_stubs.cpp
-            runtime/linux/adpf_stub.cpp
+            "${NFSU2_PLATFORM_DIR}/headless_stubs.cpp"
+            "${NFSU2_PLATFORM_DIR}/adpf_stub.cpp"
             runtime/widescreen.c
             $<TARGET_OBJECTS:nfsu2_guest>
         )
         target_include_directories(nfsu2-player PRIVATE
             "${CMAKE_CURRENT_SOURCE_DIR}/runtime"
             "${CMAKE_CURRENT_SOURCE_DIR}/runtime/d3d9"
-            "${CMAKE_CURRENT_SOURCE_DIR}/runtime/linux"
-            "${CMAKE_CURRENT_SOURCE_DIR}/runtime/linux/compat"
+            ${NFSU2_PLATFORM_INCLUDE_DIRS}
             "${DXVK_NATIVE_ROOT}/usr/include/dxvk"
             "${NFSU2_PCRECOMP}/runtime/recomp32"
             "${NFSU2_PCRECOMP}/runtime/win32hle"

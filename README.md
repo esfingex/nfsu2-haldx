@@ -17,9 +17,10 @@ este repositorio; el HLE genérico está pendiente de separarse hacia `haldx`.
 > Huecos conocidos: la pausa/mapa/mensajes del juego en el mundo libre
 > (Escape/Tab/M) ya muestran pantallas FEng nativas desde el hilo invitado
 > (`UI_PauseOptionsMain`, `UI_InGame_WorldMap`, `UI_SMS_Mailbox`) con action
-> map de menú y listener FEng; la  endurece su
-> cierre/reapertura (soft-hide sin `0x5379A0`) y el shutdown D3D9. Falta la
-> QA manual de reapertura repetida y la navegación interna de submenús FEng
+> map de menú y listener FEng; las milestones 2026-12-20_1/_2 endurecen el
+> cierre nativo de pausa/mapa/SMS (hide FEng sin tocar la help bar compartida),
+> el shutdown D3D9 y la reapertura de SMS. Falta la QA manual de reapertura
+> repetida y la navegación interna de submenús FEng
 > (ver `docs/ROADMAP.md` y B14). Existe un fallback de pausa del
 > lado del host (solo Escape) aparcado en la rama `respaldo-pausa-host`.
 > Reflejos (B3) y entrada al garaje (B4) sin reverificar. El HLE genérico

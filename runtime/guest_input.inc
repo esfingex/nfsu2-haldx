@@ -521,6 +521,14 @@ inline void engageWorldInteraction(){
                 r32(0x86345Cu),r32(0x863460u),r32(0x863464u),r32(0x863468u),r32(0x863470u),
                 r8(0x86347Cu),r8(0x86347Du),r8(0x86347Eu),r8(0x85B940u),r32(0x85B948u),
                 r8(0x836350u),r8(0x836351u),r32(0x83634Cu),r32(0x8654A4u),r32(0x8650B8u));
+            if(const uint32_t trig=r32(0x863464u);trig&&memory->readable(trig,0xa4)){
+                inputActionLog("engage trigger=%08x b8=%08x b20=%08x b38=%08x b50=%02x b51=%02x b74=%08x b7f=%02x b9c=%02x b9d=%02x",
+                    trig,r32(trig+0x8u),r32(trig+0x20u),r32(trig+0x38u),
+                    r8(trig+0x50u),r8(trig+0x51u),r32(trig+0x74u),
+                    r8(trig+0x7fu),r8(trig+0x9cu),r8(trig+0x9du));
+            }
+            inputActionLog("engage manager 862838=%u 86283c=%u 838441=%02x",
+                r32(0x862838u),r32(0x86283Cu),r8(0x838441u));
             std::vector<uint32_t> nodes;overlayCollectAllNodes(nodes);
             if(nodes.empty())inputActionLog("engage nodes none");
             for(size_t i=0;i<nodes.size()&&i<24;++i){

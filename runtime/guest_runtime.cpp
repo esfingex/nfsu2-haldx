@@ -452,6 +452,8 @@ void d3dDispatch(){
                 static uint32_t perfFrames=0,perfSlow16=0,perfSlow33=0;
                 static double perfMaxMs=0;
                 static auto perfLastFrame=std::chrono::steady_clock::now();
+                static std::chrono::nanoseconds perfLastBridge=bridgeTime,perfLastPresent=presentTime;
+                static uint64_t perfLastCalls=bridgeCalls;
                 const auto nowFrame=std::chrono::steady_clock::now();
                 const double frameMs=std::chrono::duration<double,std::milli>(nowFrame-perfLastFrame).count();
                 perfLastFrame=nowFrame;
@@ -462,10 +464,15 @@ void d3dDispatch(){
                 const double elapsedMs=std::chrono::duration<double,std::milli>(nowFrame-perfWindowStart).count();
                 if(elapsedMs>=3000.0){
                     const double fps=perfFrames*1000.0/elapsedMs;
-                    runtimeTelemetryLog("perf fps=%.1f frames=%u avg_ms=%.2f max_ms=%.2f slow16=%u slow33=%u render=%ux%u display=%ux%u",
+                    const double bridgeMs=std::chrono::duration<double,std::milli>(bridgeTime-perfLastBridge).count()/perfFrames;
+                    const double presentMs=std::chrono::duration<double,std::milli>(presentTime-perfLastPresent).count()/perfFrames;
+                    const double callsPerFrame=double(bridgeCalls-perfLastCalls)/perfFrames;
+                    runtimeTelemetryLog("perf fps=%.1f frames=%u avg_ms=%.2f max_ms=%.2f slow16=%u slow33=%u render=%ux%u display=%ux%u d3d_ms=%.2f present_ms=%.2f calls=%.0f",
                         fps,perfFrames,elapsedMs/perfFrames,perfMaxMs,perfSlow16,perfSlow33,
-                        renderWidth.load(),renderHeight.load(),displayWidth.load(),displayHeight.load());
+                        renderWidth.load(),renderHeight.load(),displayWidth.load(),displayHeight.load(),
+                        bridgeMs,presentMs,callsPerFrame);
                     perfWindowStart=nowFrame;perfFrames=0;perfSlow16=0;perfSlow33=0;perfMaxMs=0;
+                    perfLastBridge=bridgeTime;perfLastPresent=presentTime;perfLastCalls=bridgeCalls;
                 }
             }
             static FramePacer pacer;

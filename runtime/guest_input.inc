@@ -497,17 +497,19 @@ inline void openPauseOverlay(){
     }
 }
 // Engage world interaction (UI_EngageShopDialog / garage prompt). The world
-// trigger code updates 0x863444/0x86344c while the player is near a shop or
-// garage, but the frontend overlay action that normally calls 0x499640 is not
-// registered in this runtime. Call the native engage state machine on the
-// guest thread when the host presses Enter in driving mode; it is a no-op
-// when no trigger is active.
+// trigger code updates the current trigger at manager+0x8724 (0x863464) while
+// the player is near a shop or garage, and the native UI command 0x602D42
+// validates it with the 0x513110 gate (via 0x5278F0) then snapshots the manager
+// fields into the active copies with 0x500B00 before the Engage action handler
+// calls 0x499640. In this runtime the FEng action listener that delivers that
+// command is not wired, so mirror the same native steps on the guest thread
+// when the host presses Enter in driving mode, then invoke 0x499640.
 inline void engageWorldInteraction(){
     if(!memory)return;
     auto r32=[&](uint32_t a)->uint32_t{return memory->readable(a,4)?read32(a):0u;};
     auto r8=[&](uint32_t a)->unsigned{return memory->readable(a,1)?unsigned(*static_cast<uint8_t*>(ptr(a,1))):0u;};
-    const uint32_t active=r32(0x863444u);
-    const uint32_t trigger=r32(0x86344Cu);
+    uint32_t active=r32(0x863444u);
+    uint32_t trigger=r32(0x86344Cu);
     const bool dialog=overlayNodeExists(0x78F910u)||overlayNodeExists(0x78F928u)||overlayNodeExists(0x78F8F4u);
     inputActionLog("engage enter active=%08x trigger=%08x dialog=%d",active,trigger,dialog?1:0);
     {
@@ -527,8 +529,14 @@ inline void engageWorldInteraction(){
                     r8(trig+0x50u),r8(trig+0x51u),r32(trig+0x74u),
                     r8(trig+0x7fu),r8(trig+0x9cu),r8(trig+0x9du));
             }
-            inputActionLog("engage manager 862838=%u 86283c=%u 838441=%02x",
-                r32(0x862838u),r32(0x86283Cu),r8(0x838441u));
+            inputActionLog("engage manager 862838=%u 86283c=%u 838441=%02x m138=%02x",
+                r32(0x862838u),r32(0x86283Cu),r8(0x838441u),r8(0x85AD40u+0x7138u));
+            const uint32_t gates=std::min<uint32_t>(r32(0x86283Cu),12u);
+            for(uint32_t i=0;i<gates;++i){
+                const uint32_t e=0x862840u+i*8u,h=r32(e),f=r32(e+4u);
+                inputActionLog("engage gate %u hash=%08x b4=%02x b5=%02x b6=%02x b7=%02x",
+                    i,h,f&0xffu,(f>>8)&0xffu,(f>>16)&0xffu,(f>>24)&0xffu);
+            }
             std::vector<uint32_t> nodes;overlayCollectAllNodes(nodes);
             if(nodes.empty())inputActionLog("engage nodes none");
             for(size_t i=0;i<nodes.size()&&i<24;++i){
@@ -546,6 +554,28 @@ inline void engageWorldInteraction(){
                 text[n]=0;
                 inputActionLog("engage node=%08x name=%s",node,text);
             }
+        }
+    }
+    if(!active&&trigger){
+        // Native gate used by the world trigger manager (0x513110). If the
+        // shop trigger is valid, snapshot the current manager state into the
+        // active copies exactly as 0x500B00 does and mark the interaction flag
+        // (manager+0x7138) like the native 0x602D42 command.
+        unsigned accepted=0;
+        const unsigned savedEcx=g_ecx;
+        g_ecx=0x0085AD40u;
+        try{accepted=callGuest(0x513110u,{trigger});}
+        catch(...){g_ecx=savedEcx;throw;}
+        g_ecx=savedEcx;
+        inputActionLog("engage activate gate=%u flag=%02x",accepted,r8(0x85AD40u+0x7138u));
+        if(accepted){
+            if(memory->writable(0x85AD40u+0x7138u,1))*static_cast<uint8_t*>(ptr(0x85AD40u+0x7138u,1))=1;
+            g_ecx=0x0085AD40u;
+            try{callGuest(0x500B00u,{});}
+            catch(...){g_ecx=savedEcx;throw;}
+            g_ecx=savedEcx;
+            active=r32(0x863444u);trigger=r32(0x86344Cu);
+            inputActionLog("engage activate active=%08x trigger=%08x",active,trigger);
         }
     }
     if(!active||!trigger)return;

@@ -313,15 +313,15 @@ inline void overlayHidePauseKnownScreens(){
                        0x799DC4u,0x790444u,0x790458u,0x799DB0u})
         if(overlayNodeExists(name))hideOverlayScreen(name);
 }
-inline uint32_t s_pauseInstance=0;
 inline bool s_pauseHadPreRaceSlot=false;
 inline uint32_t s_pauseListener=0;
 inline uint32_t s_pausePrevListenerScreen=0;
-inline void attachOverlayListener(uint32_t screenName,const char* label){
-    if(!memory->readable(0x8650B8u,4))return;
-    const uint32_t listener=read32(0x8650B8u);
-    if(!listener||!memory->readable(listener+0x8Cu,4))return;
+inline uint32_t s_pauseScreen=0;
+inline uint32_t attachOverlayListener(uint32_t screenName,const char* label){
     uint32_t screen=0;
+    if(!memory->readable(0x8650B8u,4))return 0;
+    const uint32_t listener=read32(0x8650B8u);
+    if(!listener||!memory->readable(listener+0x8Cu,4))return 0;
     try{screen=callGuest(0x52CEF0u,{screenName},4);}catch(...){screen=0;}
     if(!s_pauseListener||s_pauseListener!=listener){
         if(s_pauseListener&&memory->readable(s_pauseListener+0x8Cu,4))
@@ -331,6 +331,7 @@ inline void attachOverlayListener(uint32_t screenName,const char* label){
     }
     if(screen)write32(listener+0x8Cu,screen);
     inputActionLog("overlay %s listener=%08x prev=%08x screen=%08x",label,listener,s_pausePrevListenerScreen,screen);
+    return screen;
 }
 inline void ensureOverlayScreenAtFront(uint32_t name){
     if(!overlayNodeExists(name))
@@ -377,6 +378,15 @@ inline void maintainOverlayLayer(){
         return;
     }
     if(kind==1){
+        // Keep the FEng input listener bound to the pause screen even if the
+        // native menu script or a submenu transition rewrites the slot.
+        if(s_pauseListener&&s_pauseScreen&&memory->readable(s_pauseListener+0x8Cu,4)){
+            const uint32_t current=read32(s_pauseListener+0x8Cu);
+            if(current!=s_pauseScreen){
+                write32(s_pauseListener+0x8Cu,s_pauseScreen);
+                inputActionLog("overlay pause listener restore %08x -> %08x",current,s_pauseScreen);
+            }
+        }
         // UI_Pause.fng (0x79070C) is the root pause menu. The options screens
         // (UI_PauseOptionsMain/UI_PauseOptions/UI_Options*) are native submenus
         // opened from it. Keep root -> submenus -> help bar above the HUD.
@@ -426,13 +436,7 @@ inline void closeOverlay(){
             write32(s_pauseListener+0x8Cu,s_pausePrevListenerScreen);
         s_pauseListener=0;
         s_pausePrevListenerScreen=0;
-        if(s_pauseInstance){
-            write32(s_pauseInstance+0xC,0);
-            write32(s_pauseInstance+0x10,0);
-            // Unbind the instance from the UI entry so the screen cannot be
-            // re-shown while the pause state is off; the next open rebinds it.
-            callGuest(0x50B8C0,{0x79070Cu,0u},8);
-        }
+        s_pauseScreen=0;
         switchKeyboardOverlayMap(false);
         inputActionLog("overlay close pause");
     } else if(kind==2){
@@ -460,39 +464,29 @@ inline void closeOverlay(){
 inline void openPauseOverlay(){
     overlayCollectAllNodes(s_pauseBaselineNodes);
     // Flow-6 gates UI_Pause.fng on [0x89CF48+0x21] (0x89CF69) and the
-    // mode dword 0x89CF48. The entry 0x7F81B8 has creator 0x4F4790 and
-    // name "UI_Pause.fng" at 0x79070C. Creating the screenset also adds the
-    // Atrás/Continuar help bar (UI_PC_Help_Bar.fng at 0x790000).
-    if(!s_pauseInstance||!memory->readable(s_pauseInstance,0x40)){
-        s_pauseHadPreRaceSlot=overlayNodeExists(0x794DA4u);
-        s_pauseInstance=callGuest(0x4F4790,{0x7F81B8u},4);
-        inputActionLog("overlay pause instance=%08x prerece=%d",s_pauseInstance,s_pauseHadPreRaceSlot?1:0);
-    }
-    if(s_pauseInstance){
-        // Rebind on every open: close unbinds the entry so flow-6 cannot
-        // keep showing the pause screen when the state is off.
-        callGuest(0x50B8C0,{0x79070Cu,s_pauseInstance},8);
-        write32(s_pauseInstance+0xC,1);
-        write32(s_pauseInstance+0x10,1);
-        write32(0x89CF48u,4);
-        write8(0x89CF69u,1);
-        // Show the native root pause menu. UI_Pause.fng is the main pause
-        // menu; UI_PauseOptionsMain.fng is only its options submenu, opened
-        // later by the native menu script (not at pause entry).
-        hideOverlayScreen(0x79070Cu);
-        hideOverlayScreen(0x79071Cu);
-        callGuest(0x555E80,{0x79070Cu,0u},8);
-        const bool pauseMenuPresent=overlayNodeExists(0x79070Cu);
-        ensureOverlayScreenAtFront(0x790000u);
-        // Attach the FEng listener's screen slot to the pause menu screen
-        // so action-map events reach its script. Restore the old slot on close.
-        attachOverlayListener(0x79070Cu,"pause");
-        setOverlayKind(1);
-        switchKeyboardOverlayMap(true);
-        maintainOverlayLayer();
-        inputActionLog("overlay show pause menu=%08x present=%d",0x79070Cu,pauseMenuPresent?1:0);
-    }
+    // mode dword 0x89CF48. UI_Pause.fng (0x79070C) is the root pause menu;
+    // ShowFNG (0x555E80) invokes its fngdata creator (0x4F4790) itself and
+    // wires the FNG screen/input listener. Creating a second screenset
+    // instance manually left the displayed screen without a working input
+    // listener, so arrows/Enter never reached the root menu.
+    s_pauseHadPreRaceSlot=overlayNodeExists(0x794DA4u);
+    inputActionLog("overlay pause prerece=%d",s_pauseHadPreRaceSlot?1:0);
+    write32(0x89CF48u,4);
+    write8(0x89CF69u,1);
+    hideOverlayScreen(0x79070Cu);
+    hideOverlayScreen(0x79071Cu);
+    callGuest(0x555E80,{0x79070Cu,0u},8);
+    const bool pauseMenuPresent=overlayNodeExists(0x79070Cu);
+    ensureOverlayScreenAtFront(0x790000u);
+    // Attach the FEng listener's screen slot to the displayed pause screen
+    // so action-map events reach its script. Restore the old slot on close.
+    s_pauseScreen=attachOverlayListener(0x79070Cu,"pause");
+    setOverlayKind(1);
+    switchKeyboardOverlayMap(true);
+    maintainOverlayLayer();
+    inputActionLog("overlay show pause menu=%08x present=%d screen=%08x",0x79070Cu,pauseMenuPresent?1:0,s_pauseScreen);
 }
+
 // Engage world interaction (UI_EngageShopDialog / garage prompt). The world
 // trigger code updates the current trigger at manager+0x8724 (0x863464) while
 // the player is near a shop or garage, and the native UI command 0x602D42

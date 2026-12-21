@@ -259,7 +259,7 @@ inline bool overlayPauseHasSubmenu(){
         if(!memory->readable(node,0x1Cu))continue;
         const uint32_t name=read32(node+8u);
         if(!name||!memory->readable(name,1))continue;
-        if(overlayNameEquals(name,0x79071Cu)||overlayNameEquals(name,0x790000u)||overlayNameEquals(name,0x79070Cu))continue;
+        if(overlayNameEquals(name,0x79070Cu)||overlayNameEquals(name,0x790000u))continue;
         if(overlayNodeNameStartsWith(node,"UI_Options")||
            overlayNodeNameStartsWith(node,"UI_PauseOptions")||
            overlayNodeNameStartsWith(node,"GenericDialog")||
@@ -377,16 +377,13 @@ inline void maintainOverlayLayer(){
         return;
     }
     if(kind==1){
-        // Single pause menu (UI_PauseOptionsMain.fng) plus the help bar.
-        // UI_Pause.fng is only the backdrop/title; showing both produced two
-        // overlapping menus. Keep UI_Pause.fng out of the draw list if flow-6
-        // or a leftover re-adds it. Submenus and native dialogs opened by the
-        // live menu also go above the HUD, with the help bar on top.
-        if(overlayNodeExists(0x79070Cu))hideOverlayScreen(0x79070Cu);
+        // UI_Pause.fng (0x79070C) is the root pause menu. The options screens
+        // (UI_PauseOptionsMain/UI_PauseOptions/UI_Options*) are native submenus
+        // opened from it. Keep root -> submenus -> help bar above the HUD.
         // Do not re-create the help bar when a native submenu hides it:
         // that caused Atrás/Continuar to appear late or stay stuck during
         // screen transitions. Only keep existing pause screens above the HUD.
-        orderOverlayScreens({0x79071Cu,0x78FA60u,0x78FA3Cu,0x78FA50u,0x78FA74u,
+        orderOverlayScreens({0x79070Cu,0x79071Cu,0x78FA60u,0x78FA3Cu,0x78FA50u,0x78FA74u,
                              0x78FA8Cu,0x793DCCu,0x78F380u,0x795000u,0x78FD7Cu,
                              0x790038u,0x78F2F8u,0x78FA24u,0x799E74u,0x799E54u,
                              0x799E34u,0x799E14u,0x799DF8u,0x799DDCu,0x795484u,
@@ -479,21 +476,21 @@ inline void openPauseOverlay(){
         write32(s_pauseInstance+0x10,1);
         write32(0x89CF48u,4);
         write8(0x89CF69u,1);
-        // Show only the native pause options menu. UI_Pause.fng is the
-        // backdrop/title and UI_PauseOptionsMain.fng is the menu; showing
-        // both stacked two overlapping menus.
+        // Show the native root pause menu. UI_Pause.fng is the main pause
+        // menu; UI_PauseOptionsMain.fng is only its options submenu, opened
+        // later by the native menu script (not at pause entry).
         hideOverlayScreen(0x79070Cu);
         hideOverlayScreen(0x79071Cu);
-        callGuest(0x555E80,{0x79071Cu,0u},8);
-        const bool pauseMenuPresent=overlayNodeExists(0x79071Cu);
+        callGuest(0x555E80,{0x79070Cu,0u},8);
+        const bool pauseMenuPresent=overlayNodeExists(0x79070Cu);
         ensureOverlayScreenAtFront(0x790000u);
-        // Attach the FEng listener's screen slot to the pause options screen
+        // Attach the FEng listener's screen slot to the pause menu screen
         // so action-map events reach its script. Restore the old slot on close.
-        attachOverlayListener(0x79071Cu,"pause");
+        attachOverlayListener(0x79070Cu,"pause");
         setOverlayKind(1);
         switchKeyboardOverlayMap(true);
         maintainOverlayLayer();
-        inputActionLog("overlay show pause menu=%08x present=%d",0x79071Cu,pauseMenuPresent?1:0);
+        inputActionLog("overlay show pause menu=%08x present=%d",0x79070Cu,pauseMenuPresent?1:0);
     }
 }
 // Engage world interaction (UI_EngageShopDialog / garage prompt). The world
@@ -510,8 +507,9 @@ inline void engageWorldInteraction(){
     auto r8=[&](uint32_t a)->unsigned{return memory->readable(a,1)?unsigned(*static_cast<uint8_t*>(ptr(a,1))):0u;};
     uint32_t active=r32(0x863444u);
     uint32_t trigger=r32(0x86344Cu);
+    uint32_t currentTrigger=r32(0x863464u);
     const bool dialog=overlayNodeExists(0x78F910u)||overlayNodeExists(0x78F928u)||overlayNodeExists(0x78F8F4u);
-    inputActionLog("engage enter active=%08x trigger=%08x dialog=%d",active,trigger,dialog?1:0);
+    inputActionLog("engage enter active=%08x trigger=%08x current=%08x dialog=%d",active,trigger,currentTrigger,dialog?1:0);
     {
         static auto lastNodeDump=std::chrono::steady_clock::time_point{};
         const auto now=std::chrono::steady_clock::now();
@@ -556,18 +554,19 @@ inline void engageWorldInteraction(){
             }
         }
     }
-    if(!active&&trigger){
-        // Native gate used by the world trigger manager (0x513110). If the
-        // shop trigger is valid, snapshot the current manager state into the
-        // active copies exactly as 0x500B00 does and mark the interaction flag
-        // (manager+0x7138) like the native 0x602D42 command.
-        unsigned accepted=0;
+    if(!active&&currentTrigger){
+        // Native gate 0x513110 takes the trigger descriptor pointer from
+        // 0x863464 (manager+0x8724) with ecx=manager 0x85AD40. If accepted,
+        // snapshot 0x863440.. into the active copies with 0x500B00 and set
+        // manager+0x7138 just like the native UI activation command.
         const unsigned savedEcx=g_ecx;
         g_ecx=0x0085AD40u;
-        try{accepted=callGuest(0x513110u,{trigger});}
+        unsigned accepted=0;
+        try{accepted=callGuest(0x513110u,{currentTrigger});}
         catch(...){g_ecx=savedEcx;throw;}
         g_ecx=savedEcx;
-        inputActionLog("engage activate gate=%u flag=%02x",accepted,r8(0x85AD40u+0x7138u));
+        accepted&=0xffu;
+        inputActionLog("engage activate gate=%u flag=%02x,current=%08x",accepted,r8(0x85AD40u+0x7138u),currentTrigger);
         if(accepted){
             if(memory->writable(0x85AD40u+0x7138u,1))*static_cast<uint8_t*>(ptr(0x85AD40u+0x7138u,1))=1;
             g_ecx=0x0085AD40u;

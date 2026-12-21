@@ -7,6 +7,7 @@
 #include "render_resolution.h"
 #include "guest_memory.h"
 #include "guest_heap.h"
+#include "guest_bridge_arena.h"
 #include "runtime_log.h"
 #include "frame_pacer.h"
 #include "graphics_cache.h"
@@ -148,6 +149,9 @@ struct State {
 struct Import { std::string name; recomp_func_t function{}; uint64_t calls{}; };
 std::unique_ptr<GuestMemory> memory;
 std::unique_ptr<GuestHeaps> heaps;
+#ifdef NFS_D3D9_BACKEND
+std::unique_ptr<GuestBridgeArena> d3dBridgeArena;
+#endif
 // The guest machine lock: FIFO by ticket and recursive per thread, with the
 // std::recursive_mutex interface the scheduler code already uses.
 //
@@ -389,7 +393,16 @@ void getProcAddress();
 #ifdef NFS_D3D9_BACKEND
 uint32_t d3dToken{};
 void direct3DCreate(){ret(createGuestD3D9(arg(0)),1);}
-void freeD3DGuest(uint32_t address){heaps->free(GuestHeaps::process,address);}
+uint32_t allocateD3DGuest(uint32_t bytes){
+    if(!d3dBridgeArena)throw GuestStop("D3D9 guest bridge arena missing");
+    const uint32_t address=d3dBridgeArena->alloc(bytes);
+    if(!address)throw GuestStop("D3D9 guest bridge arena exhausted");
+    return address;
+}
+void freeD3DGuest(uint32_t address){
+    if(d3dBridgeArena&&address&&!d3dBridgeArena->free(address))
+        NFS_RUNTIME_LOG(ANDROID_LOG_WARN,"NFSU2","D3D9 guest bridge free ignored unknown address %08x",address);
+}
 void serviceGuestSound();
 void d3dDispatch(){
     // The arguments are read in place on the guest stack (one bounds check)
@@ -1219,7 +1232,14 @@ std::string connectGuestRuntime(const char* executable) {
         NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Guest heaps passed ownership, realloc preservation, zero tail, in-place failure and reuse checks");
         heaps=std::make_unique<GuestHeaps>(*memory);
 #ifdef NFS_D3D9_BACKEND
-        configureD3D9Bridge(memory->base(),allocate,freeD3DGuest);
+#if UINTPTR_MAX > 0xffffffffu
+        d3dBridgeArena=std::make_unique<GuestBridgeArena>(*memory,std::initializer_list<std::pair<uint32_t,uint32_t>>{{0x72000000u,0x08000000u}});
+#else
+        // 32-bit hosts reserve 1 GB of guest space; use the two 16 MB gaps
+        // between GuestHeaps arenas, the guest stack and the TIB.
+        d3dBridgeArena=std::make_unique<GuestBridgeArena>(*memory,std::initializer_list<std::pair<uint32_t,uint32_t>>{{0x1f000000u,0x01000000u},{0x21004000u,0x00ffc000u}});
+#endif
+        configureD3D9Bridge(memory->base(),allocateD3DGuest,freeD3DGuest);
 #endif
         loadImage(executable);
         // The North American v1.2 executable stores its territory in .bss at

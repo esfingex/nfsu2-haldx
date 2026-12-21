@@ -16,10 +16,11 @@ pass() {
 }
 
 if command -v clang-format >/dev/null 2>&1; then
-    if clang-format --dry-run --Werror runtime/guest_hle_generated.inc tests/test_generated_hle.cpp; then
-        pass "clang-format clean (generated HLE + standalone test)"
+    if clang-format --dry-run --Werror runtime/guest_hle_generated.inc tests/test_generated_hle.cpp \
+            runtime/guest_bridge_arena.h tests/test_bridge_arena.cpp; then
+        pass "clang-format clean (generated HLE, bridge arena + standalone tests)"
     else
-        fail "clang-format violations (run clang-format -i runtime/guest_hle_generated.inc tests/test_generated_hle.cpp)"
+        fail "clang-format violations (run clang-format -i on the generated HLE and standalone test files)"
     fi
 else
     echo "note: clang-format not installed; skipped format check"

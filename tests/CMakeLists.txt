@@ -11,6 +11,17 @@ else()
 endif()
 add_test(NAME nfsu2.generated_hle COMMAND test_generated_hle)
 
+add_executable(test_bridge_arena test_bridge_arena.cpp)
+target_include_directories(test_bridge_arena PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/../runtime"
+)
+if(MSVC)
+    target_compile_options(test_bridge_arena PRIVATE /W4 /WX)
+else()
+    target_compile_options(test_bridge_arena PRIVATE -Wall -Wextra -Werror)
+endif()
+add_test(NAME nfsu2.bridge_arena COMMAND test_bridge_arena)
+
 if(NOT TARGET nfsu2-player)
     return()
 endif()

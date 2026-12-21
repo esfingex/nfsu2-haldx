@@ -110,8 +110,11 @@ DXVK 3.1.1 x32 extraído del release local, y ejecuta Wine con
 `WINEDLLOVERRIDES=d3d9=native`. Por defecto arranca el juego en español: crea
 un prefijo staged con copia de los registros (sin tocar `~/.wine`) y fija
 `Language = Spanish` en `HKLM\Software\Wow6432Node\EA Games\Need for Speed
-Underground 2`. Opciones útiles: `--language LANG` (`NFSU2_WINE_LANGUAGE`),
-`--dry-run`, `--prefix DIR`, `--game-root DIR`, `--no-dxvk` y `--help`.
+Underground 2`. Muestra el contador de FPS de DXVK por defecto (`DXVK_HUD=fps`;
+`DXVK_HUD=` lo desactiva), útil para comparar con la telemetría `perf fps=...`
+del player nativo en `work/action.log`. Opciones útiles: `--language LANG`
+(`NFSU2_WINE_LANGUAGE`), `--dry-run`, `--prefix DIR`, `--game-root DIR`,
+`--no-dxvk` y `--help`.
 
 ### Harness funcional
 

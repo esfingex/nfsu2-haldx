@@ -43,7 +43,7 @@ Environment:
   NFSU2_DXVK_TARBALL         DXVK release archive containing x32/x64 d3d9.dll
   NFSU2_DXVK_SRC_DIR         Directory with extracted d3d9.dll (+ optional dxgi.dll)
   NFSU2_DXVK_ARCH            x32 (default) or x64
-  DXVK_HUD                   Passed through to DXVK (e.g. DXVK_HUD=fps)
+  DXVK_HUD                   DXVK HUD (default: fps; set empty to disable)
 
 The DXVK log is written to the staging directory unless DXVK_LOG_PATH is set.
 EOF
@@ -214,14 +214,18 @@ export WINEDLLOVERRIDES="d3d9=native"
 export WINEDEBUG=${WINEDEBUG:--all}
 export DXVK_LOG_LEVEL=${DXVK_LOG_LEVEL:-warn}
 export DXVK_LOG_PATH=${DXVK_LOG_PATH:-"$STAGING"}
+# Show the FPS counter by default so the Wine oracle can be compared against
+# the native player telemetry (perf fps=... in work/action.log); set DXVK_HUD=
+# to disable it.
+export DXVK_HUD=${DXVK_HUD-fps}
 
 cmd=(env "WINEPREFIX=$WINEPREFIX" "WINEDLLOVERRIDES=$WINEDLLOVERRIDES" \
     "WINEDEBUG=$WINEDEBUG" "DXVK_LOG_LEVEL=$DXVK_LOG_LEVEL" \
-    "DXVK_LOG_PATH=$DXVK_LOG_PATH" "$WINE_BIN" "SPEED2.EXE")
+    "DXVK_LOG_PATH=$DXVK_LOG_PATH" "DXVK_HUD=$DXVK_HUD" "$WINE_BIN" "SPEED2.EXE")
 
 echo "run_wine_original: game=$GAME_ROOT" >&2
 echo "run_wine_original: prefix=$PREFIX (staged=$STAGE_PREFIX)" >&2
-echo "run_wine_original: staging=$STAGING (DXVK $DXVK_ARCH)" >&2
+echo "run_wine_original: staging=$STAGING (DXVK $DXVK_ARCH, DXVK_HUD=$DXVK_HUD)" >&2
 if ((DRY_RUN)); then
     printf 'cd %q && ' "$STAGING"
     printf '%q ' "${cmd[@]}"

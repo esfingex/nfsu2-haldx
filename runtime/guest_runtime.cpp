@@ -41,6 +41,23 @@
 #include <strings.h>
 #include "platform_headers.h"
 #include "guest_runtime_platform.inc"
+
+// Lightweight performance telemetry appended to work/action.log (same sink as
+// the input diagnostics). Keeps a short FPS/frame-time window so a manual QA
+// run leaves measurable numbers without attaching a profiler.
+inline void runtimeTelemetryLog(const char* format,...){
+    static std::ofstream file=[]{
+        std::error_code error;
+        const bool hasWork=std::filesystem::is_directory("work",error);
+        return std::ofstream((hasWork?"work/":"")+std::string("action.log"),std::ios::app);
+    }();
+    if(!file)return;
+    char buffer[512];va_list args;va_start(args,format);
+    std::vsnprintf(buffer,sizeof(buffer),format,args);va_end(args);
+    const auto now=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+    file<<now<<" "<<buffer<<"\n";file.flush();
+}
+
 extern "C" {
 #include "recomp_types.h"
 #include "pe_format.h"
@@ -430,6 +447,27 @@ void d3dDispatch(){
     }
     if(token==0x7e002110u){
         if(result==0){
+            {
+                static auto perfWindowStart=std::chrono::steady_clock::now();
+                static uint32_t perfFrames=0,perfSlow16=0,perfSlow33=0;
+                static double perfMaxMs=0;
+                static auto perfLastFrame=std::chrono::steady_clock::now();
+                const auto nowFrame=std::chrono::steady_clock::now();
+                const double frameMs=std::chrono::duration<double,std::milli>(nowFrame-perfLastFrame).count();
+                perfLastFrame=nowFrame;
+                ++perfFrames;
+                if(frameMs>perfMaxMs)perfMaxMs=frameMs;
+                if(frameMs>16.7)++perfSlow16;
+                if(frameMs>33.4)++perfSlow33;
+                const double elapsedMs=std::chrono::duration<double,std::milli>(nowFrame-perfWindowStart).count();
+                if(elapsedMs>=3000.0){
+                    const double fps=perfFrames*1000.0/elapsedMs;
+                    runtimeTelemetryLog("perf fps=%.1f frames=%u avg_ms=%.2f max_ms=%.2f slow16=%u slow33=%u render=%ux%u display=%ux%u",
+                        fps,perfFrames,elapsedMs/perfFrames,perfMaxMs,perfSlow16,perfSlow33,
+                        renderWidth.load(),renderHeight.load(),displayWidth.load(),displayHeight.load());
+                    perfWindowStart=nowFrame;perfFrames=0;perfSlow16=0;perfSlow33=0;perfMaxMs=0;
+                }
+            }
             static FramePacer pacer;
             auto now=std::chrono::steady_clock::now();
             unsigned limit = frameLimit.load(std::memory_order_relaxed);

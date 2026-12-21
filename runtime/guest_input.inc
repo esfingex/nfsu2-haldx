@@ -503,11 +503,43 @@ inline void openPauseOverlay(){
 // guest thread when the host presses Enter in driving mode; it is a no-op
 // when no trigger is active.
 inline void engageWorldInteraction(){
-    if(!memory||!memory->readable(0x863444u,4)||!memory->readable(0x86344Cu,4))return;
-    const uint32_t active=read32(0x863444u);
-    const uint32_t trigger=read32(0x86344Cu);
+    if(!memory)return;
+    auto r32=[&](uint32_t a)->uint32_t{return memory->readable(a,4)?read32(a):0u;};
+    auto r8=[&](uint32_t a)->unsigned{return memory->readable(a,1)?unsigned(*static_cast<uint8_t*>(ptr(a,1))):0u;};
+    const uint32_t active=r32(0x863444u);
+    const uint32_t trigger=r32(0x86344Cu);
     const bool dialog=overlayNodeExists(0x78F910u)||overlayNodeExists(0x78F928u)||overlayNodeExists(0x78F8F4u);
     inputActionLog("engage enter active=%08x trigger=%08x dialog=%d",active,trigger,dialog?1:0);
+    {
+        static auto lastNodeDump=std::chrono::steady_clock::time_point{};
+        const auto now=std::chrono::steady_clock::now();
+        if(lastNodeDump.time_since_epoch().count()==0||
+           std::chrono::duration_cast<std::chrono::milliseconds>(now-lastNodeDump).count()>=1000){
+            lastNodeDump=now;
+            inputActionLog("engage state t440=%08x t444=%08x t448=%08x t44c=%08x t450=%08x t454=%08x t45c=%08x t460=%08x t464=%08x t468=%08x t470=%08x b47c=%02x b47d=%02x b47e=%02x b940=%02x p948=%08x d350=%02x d351=%02x d34c=%08x flow=%u listener=%08x",
+                r32(0x863440u),active,r32(0x863448u),trigger,r32(0x863450u),r32(0x863454u),
+                r32(0x86345Cu),r32(0x863460u),r32(0x863464u),r32(0x863468u),r32(0x863470u),
+                r8(0x86347Cu),r8(0x86347Du),r8(0x86347Eu),r8(0x85B940u),r32(0x85B948u),
+                r8(0x836350u),r8(0x836351u),r32(0x83634Cu),r32(0x8654A4u),r32(0x8650B8u));
+            std::vector<uint32_t> nodes;overlayCollectAllNodes(nodes);
+            if(nodes.empty())inputActionLog("engage nodes none");
+            for(size_t i=0;i<nodes.size()&&i<24;++i){
+                const uint32_t node=nodes[i];
+                const uint32_t name=(node&&memory->readable(node+8u,4))?r32(node+8u):0u;
+                char text[48]="?";size_t n=0;
+                if(name&&memory->readable(name,1)){
+                    for(;n+1<sizeof(text);++n){
+                        if(!memory->readable(name+n,1))break;
+                        const char c=static_cast<char>(*static_cast<uint8_t*>(ptr(name+n,1)));
+                        if(!c)break;
+                        text[n]=(c>=32&&c<127)?c:'?';
+                    }
+                }
+                text[n]=0;
+                inputActionLog("engage node=%08x name=%s",node,text);
+            }
+        }
+    }
     if(!active||!trigger)return;
     try{
         const unsigned result=callGuest(0x499640u,{});

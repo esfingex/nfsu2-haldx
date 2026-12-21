@@ -317,6 +317,7 @@ inline bool s_pauseHadPreRaceSlot=false;
 inline uint32_t s_pauseListener=0;
 inline uint32_t s_pausePrevListenerScreen=0;
 inline uint32_t s_pauseScreen=0;
+inline uint32_t s_pauseObject=0;
 inline uint32_t attachOverlayListener(uint32_t screenName,const char* label){
     uint32_t screen=0;
     if(!memory->readable(0x8650B8u,4))return 0;
@@ -461,30 +462,74 @@ inline void closeOverlay(){
     guestOverlayKind.store(0,std::memory_order_release);
     guestOverlaySubmenu.store(false,std::memory_order_release);
 }
+inline uint32_t pauseResourceNode(){
+    if(!memory)return 0;
+    const unsigned saved=g_ecx;
+    g_ecx=0x008637B0u;
+    uint32_t resource=0;
+    try{resource=callGuest(0x51BB70u,{0x79070Cu},4);}catch(...){resource=0;}
+    g_ecx=saved;
+    return resource;
+}
+inline uint32_t preparePauseObject(){
+    // The root pause FNG is a full menuset, not just a backdrop. Its
+    // PauseFNGObject must be created through the native CreateFNGObject
+    // helper (0x50B790) with a real FNGShowData: calling the creator
+    // 0x4F4790 directly with the static FNGData entry left the object's
+    // fngInfo slot pointing at the creator function instead of its FNGInfo,
+    // and not binding it left arrows/Enter without a message handler.
+    if(s_pauseObject&&memory->readable(s_pauseObject,0x40))return s_pauseObject;
+    const uint32_t resource=pauseResourceNode();
+    if(resource&&memory->readable(resource+0x14,4)){
+        const uint32_t existing=read32(resource+0x14);
+        if(existing&&memory->readable(existing,0x40)){
+            s_pauseObject=existing;
+            callGuest(0x50B8C0u,{0x79070Cu,s_pauseObject},8);
+            inputActionLog("overlay pause object reuse=%08x resource=%08x",s_pauseObject,resource);
+            return s_pauseObject;
+        }
+    }
+    const unsigned saved=g_ecx;
+    g_ecx=0;
+    uint32_t object=0;
+    try{object=callGuest(0x50B790u,{0x32124083u,0u,0u},12);}catch(...){object=0;}
+    g_ecx=saved;
+    if(object&&memory->readable(object,0x40)){
+        s_pauseObject=object;
+        if(resource&&memory->readable(resource+0x14,4))write32(resource+0x14,s_pauseObject);
+        callGuest(0x50B8C0u,{0x79070Cu,s_pauseObject},8);
+    }
+    inputActionLog("overlay pause object=%08x resource=%08x",s_pauseObject,resource);
+    return s_pauseObject;
+}
 inline void openPauseOverlay(){
     overlayCollectAllNodes(s_pauseBaselineNodes);
     // Flow-6 gates UI_Pause.fng on [0x89CF48+0x21] (0x89CF69) and the
-    // mode dword 0x89CF48. UI_Pause.fng (0x79070C) is the root pause menu;
-    // ShowFNG (0x555E80) invokes its fngdata creator (0x4F4790) itself and
-    // wires the FNG screen/input listener. Creating a second screenset
-    // instance manually left the displayed screen without a working input
-    // listener, so arrows/Enter never reached the root menu.
+    // mode dword 0x89CF48. UI_Pause.fng (0x79070C) is the root pause menu.
+    // ShowFNG (0x555E80) adds the screen to the renderer, but the FNG
+    // script/message handler needs the native PauseFNGObject created and
+    // bound to the entry before the screen is shown.
     s_pauseHadPreRaceSlot=overlayNodeExists(0x794DA4u);
     inputActionLog("overlay pause prerece=%d",s_pauseHadPreRaceSlot?1:0);
     write32(0x89CF48u,4);
     write8(0x89CF69u,1);
     hideOverlayScreen(0x79070Cu);
     hideOverlayScreen(0x79071Cu);
+    preparePauseObject();
     callGuest(0x555E80,{0x79070Cu,0u},8);
     const bool pauseMenuPresent=overlayNodeExists(0x79070Cu);
     ensureOverlayScreenAtFront(0x790000u);
     // Attach the FEng listener's screen slot to the displayed pause screen
     // so action-map events reach its script. Restore the old slot on close.
     s_pauseScreen=attachOverlayListener(0x79070Cu,"pause");
+    // Fill FNGShowData.fngInfo on the bound PauseFNGObject with the native
+    // FNGInfo returned by the screen lookup (0x52CEF0).
+    if(s_pauseObject&&s_pauseScreen&&memory->readable(s_pauseObject+0x18,4)&&!read32(s_pauseObject+0x18))
+        write32(s_pauseObject+0x18,s_pauseScreen);
     setOverlayKind(1);
     switchKeyboardOverlayMap(true);
     maintainOverlayLayer();
-    inputActionLog("overlay show pause menu=%08x present=%d screen=%08x",0x79070Cu,pauseMenuPresent?1:0,s_pauseScreen);
+    inputActionLog("overlay show pause menu=%08x present=%d screen=%08x object=%08x",0x79070Cu,pauseMenuPresent?1:0,s_pauseScreen,s_pauseObject);
 }
 
 // Engage world interaction (UI_EngageShopDialog / garage prompt). The world

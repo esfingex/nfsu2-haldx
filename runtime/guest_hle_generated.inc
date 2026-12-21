@@ -11,7 +11,8 @@
 
 inline uint32_t forge_resource_arg_w(uint32_t value, bool& allocated) {
     allocated = false;
-    if (value <= 0xffffu) return value;
+    if (value <= 0xffffu)
+        return value;
     const std::vector<uint16_t> wide = wideString(value);
     std::string text;
     text.reserve(wide.size());
@@ -29,23 +30,25 @@ inline void forge_FindResourceW_impl() {
     const uint32_t name = forge_resource_arg_w(arg(1), name_allocated);
     const uint32_t type = forge_resource_arg_w(arg(2), type_allocated);
     const uint32_t result = locateResource(arg(0), name, type, 0x409u);
-    if (name_allocated) heaps->free(GuestHeaps::process, name);
-    if (type_allocated) heaps->free(GuestHeaps::process, type);
+    if (name_allocated)
+        heaps->free(GuestHeaps::process, name);
+    if (type_allocated)
+        heaps->free(GuestHeaps::process, type);
     ret(result, 3);
 }
 
 inline uint32_t forge_put_dword(uint32_t address, uint32_t value) {
-    if (!address) return 1;
-    if (!memory || !memory->writable(address, 4)) return 0;
+    if (!address)
+        return 1;
+    if (!memory || !memory->writable(address, 4))
+        return 0;
     write32(address, value);
     return 1;
 }
 
 inline void forge_GetDiskFreeSpaceA_impl() {
-    if (!forge_put_dword(arg(1), 8) ||
-        !forge_put_dword(arg(2), 512) ||
-        !forge_put_dword(arg(4), 4194304u) ||
-        !forge_put_dword(arg(3), 3145728u)) {
+    if (!forge_put_dword(arg(1), 8) || !forge_put_dword(arg(2), 512) ||
+        !forge_put_dword(arg(4), 4194304u) || !forge_put_dword(arg(3), 3145728u)) {
         lastError = 87;
         ret(0, 5);
         return;
@@ -54,8 +57,10 @@ inline void forge_GetDiskFreeSpaceA_impl() {
 }
 
 inline uint32_t forge_put_qword(uint32_t address, uint64_t value) {
-    if (!address) return 1;
-    if (!memory || !memory->writable(address, 8)) return 0;
+    if (!address)
+        return 1;
+    if (!memory || !memory->writable(address, 8))
+        return 0;
     write32(address, static_cast<uint32_t>(value));
     write32(address + 4, static_cast<uint32_t>(value >> 32));
     return 1;
@@ -64,8 +69,7 @@ inline uint32_t forge_put_qword(uint32_t address, uint64_t value) {
 inline void forge_GetDiskFreeSpaceExA_impl() {
     constexpr uint64_t free_bytes = 12ull * 1024ull * 1024ull * 1024ull;
     constexpr uint64_t total_bytes = 16ull * 1024ull * 1024ull * 1024ull;
-    if (!forge_put_qword(arg(1), free_bytes) ||
-        !forge_put_qword(arg(2), total_bytes) ||
+    if (!forge_put_qword(arg(1), free_bytes) || !forge_put_qword(arg(2), total_bytes) ||
         !forge_put_qword(arg(3), free_bytes)) {
         lastError = 87;
         ret(0, 4);
@@ -77,7 +81,7 @@ inline void forge_GetDiskFreeSpaceExA_impl() {
 inline void forge_GlobalAlloc_impl() {
     const uint32_t flags = arg(0);
     const uint32_t bytes = arg(1);
-    (void)flags;  // Fixed/moveable HGLOBALs are represented by a usable block address.
+    (void)flags; // Fixed/moveable HGLOBALs are represented by a usable block address.
     const uint32_t block = heaps->alloc(GuestHeaps::process, 0, bytes);
     if (!block) {
         lastError = 8;
@@ -109,19 +113,26 @@ inline void forge_lstrcmpiA_impl() {
 }
 
 inline recomp_func_t resolveGeneratedHle(const std::string& dll, const std::string& name) {
-    if (dll == "kernel32.dll" && name == "FindResourceW") return forge_FindResourceW_impl;
-    if (dll == "kernel32.dll" && name == "GetDiskFreeSpaceA") return forge_GetDiskFreeSpaceA_impl;
-    if (dll == "kernel32.dll" && name == "GetDiskFreeSpaceExA") return forge_GetDiskFreeSpaceExA_impl;
-    if (dll == "kernel32.dll" && name == "GlobalAlloc") return forge_GlobalAlloc_impl;
-    if (dll == "kernel32.dll" && name == "GlobalFree") return forge_GlobalFree_impl;
-    if (dll == "kernel32.dll" && name == "lstrcmpiA") return forge_lstrcmpiA_impl;
+    if (dll == "kernel32.dll" && name == "FindResourceW")
+        return forge_FindResourceW_impl;
+    if (dll == "kernel32.dll" && name == "GetDiskFreeSpaceA")
+        return forge_GetDiskFreeSpaceA_impl;
+    if (dll == "kernel32.dll" && name == "GetDiskFreeSpaceExA")
+        return forge_GetDiskFreeSpaceExA_impl;
+    if (dll == "kernel32.dll" && name == "GlobalAlloc")
+        return forge_GlobalAlloc_impl;
+    if (dll == "kernel32.dll" && name == "GlobalFree")
+        return forge_GlobalFree_impl;
+    if (dll == "kernel32.dll" && name == "lstrcmpiA")
+        return forge_lstrcmpiA_impl;
     return nullptr;
 }
 
 inline uint32_t forge_test_import(const char* name) {
     const std::string full(name);
     for (uint32_t i = 0; i < imports.size(); ++i)
-        if (imports[i].name == full) return importBase + i * 16u;
+        if (imports[i].name == full)
+            return importBase + i * 16u;
     throw GuestStop("generated HLE test import unavailable: " + full);
 }
 
@@ -136,7 +147,8 @@ inline void testGeneratedHle() {
         std::memcpy(ptr(test_name, test_wide.size() * 2), test_wide.data(), test_wide.size() * 2);
         test_ok = test_ok && callGuest(test_fn, {0, test_name, 3}) == 0;
         heaps->free(GuestHeaps::process, test_name);
-        if (!test_ok) throw GuestStop("generated HLE FindResourceW self-test failed");
+        if (!test_ok)
+            throw GuestStop("generated HLE FindResourceW self-test failed");
     }
     {
         const uint32_t test_fn = forge_test_import("kernel32.dll!GetDiskFreeSpaceA");
@@ -146,29 +158,29 @@ inline void testGeneratedHle() {
         const uint32_t test_result = callGuest(
             test_fn, {test_root, test_data, test_data + 4, test_data + 8, test_data + 12});
         const bool test_ok = test_result == 1 && read32(test_data) == 8 &&
-            read32(test_data + 4) == 512 &&
-            read32(test_data + 8) == 3145728u &&
-            read32(test_data + 12) == 4194304u &&
-            read32(test_data + 16) == 0x5a5a5a5au;
+                             read32(test_data + 4) == 512 && read32(test_data + 8) == 3145728u &&
+                             read32(test_data + 12) == 4194304u &&
+                             read32(test_data + 16) == 0x5a5a5a5au;
         heaps->free(GuestHeaps::process, test_root);
         heaps->free(GuestHeaps::process, test_data);
-        if (!test_ok) throw GuestStop("generated HLE GetDiskFreeSpaceA self-test failed");
+        if (!test_ok)
+            throw GuestStop("generated HLE GetDiskFreeSpaceA self-test failed");
     }
     {
         const uint32_t test_fn = forge_test_import("kernel32.dll!GetDiskFreeSpaceExA");
         const uint32_t test_root = ansiString("C:\\");
         const uint32_t test_data = allocate(48);
         std::memset(ptr(test_data, 48), 0x5a, 48);
-        const uint32_t test_result = callGuest(
-            test_fn, {test_root, test_data, test_data + 8, test_data + 16});
-        const bool test_ok = test_result == 1 &&
-            read32(test_data) == 0 && read32(test_data + 4) == 3 &&
-            read32(test_data + 8) == 0 && read32(test_data + 12) == 4 &&
-            read32(test_data + 16) == 0 && read32(test_data + 20) == 3 &&
-            read32(test_data + 24) == 0x5a5a5a5au;
+        const uint32_t test_result =
+            callGuest(test_fn, {test_root, test_data, test_data + 8, test_data + 16});
+        const bool test_ok = test_result == 1 && read32(test_data) == 0 &&
+                             read32(test_data + 4) == 3 && read32(test_data + 8) == 0 &&
+                             read32(test_data + 12) == 4 && read32(test_data + 16) == 0 &&
+                             read32(test_data + 20) == 3 && read32(test_data + 24) == 0x5a5a5a5au;
         heaps->free(GuestHeaps::process, test_root);
         heaps->free(GuestHeaps::process, test_data);
-        if (!test_ok) throw GuestStop("generated HLE GetDiskFreeSpaceExA self-test failed");
+        if (!test_ok)
+            throw GuestStop("generated HLE GetDiskFreeSpaceExA self-test failed");
     }
     {
         const uint32_t test_alloc = forge_test_import("kernel32.dll!GlobalAlloc");
@@ -176,21 +188,25 @@ inline void testGeneratedHle() {
         bool test_ok = test_block != 0 && memory->writable(test_block, 48);
         if (test_ok) {
             for (uint32_t i = 0; i < 48; ++i)
-                if (static_cast<const unsigned char*>(ptr(test_block + i, 1))[0] != 0) test_ok = false;
+                if (static_cast<const unsigned char*>(ptr(test_block + i, 1))[0] != 0)
+                    test_ok = false;
             write32(test_block, 0x12345678u);
             test_ok = test_ok && read32(test_block) == 0x12345678u;
         }
-        if (test_block) heaps->free(GuestHeaps::process, test_block);
-        if (!test_ok) throw GuestStop("generated HLE GlobalAlloc self-test failed");
+        if (test_block)
+            heaps->free(GuestHeaps::process, test_block);
+        if (!test_ok)
+            throw GuestStop("generated HLE GlobalAlloc self-test failed");
     }
     {
         const uint32_t test_free = forge_test_import("kernel32.dll!GlobalFree");
         const uint32_t test_block = heaps->alloc(GuestHeaps::process, 8, 48);
         bool test_ok = test_block != 0 && callGuest(test_free, {test_block}) == 0 &&
-            heaps->size(GuestHeaps::process, test_block) == UINT32_MAX;
+                       heaps->size(GuestHeaps::process, test_block) == UINT32_MAX;
         test_ok = test_ok && callGuest(test_free, {0}) == 0 &&
-            heaps->free(GuestHeaps::process, 0x1234u) == false;
-        if (!test_ok) throw GuestStop("generated HLE GlobalFree self-test failed");
+                  heaps->free(GuestHeaps::process, 0x1234u) == false;
+        if (!test_ok)
+            throw GuestStop("generated HLE GlobalFree self-test failed");
     }
     {
         const uint32_t test_fn = forge_test_import("kernel32.dll!lstrcmpiA");
@@ -204,7 +220,8 @@ inline void testGeneratedHle() {
         std::memcpy(ptr(test_data + 8, 8), "abb", 4);
         test_ok = test_ok && callGuest(test_fn, {test_data, test_data + 8}) == 1;
         heaps->free(GuestHeaps::process, test_data);
-        if (!test_ok) throw GuestStop("generated HLE lstrcmpiA self-test failed");
+        if (!test_ok)
+            throw GuestStop("generated HLE lstrcmpiA self-test failed");
     }
 }
 #endif

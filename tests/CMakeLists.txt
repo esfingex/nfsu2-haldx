@@ -1,4 +1,16 @@
 # SPDX-License-Identifier: MIT
+# Standalone test for the Forge-generated HLE include (no game assets/player).
+add_executable(test_generated_hle test_generated_hle.cpp)
+target_include_directories(test_generated_hle PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/../runtime"
+)
+if(MSVC)
+    target_compile_options(test_generated_hle PRIVATE /W4 /WX)
+else()
+    target_compile_options(test_generated_hle PRIVATE -Wall -Wextra -Werror)
+endif()
+add_test(NAME nfsu2.generated_hle COMMAND test_generated_hle)
+
 if(NOT TARGET nfsu2-player)
     return()
 endif()

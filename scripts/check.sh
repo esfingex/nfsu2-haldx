@@ -6,6 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.." || exit 1
 
 scripts/qa_static.sh
+scripts/lint.sh
 
 haldx_prefix="${HALD_X_PREFIX:-../haldx-install}"
 haldx_console="${HALD_X_CONSOLE:-../haldx/build/release/bin/haldx-console}"

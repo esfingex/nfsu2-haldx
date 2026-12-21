@@ -107,8 +107,11 @@ scripts/run_wine_original.sh
 
 El script prepara un directorio temporal con symlinks a los datos del juego y
 DXVK 3.1.1 x32 extraído del release local, y ejecuta Wine con
-`WINEDLLOVERRIDES=d3d9=native`. Opciones útiles: `--dry-run`, `--prefix DIR`,
-`--game-root DIR`, `--no-dxvk` y `--help`.
+`WINEDLLOVERRIDES=d3d9=native`. Por defecto arranca el juego en español: crea
+un prefijo staged con copia de los registros (sin tocar `~/.wine`) y fija
+`Language = Spanish` en `HKLM\Software\Wow6432Node\EA Games\Need for Speed
+Underground 2`. Opciones útiles: `--language LANG` (`NFSU2_WINE_LANGUAGE`),
+`--dry-run`, `--prefix DIR`, `--game-root DIR`, `--no-dxvk` y `--help`.
 
 ### Harness funcional
 

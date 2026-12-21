@@ -13,6 +13,7 @@ GAME_ROOT=${NFSU2_WINE_GAME_ROOT:-}
 USE_DXVK=1
 DRY_RUN=0
 WINE_BIN=${WINE:-wine}
+LANGUAGE=${NFSU2_WINE_LANGUAGE:-Spanish}
 DXVK_ARCH=${NFSU2_DXVK_ARCH:-x32}
 DXVK_TARBALL=${NFSU2_DXVK_TARBALL:-"$HOME/Games/NFSU2/NFSU2-Revived-Android/ports/releases/dxvk-3.1.1.tar.gz"}
 DXVK_SRC_DIR=${NFSU2_DXVK_SRC_DIR:-}
@@ -31,11 +32,13 @@ Options:
   --game-root DIR   Game directory containing SPEED2.EXE
   --prefix DIR      Wine prefix (default: $WINEPREFIX or ~/.wine)
   --no-dxvk         Run plain Wine without the DXVK staging directory
+  --language LANG   Game language stored in the Wine registry (default: Spanish)
   --dry-run         Prepare the staging directory and print the command only
   -h, --help        Show this help
 
 Environment:
   WINE                       Wine executable (default: wine)
+  NFSU2_WINE_LANGUAGE        Same as --language (default: Spanish)
   NFSU2_WINE_GAME_ROOT       Same as --game-root
   NFSU2_DXVK_TARBALL         DXVK release archive containing x32/x64 d3d9.dll
   NFSU2_DXVK_SRC_DIR         Directory with extracted d3d9.dll (+ optional dxgi.dll)
@@ -61,6 +64,11 @@ while (($# > 0)); do
         --no-dxvk)
             USE_DXVK=0
             shift
+            ;;
+        --language)
+            [[ $# -ge 2 ]] || { echo "error: --language requires a value" >&2; exit 2; }
+            LANGUAGE=$2
+            shift 2
             ;;
         --dry-run)
             DRY_RUN=1
@@ -97,18 +105,60 @@ if [[ ! -d $PREFIX ]]; then
     exit 1
 fi
 
+# Do not touch the user's real Wine prefix registry: stage a private prefix
+# view in the cache with copied registry hives and symlinked drive_c/dosdevices.
+# The original game reads its UI language from the 32-bit HKLM view (value
+# "Language" under EA Games\Need for Speed Underground 2); set it on the
+# staged prefix so the Wine oracle runs in Spanish like the native player.
+STAGE_PREFIX="$CACHE_ROOT/wine-orig-prefix"
+prepare_stage_prefix() {
+    rm -rf "$STAGE_PREFIX"
+    mkdir -p "$STAGE_PREFIX"
+    local entry name
+    for entry in "$PREFIX"/* "$PREFIX"/.[!.]*; do
+        [[ -e $entry || -L $entry ]] || continue
+        name=$(basename "$entry")
+        case "$name" in
+            system.reg|user.reg|userdef.reg|.update-timestamp|dosdevices)
+                cp -a "$entry" "$STAGE_PREFIX/$name"
+                ;;
+            *)
+                ln -s "$entry" "$STAGE_PREFIX/$name"
+                ;;
+        esac
+    done
+}
+
+configure_wine_language() {
+    local reg_key='HKLM\Software\Wow6432Node\EA Games\Need for Speed Underground 2'
+    if ((DRY_RUN)); then
+        printf 'WINEPREFIX=%q WINEDEBUG=-all %q reg add %q /v Language /t REG_SZ /d %q /f\n' \
+            "$STAGE_PREFIX" "$WINE_BIN" "$reg_key" "$LANGUAGE"
+        return 0
+    fi
+    if env WINEPREFIX="$STAGE_PREFIX" WINEDEBUG=-all "$WINE_BIN" reg add "$reg_key" \
+        /v Language /t REG_SZ /d "$LANGUAGE" /f >/dev/null 2>&1; then
+        echo "run_wine_original: language=$LANGUAGE" >&2
+    else
+        echo "run_wine_original: warning: could not set game language '$LANGUAGE' in staged prefix" >&2
+    fi
+}
+
+prepare_stage_prefix
+configure_wine_language
+
 if ((USE_DXVK == 0)); then
     cmd=("$WINE_BIN" "SPEED2.EXE")
     if ((DRY_RUN)); then
         printf 'cd %q && env WINEPREFIX=%q WINEDEBUG=%q ' \
-            "$GAME_ROOT" "$PREFIX" "${WINEDEBUG:--all}"
+            "$GAME_ROOT" "$STAGE_PREFIX" "${WINEDEBUG:--all}"
         printf '%q ' "${cmd[@]}"
         printf '\n'
         exit 0
     fi
     echo "run_wine_original: plain Wine (wined3d/OpenGL), no DXVK" >&2
     cd "$GAME_ROOT"
-    export WINEPREFIX="$PREFIX"
+    export WINEPREFIX="$STAGE_PREFIX"
     export WINEDEBUG=${WINEDEBUG:--all}
     exec "$WINE_BIN" SPEED2.EXE
 fi
@@ -159,7 +209,7 @@ for entry in "$GAME_ROOT"/* "$GAME_ROOT"/.[!.]*; do
     ln -s "$entry" "$STAGING/$name"
 done
 
-export WINEPREFIX="$PREFIX"
+export WINEPREFIX="$STAGE_PREFIX"
 export WINEDLLOVERRIDES="d3d9=native"
 export WINEDEBUG=${WINEDEBUG:--all}
 export DXVK_LOG_LEVEL=${DXVK_LOG_LEVEL:-warn}
@@ -170,7 +220,7 @@ cmd=(env "WINEPREFIX=$WINEPREFIX" "WINEDLLOVERRIDES=$WINEDLLOVERRIDES" \
     "DXVK_LOG_PATH=$DXVK_LOG_PATH" "$WINE_BIN" "SPEED2.EXE")
 
 echo "run_wine_original: game=$GAME_ROOT" >&2
-echo "run_wine_original: prefix=$WINEPREFIX" >&2
+echo "run_wine_original: prefix=$PREFIX (staged=$STAGE_PREFIX)" >&2
 echo "run_wine_original: staging=$STAGING (DXVK $DXVK_ARCH)" >&2
 if ((DRY_RUN)); then
     printf 'cd %q && ' "$STAGING"

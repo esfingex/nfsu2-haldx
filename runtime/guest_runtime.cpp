@@ -576,6 +576,7 @@ inline void syncPreTimestepPacing() {
 #include "guest_win32_tapi.inc"
 #include "guest_win32_gdi.inc"
 #include "guest_extra_options.inc"
+#include "guest_hle_generated.inc"
 
 static void writeNativeHaltLog(const std::string& dump) {
     const char* targets[] = {
@@ -718,6 +719,7 @@ recomp_func_t resolveFunction(const std::string& dll, const std::string& name) {
         if (name=="HeapDestroy") return heapDestroy;
         if (name=="GetProcessHeap") return getProcessHeap;
     }
+    if (auto generated = resolveGeneratedHle(dll, name)) return generated;
     return unsupported;
 }
 void getProcAddress() {
@@ -1340,6 +1342,7 @@ std::string connectGuestRuntime(const char* executable) {
         testGuestSoundCaps();
         testGuestTimers();
         testGuestFileTime();
+        testGeneratedHle();
         testGuestCriticalSections();
         testGeneratedCallbacks();
         if(renderWidth.load()&&renderHeight.load()){

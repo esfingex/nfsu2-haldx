@@ -458,26 +458,35 @@ inline void maintainOverlayLayer(){
         n=overlayCollectNodes(0x790000u,tmp,8);
         for(int i=0;i<n&&targets.size()<32;++i)targets.push_back(tmp[i]);
         orderOverlayScreenNodes(targets);
-        // Native map interactions open a modal layer (accept/GPS dialog) and
-        // close it again. Our listener slot is the only live FEng event route
-        // in this runtime, so focus must move to the modal layer while it is
-        // present and return to the map once it closes; otherwise keyboard
-        // input is swallowed after accepting GPS even though the map remains.
-        uint32_t focusNode=0,focusScreen=s_pauseScreen;
+        // The map's accept/GPS prompt is drawn as an extra FEng layer, but the
+        // map screen itself owns keyboard navigation. Keep the manual FEng
+        // listener slot on the map screen every tick: native map scripts can
+        // overwrite it while opening/closing the prompt, and if the prompt
+        // keeps its node the keyboard stays dead on the map after GPS is set.
+        static uint32_t s_mapExtraLogged=0;
         if(!extras.empty()){
-            focusNode=extras.back();
-            const uint32_t name=memory->readable(focusNode+8u,4)?read32(focusNode+8u):0;
-            if(name&&memory->readable(name,1)){
-                uint32_t screen=0;
-                try{screen=callGuest(0x52CEF0u,{name},4);}catch(...){screen=0;}
-                if(screen)focusScreen=screen;
+            const uint32_t top=extras.back();
+            if(top!=s_mapExtraLogged){
+                s_mapExtraLogged=top;
+                const uint32_t name=memory->readable(top+8u,4)?read32(top+8u):0;
+                char text[48]="?";size_t len=0;
+                if(name&&memory->readable(name,1)){
+                    for(;len+1<sizeof(text);++len){
+                        if(!memory->readable(name+len,1))break;
+                        const char c=static_cast<char>(*static_cast<uint8_t*>(ptr(name+len,1)));
+                        if(!c)break;
+                        text[len]=(c>=32&&c<127)?c:'?';
+                    }
+                }
+                text[len]=0;
+                inputActionLog("overlay map extra node=%08x name=%s",top,text);
             }
-        }
-        if(focusScreen&&s_pauseListener&&memory->readable(s_pauseListener+0x8Cu,4)){
+        }else s_mapExtraLogged=0;
+        if(s_pauseScreen&&s_pauseListener&&memory->readable(s_pauseListener+0x8Cu,4)){
             const uint32_t current=read32(s_pauseListener+0x8Cu);
-            if(current!=focusScreen){
-                write32(s_pauseListener+0x8Cu,focusScreen);
-                inputActionLog("overlay map focus %08x -> %08x node=%08x",current,focusScreen,focusNode);
+            if(current!=s_pauseScreen){
+                write32(s_pauseListener+0x8Cu,s_pauseScreen);
+                inputActionLog("overlay map focus %08x -> %08x",current,s_pauseScreen);
             }
         }
     }else if(kind==3){

@@ -429,10 +429,10 @@ int nfsu2_linux_run(const char* executable) {
             if (down) {
                 int command = 0;
                 if (dik == 0x01) {
-                    // In a pause submenu/dialog Escape is the native Menu Back
-                    // action (return to the parent menu); only close the whole
-                    // overlay from the pause root or map/SMS.
-                    if (!(kind == 1 && guestOverlayHasSubmenu())) command = 1;
+                    // In a pause submenu or SMS message view Escape is the
+                    // native Menu Back action (return to the parent list);
+                    // only close the whole overlay from the root/mailbox/map.
+                    if (!((kind == 1 || kind == 3) && guestOverlayHasSubmenu())) command = 1;
                 }
                 else if (dik == 0x32) {                             // M: toggle/switch map
                     if (kind == 2) command = 1;

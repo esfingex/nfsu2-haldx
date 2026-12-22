@@ -1127,11 +1127,31 @@ extern "C" recomp_func_t recomp_lookup(uint32_t va) {
     // Avoid an always-failing hash probe on every native method call. The
     // table constructor checks that no lifted module occupies this range.
     if(va-0x7c000000u<0x04000000u)return nullptr;
-    if(auto ov = nfs_override_lookup(va)) return ov;
-    static const DispatchHash hash;
-    return hash.find(va);
+    // Direct-mapped cache for the common lifted targets reached through
+    // virtual calls; avoids the hash probe and override scan on every ICALL.
+    static uint32_t cacheVa[2048]{};
+    static recomp_func_t cacheFn[2048]{};
+    const uint32_t slot=(va>>2)&2047u;
+    if(cacheVa[slot]==va)return cacheFn[slot];
+    recomp_func_t fn=nullptr;
+    if(auto ov = nfs_override_lookup(va)) fn=ov;
+    else { static const DispatchHash hash; fn=hash.find(va); }
+    cacheVa[slot]=va;cacheFn[slot]=fn;
+    return fn;
 }
 extern "C" recomp_func_t recomp_lookup_manual(uint32_t va) {
+    // Fast path for the hot COM/import stub ranges: resolve directly here so
+    // RECOMP_ICALL does not repeat the lookup, and skip the guest-memory
+    // interval-map check (unmapped stub addresses) on every D3D9 call.
+    if(memory){
+        if(va>=soundMethodBase+0x1000&&va<soundMethodBase+0x3000&&!(va%16)){checkGuestProgress();soundToken=va;return soundDispatch;}
+        if(va>=inputMethodBase+0x1000&&va<inputMethodBase+0x6000&&!(va%16)){checkGuestProgress();inputToken=va;return inputDispatch;}
+        if(va>=ddrawMethodBase+0x1000&&va<ddrawMethodBase+0x3000&&!(va%16)){checkGuestProgress();ddrawToken=va;return ddrawDispatch;}
+#ifdef NFS_D3D9_BACKEND
+        if(va>=0x7e001000u&&va<0x7e010000u&&!(va%16)){checkGuestProgress();d3dToken=va;return d3dDispatch;}
+#endif
+        if(va>=importBase&&(va-importBase)%16==0&&(va-importBase)/16<imports.size())return recomp_lookup_import(va);
+    }
     // A lifted function wins over the generated-callback heuristic: common
     // prologues (push esi; mov esi,[esp+8]) match its pattern.
     if(auto lifted = recomp_lookup(va)) return lifted;

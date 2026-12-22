@@ -63,7 +63,7 @@ if(MSVC)
         target_compile_options(nfsu2_cartridge PRIVATE /WX)
     endif()
 else()
-    target_compile_options(nfsu2_cartridge PRIVATE -Wall -Wextra -Wpedantic -Wshadow)
+    target_compile_options(nfsu2_cartridge PRIVATE -O2 -Wall -Wextra -Wpedantic -Wshadow)
     if(NFSU2_WARNINGS_AS_ERRORS)
         target_compile_options(nfsu2_cartridge PRIVATE -Werror)
     endif()
@@ -111,7 +111,7 @@ if(NFSU2_WITH_RUNTIME)
     )
     target_compile_definitions(nfsu2_runtime PRIVATE RECOMP_STRICT_ICALL)
     target_compile_options(nfsu2_runtime PRIVATE
-        -Wall -Wextra -Wno-unused-function -Wno-unused-parameter
+        -O2 -Wall -Wextra -Wno-unused-function -Wno-unused-parameter
         -Wno-missing-field-initializers
     )
     target_link_libraries(nfsu2_runtime PUBLIC haldx::haldx m pthread ${CMAKE_DL_LIBS})
@@ -157,6 +157,7 @@ if(NFSU2_WITH_RUNTIME AND NFSU2_BUILD_PLAYER AND UNIX AND NOT APPLE)
             "${NFSU2_PLATFORM_DIR}/input_mapper/main.cpp"
             runtime/input_mapping.cpp
         )
+        target_compile_options(nfsu2-input PRIVATE -O2)
         target_include_directories(nfsu2-input PRIVATE
             "${CMAKE_CURRENT_SOURCE_DIR}/runtime"
             ${SDL3_INCLUDE_DIRS}
@@ -197,7 +198,7 @@ if(NFSU2_WITH_RUNTIME AND NFSU2_BUILD_PLAYER AND UNIX AND NOT APPLE)
             RECOMP_STRICT_ICALL
         )
         target_compile_options(nfsu2-player PRIVATE
-            -Wall -Wextra -Wno-unused-function -Wno-unused-parameter
+            -O2 -Wall -Wextra -Wno-unused-function -Wno-unused-parameter
             -Wno-missing-field-initializers -Wno-unused-variable -Wno-sign-compare
         )
         target_link_directories(nfsu2-player PRIVATE ${SDL3_LIBRARY_DIRS})

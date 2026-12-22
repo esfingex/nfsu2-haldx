@@ -351,8 +351,12 @@ inline void closeSmsOverlayScreens(){
     callGuest(0x558F00,{0x78F7E4u},4);
 }
 std::vector<uint32_t> s_mapBaselineNodes;
+int s_mapNativeMissing=0;
+uint32_t s_mapExtraLogged=0;
 inline void showMapOverlay(){
     overlayCollectAllNodes(s_mapBaselineNodes);
+    s_mapNativeMissing=0;
+    s_mapExtraLogged=0;
     const bool existed=overlayNodeExists(0x799EA4u);
     if(!existed)callGuest(0x555E80,{0x799EA4u,0u},8);
     const bool present=overlayNodeExists(0x799EA4u);
@@ -374,6 +378,7 @@ inline void showSmsOverlay(){
     inputActionLog("overlay show sms ptr=%08x existed=%d present=%d moved=%d",0x78F7E4u,existed?1:0,present?1:0,moved);
     setOverlayKind(3);
 }
+inline void closeOverlay();
 inline void maintainOverlayLayer(){
     const int kind=guestOverlayKind.load(std::memory_order_acquire);
     if(kind==1&&::guestOverlayNativePause.load(std::memory_order_acquire)){
@@ -403,9 +408,13 @@ inline void maintainOverlayLayer(){
         if(previousSubmenu!=submenu)inputActionLog("overlay pause submenu=%d",submenu?1:0);
         return;
     }
-    const bool submenu=kind==1&&overlayPauseHasSubmenu();
+    const bool smsDetail=kind==3&&overlayNodeExists(0x78F7C8u);
+    const bool submenu=kind==1?overlayPauseHasSubmenu():smsDetail;
     const bool previousSubmenu=guestOverlaySubmenu.exchange(submenu,std::memory_order_acq_rel);
-    if(previousSubmenu!=submenu)inputActionLog("overlay pause submenu=%d",submenu?1:0);
+    if(previousSubmenu!=submenu){
+        if(kind==3)inputActionLog("overlay sms detail=%d",submenu?1:0);
+        else inputActionLog("overlay pause submenu=%d",submenu?1:0);
+    }
     if(kind==0){
         if(s_overlayCloseSweep>0){--s_overlayCloseSweep;overlayHideExtraPauseScreens(true);hideSharedOverlayScreen(0x790000u);}
         return;
@@ -441,6 +450,18 @@ inline void maintainOverlayLayer(){
         std::vector<uint32_t> targets;
         uint32_t tmp[8]{};
         int n=overlayCollectNodes(0x799EA4u,tmp,8);
+        const bool mapPresent=n>0;
+        if(!mapPresent){
+            if(++s_mapNativeMissing==1)inputActionLog("overlay map screen missing");
+            if(s_mapNativeMissing>6){
+                inputActionLog("overlay close map native screen gone");
+                closeOverlay();
+                return;
+            }
+        }else if(s_mapNativeMissing>0){
+            s_mapNativeMissing=0;
+            inputActionLog("overlay map screen back");
+        }
         for(int i=0;i<n&&targets.size()<32;++i)targets.push_back(tmp[i]);
         std::vector<uint32_t> nodes;
         overlayCollectAllNodes(nodes);
@@ -458,12 +479,6 @@ inline void maintainOverlayLayer(){
         n=overlayCollectNodes(0x790000u,tmp,8);
         for(int i=0;i<n&&targets.size()<32;++i)targets.push_back(tmp[i]);
         orderOverlayScreenNodes(targets);
-        // The map's accept/GPS prompt is drawn as an extra FEng layer, but the
-        // map screen itself owns keyboard navigation. Keep the manual FEng
-        // listener slot on the map screen every tick: native map scripts can
-        // overwrite it while opening/closing the prompt, and if the prompt
-        // keeps its node the keyboard stays dead on the map after GPS is set.
-        static uint32_t s_mapExtraLogged=0;
         if(!extras.empty()){
             const uint32_t top=extras.back();
             if(top!=s_mapExtraLogged){
@@ -481,7 +496,13 @@ inline void maintainOverlayLayer(){
                 text[len]=0;
                 inputActionLog("overlay map extra node=%08x name=%s",top,text);
             }
-        }else s_mapExtraLogged=0;
+        }else if(s_mapExtraLogged){
+            s_mapExtraLogged=0;
+            const unsigned gps=(memory->readable(0x8385B9u,1)?static_cast<unsigned>(*static_cast<uint8_t*>(ptr(0x8385B9u,1))):0u);
+            inputActionLog("overlay map extra gone gps=%u",gps);
+        }
+        // Keep the manual FEng listener slot on the map screen: the map screen
+        // owns keyboard navigation even while GenericDialog_SMALL is shown.
         if(s_pauseScreen&&s_pauseListener&&memory->readable(s_pauseListener+0x8Cu,4)){
             const uint32_t current=read32(s_pauseListener+0x8Cu);
             if(current!=s_pauseScreen){
@@ -490,7 +511,22 @@ inline void maintainOverlayLayer(){
             }
         }
     }else if(kind==3){
-        orderOverlayScreens({0x78F7E4u,0x790000u});
+        orderOverlayScreens({0x78F7E4u,0x78F7C8u,0x790000u});
+        uint32_t desired=s_pauseScreen;
+        if(smsDetail){
+            static uint32_t s_smsDetailScreen=0;
+            if(!s_smsDetailScreen){
+                try{s_smsDetailScreen=callGuest(0x52CEF0u,{0x78F7C8u},4);}catch(...){s_smsDetailScreen=0;}
+            }
+            if(s_smsDetailScreen)desired=s_smsDetailScreen;
+        }
+        if(desired&&s_pauseListener&&memory->readable(s_pauseListener+0x8Cu,4)){
+            const uint32_t current=read32(s_pauseListener+0x8Cu);
+            if(current!=desired){
+                write32(s_pauseListener+0x8Cu,desired);
+                inputActionLog("overlay sms focus %08x -> %08x",current,desired);
+            }
+        }
     }
 }
 inline void closeOverlay(){
@@ -780,6 +816,7 @@ inline void engageWorldInteraction(){
         inputActionLog("engage enter FAILED unknown");
     }
 }
+inline void maintainEngageState();
 inline void processOverlayCommands(){
     if(!memory)return;
     for(;;){
@@ -827,12 +864,46 @@ inline void processOverlayCommands(){
     }catch(...){
         inputActionLog("overlay layer maintenance FAILED unknown");
     }
+    try{
+        maintainEngageState();
+    }catch(...){}
 }
 constexpr uint32_t inputMethodBase=0x7d000000;
 constexpr uint32_t diInvalid=0x80070057,diNotAcquired=0x8007000c;
 std::mutex inputMutex;
 std::array<uint8_t,256> inputKeys{};
 std::atomic<bool> inputDrivingMode{false};
+// Reference engage.c safeguard: Career+0x7138 (engaging) and 0x85EF6C
+// (showcase preview) can stay set with the engage manager free, after which
+// every marker accepts the prompt but Engage does nothing. Clear them only in
+// free roam with the manager idle and the flags stuck for >1.2 s.
+inline void maintainEngageState(){
+    if(!memory)return;
+    auto r8=[&](uint32_t a)->unsigned{return memory->readable(a,1)?static_cast<unsigned>(*static_cast<uint8_t*>(ptr(a,1))):0u;};
+    auto r32=[&](uint32_t a)->uint32_t{return memory->readable(a,4)?read32(a):0u;};
+    const bool freeRoam=r32(0x8654A4u)==6u&&r32(0x850078u)==1u&&r32(0x89E7B0u)==0u&&guestOverlayKind.load(std::memory_order_acquire)==0;
+    const uint32_t manager=r32(0x8900D8u);
+    const bool idle=freeRoam&&manager&&memory->readable(manager,4)&&r32(manager)==4u;
+    static auto engagingSince=std::chrono::steady_clock::time_point{};
+    static auto previewSince=std::chrono::steady_clock::time_point{};
+    const auto now=std::chrono::steady_clock::now();
+    if(idle&&r8(0x85AD40u+0x7138u)){
+        if(engagingSince.time_since_epoch().count()==0)engagingSince=now;
+        else if(now-engagingSince>std::chrono::milliseconds(1200)){
+            if(memory->writable(0x85AD40u+0x7138u,1))*static_cast<uint8_t*>(ptr(0x85AD40u+0x7138u,1))=0;
+            engagingSince={};
+            inputActionLog("engage guard clear career engaging");
+        }
+    }else engagingSince={};
+    if(idle&&r8(0x85EF6Cu)){
+        if(previewSince.time_since_epoch().count()==0)previewSince=now;
+        else if(now-previewSince>std::chrono::milliseconds(1200)){
+            if(memory->writable(0x85EF6Cu,1))*static_cast<uint8_t*>(ptr(0x85EF6Cu,1))=0;
+            previewSince={};
+            inputActionLog("engage guard clear showcase preview");
+        }
+    }else previewSince={};
+}
 // Published phase for the host fast-start. The definitions
 // (external linkage) live in guest_runtime.cpp at global scope — inside this
 // anonymous namespace the names must be referenced as ::inputMapPhase /

@@ -9,20 +9,16 @@ inline void forceInputGate(){
     if(enabled&&memory&&memory->readable(0x870768,1)&&!*static_cast<uint8_t*>(ptr(0x870768,1)))*static_cast<uint8_t*>(ptr(0x870768,1))=1;
 }
 #include <algorithm>
-#include <fstream>
 #include <cstdarg>
 #include <cstdio>
+// Structured diagnostics live behind haldx/diag.h (process-wide event ring +
+// append-only action.log + fatal-signal crash summary). The message text keeps
+// the historical action.log substrings; initRuntimeDiagnostics() owns the path
+// and installs the handlers before the guest thread starts.
 inline void inputActionLog(const char* format,...){
-    static std::ofstream file=[]{
-        std::error_code error;
-        const bool hasWork=std::filesystem::is_directory("work",error);
-        return std::ofstream((hasWork?"work/":"")+std::string("action.log"),std::ios::app);
-    }();
-    if(!file)return;
     char buffer[512];va_list args;va_start(args,format);
     std::vsnprintf(buffer,sizeof(buffer),format,args);va_end(args);
-    const auto now=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-    file<<now<<" "<<buffer<<"\n";file.flush();
+    haldx_diag_emit(HALDX_LOG_INFO,"guest",buffer);
 }
 inline bool loggedActionScan(unsigned scan){return scan==0x01||scan==0x0f||scan==0x1c||scan==0x32||scan==0x11||scan==0x1e||scan==0x1f||scan==0x20||scan==0xc8||scan==0xd0||scan==0xcb||scan==0xcd||scan==0x9c;}  // action/navigation keys + WASD
 // Native FEng overlays reachable from the runtime without the dead

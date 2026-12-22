@@ -9,6 +9,7 @@
 #include "guest_heap.h"
 #include "guest_bridge_arena.h"
 #include "runtime_log.h"
+#include "haldx/diag.h"
 #include "frame_pacer.h"
 #include "graphics_cache.h"
 #include "performance_tuner.h"
@@ -43,20 +44,32 @@
 #include "platform_headers.h"
 #include "guest_runtime_platform.inc"
 
+// Process-wide diagnostics (haldx/diag.h): work/action.log keeps the historical
+// timestamp-first action.log rows (now "<epoch_ms> [LEVEL] category: message"),
+// and a fatal signal leaves crash-<pid>.txt under work/crash before re-raising.
+// Register the guest reservation so faults translate to guest addresses.
+inline void initRuntimeDiagnostics(){
+    std::error_code error;
+    const bool hasWork=std::filesystem::is_directory("work",error);
+    const std::string prefix=hasWork?"work/":"";
+    const std::string logPath=prefix+"action.log";
+    const std::string crashDir=prefix+"crash";
+    haldx_diag_config config{};
+    config.struct_size=static_cast<uint32_t>(sizeof(config));
+    config.log_path=logPath.c_str();
+    config.crash_dir=crashDir.c_str();
+    config.ring_events=128;
+    config.flags=HALDX_DIAG_FLAG_INSTALL_SIGNALS;
+    if(haldx_diag_init(&config)!=HALDX_OK)
+        NFS_RUNTIME_LOG(ANDROID_LOG_WARN,"NFSU2","Diagnostics initialization failed; action.log and crash summaries disabled");
+}
 // Lightweight performance telemetry appended to work/action.log (same sink as
 // the input diagnostics). Keeps a short FPS/frame-time window so a manual QA
 // run leaves measurable numbers without attaching a profiler.
 inline void runtimeTelemetryLog(const char* format,...){
-    static std::ofstream file=[]{
-        std::error_code error;
-        const bool hasWork=std::filesystem::is_directory("work",error);
-        return std::ofstream((hasWork?"work/":"")+std::string("action.log"),std::ios::app);
-    }();
-    if(!file)return;
     char buffer[512];va_list args;va_start(args,format);
     std::vsnprintf(buffer,sizeof(buffer),format,args);va_end(args);
-    const auto now=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-    file<<now<<" "<<buffer<<"\n";file.flush();
+    haldx_diag_emit(HALDX_LOG_INFO,"telemetry",buffer);
 }
 
 extern "C" {
@@ -1216,6 +1229,7 @@ extern "C" int nfs_guest_resolution(){
 std::string connectGuestRuntime(const char* executable) {
     std::unique_lock<MachineMutex> guard(machine);machineLease=&guard;
     if (memory) return "Guest runtime already initialized";
+    initRuntimeDiagnostics();
     State original; original.save();
     try {
         stopRequested=false;
@@ -1224,6 +1238,13 @@ std::string connectGuestRuntime(const char* executable) {
         memory=std::make_unique<GuestMemory>();
         hostGameRoot=std::string(executable); hostGameRoot=hostGameRoot.substr(0,hostGameRoot.find_last_of('/'));
         g_mem_base=reinterpret_cast<ptrdiff_t>(memory->base());
+        haldx_diag_guest diagGuest{};
+        diagGuest.struct_size=static_cast<uint32_t>(sizeof(diagGuest));
+        diagGuest.name="guest-ram";
+        diagGuest.host_base=static_cast<uint64_t>(reinterpret_cast<uintptr_t>(memory->base()));
+        diagGuest.host_size=GuestMemory::size;
+        diagGuest.guest_base=0;
+        haldx_diag_set_guest(&diagGuest);
         long page_sz = sysconf(_SC_PAGESIZE);
         if (page_sz <= 0) page_sz = 16384;
         size_t null_protect_sz = ((65536 + (size_t)page_sz - 1) / (size_t)page_sz) * (size_t)page_sz;

@@ -415,6 +415,16 @@ inline void maintainOverlayLayer(){
         if(kind==3)inputActionLog("overlay sms detail=%d",submenu?1:0);
         else inputActionLog("overlay pause submenu=%d",submenu?1:0);
     }
+    {
+        const int mask=(overlayNodeExists(0x78F928u)?1:0)|(overlayNodeExists(0x78F910u)?2:0)|
+                       (overlayNodeExists(0x78F8F4u)?4:0);
+        static int s_engageDialogMask=0;
+        if(mask!=s_engageDialogMask){
+            s_engageDialogMask=mask;
+            inputActionLog("engage dialog race=%d shop=%d event=%d",
+                (mask&1)?1:0,(mask&2)?1:0,(mask&4)?1:0);
+        }
+    }
     if(kind==0){
         if(s_overlayCloseSweep>0){--s_overlayCloseSweep;overlayHideExtraPauseScreens(true);hideSharedOverlayScreen(0x790000u);}
         return;
@@ -722,23 +732,44 @@ inline void openPauseOverlay(){
     openManualPauseOverlay();
 }
 
-// Engage world interaction (UI_EngageShopDialog / garage prompt). The world
-// trigger code updates the current trigger at manager+0x8724 (0x863464) while
-// the player is near a shop or garage, and the native UI command 0x602D42
-// validates it with the 0x513110 gate (via 0x5278F0) then snapshots the manager
-// fields into the active copies with 0x500B00 before the Engage action handler
-// calls 0x499640. In this runtime the FEng action listener that delivers that
-// command is not wired, so mirror the same native steps on the guest thread
-// when the host presses Enter in driving mode, then invoke 0x499640.
+// Engage world interaction at the current marker (race start, shop, garage,
+// cover shoot). The world update (Player::Update -> 0x5EB040/0x5EAFB0) fills
+// the current trigger fields (Career+0x8700..0x8728) and Player+0x9AC with
+// the marker the car is on. The native action listener that would call
+// Player::HandleAction (0x602BD0) is not wired in this runtime, so when the
+// host presses Enter in driving mode the guest thread runs the same native
+// action 0xbf path (0x602D99): validate the marker (0x500B60/0x5278F0), mark
+// Career+0x7138 engaging, snapshot the current fields into the active ones
+// with 0x500B00 and queue coordinator event 0x11 (0x5F41E0). The coordinator
+// then drives the flow-6 substate which shows UI_EngageRaceDialog /
+// UI_EngageShopDialog / UI_EngageEventDialog from the active fields in
+// 0x498D00. Legacy shop/garage activation remains as a fallback.
 inline void engageWorldInteraction(){
     if(!memory)return;
     auto r32=[&](uint32_t a)->uint32_t{return memory->readable(a,4)?read32(a):0u;};
     auto r8=[&](uint32_t a)->unsigned{return memory->readable(a,1)?unsigned(*static_cast<uint8_t*>(ptr(a,1))):0u;};
+    auto w8=[&](uint32_t a,unsigned v){if(memory->writable(a,1))*static_cast<uint8_t*>(ptr(a,1))=static_cast<uint8_t>(v);};
+    auto callEcx=[&](uint32_t fn,uint32_t context,std::initializer_list<uint32_t> args)->uint32_t{
+        const unsigned saved=g_ecx;g_ecx=context;uint32_t result=0;
+        try{result=callGuest(fn,args,0);}catch(...){g_ecx=saved;throw;}
+        g_ecx=saved;return result;
+    };
+    constexpr uint32_t kCareer=0x0085AD40u;
     uint32_t active=r32(0x863444u);
     uint32_t trigger=r32(0x86344Cu);
     uint32_t currentTrigger=r32(0x863464u);
+    uint32_t player=r32(0x008900ACu);
+    uint32_t marker=(player&&memory->readable(player+0x9ACu,4))?r32(player+0x9ACu):0u;
+    uint32_t manager=r32(0x008900D8u);
     const bool dialog=overlayNodeExists(0x78F910u)||overlayNodeExists(0x78F928u)||overlayNodeExists(0x78F8F4u);
-    inputActionLog("engage enter active=%08x trigger=%08x current=%08x dialog=%d",active,trigger,currentTrigger,dialog?1:0);
+    inputActionLog("engage enter active=%08x trigger=%08x current=%08x marker=%08x pstate=%u dialog=%d flow=%u gm=%u rt=%u manager=%u m138=%02x preview=%02x",
+        active,trigger,currentTrigger,marker,player?r32(player+0x22Cu):0u,dialog?1:0,
+        r32(0x8654A4u),r32(0x850078u),r32(0x89E7B0u),manager?r32(manager):0u,
+        r8(kCareer+0x7138u),r8(0x85EF6Cu));
+    if(dialog){
+        inputActionLog("engage enter ignored: engage dialog already open");
+        return;
+    }
     {
         static auto lastNodeDump=std::chrono::steady_clock::time_point{};
         const auto now=std::chrono::steady_clock::now();
@@ -783,25 +814,48 @@ inline void engageWorldInteraction(){
             }
         }
     }
+    // Native Player::HandleAction case 0xbf (0x602D99): race/event marker
+    // path. Uses the marker at Player+0x9AC and the trigger fields populated
+    // by the world update; queues coordinator event 0x11 so the native flow
+    // opens UI_EngageRaceDialog (or the matching Engage dialog).
+    if(marker&&player){
+        unsigned freeRoam=0,gate=0;
+        try{freeRoam=callEcx(0x500B60u,kCareer,{})&0xffu;}catch(const std::exception& e){inputActionLog("engage race free check FAILED: %s",e.what());}
+        try{gate=callEcx(0x5278F0u,kCareer,{})&0xffu;}catch(const std::exception& e){inputActionLog("engage race gate check FAILED: %s",e.what());}
+        const bool preview=r8(0x85EF6Cu)!=0;
+        const bool engaging=r8(kCareer+0x7138u)!=0;
+        inputActionLog("engage race free=%u gate=%u preview=%u engaging=%u marker=%08x",
+            freeRoam,gate,preview?1:0,engaging?1:0,marker);
+        if(freeRoam&&gate&&!preview&&!engaging&&manager){
+            w8(kCareer+0x7138u,1);
+            try{
+                callEcx(0x500B00u,kCareer,{});
+                active=r32(0x863444u);trigger=r32(0x86344Cu);
+                inputActionLog("engage race snapshot active=%08x trigger=%08x",active,trigger);
+                callEcx(0x5F41E0u,manager,{0x11u,0xbfu});
+                inputActionLog("engage race queue event=11 marker=%08x manager=%u",marker,r32(manager));
+            }catch(const std::exception& e){
+                inputActionLog("engage race activate FAILED: %s",e.what());
+            }catch(...){
+                inputActionLog("engage race activate FAILED unknown");
+            }
+            return;
+        }
+    }
+    // Legacy shop/garage fallback when no marker was captured but the shop
+    // trigger at Career+0x8724 is active.
     if(!active&&currentTrigger){
-        // Native gate 0x513110 takes the trigger descriptor pointer from
-        // 0x863464 (manager+0x8724) with ecx=manager 0x85AD40. If accepted,
-        // snapshot 0x863440.. into the active copies with 0x500B00 and set
-        // manager+0x7138 just like the native UI activation command.
         const unsigned savedEcx=g_ecx;
-        g_ecx=0x0085AD40u;
+        g_ecx=kCareer;
         unsigned accepted=0;
         try{accepted=callGuest(0x513110u,{currentTrigger});}
         catch(...){g_ecx=savedEcx;throw;}
         g_ecx=savedEcx;
         accepted&=0xffu;
-        inputActionLog("engage activate gate=%u flag=%02x,current=%08x",accepted,r8(0x85AD40u+0x7138u),currentTrigger);
+        inputActionLog("engage activate gate=%u flag=%02x,current=%08x",accepted,r8(kCareer+0x7138u),currentTrigger);
         if(accepted){
-            if(memory->writable(0x85AD40u+0x7138u,1))*static_cast<uint8_t*>(ptr(0x85AD40u+0x7138u,1))=1;
-            g_ecx=0x0085AD40u;
-            try{callGuest(0x500B00u,{});}
-            catch(...){g_ecx=savedEcx;throw;}
-            g_ecx=savedEcx;
+            w8(kCareer+0x7138u,1);
+            try{callEcx(0x500B00u,kCareer,{});}catch(...){}
             active=r32(0x863444u);trigger=r32(0x86344Cu);
             inputActionLog("engage activate active=%08x trigger=%08x",active,trigger);
         }
@@ -883,7 +937,8 @@ inline void maintainEngageState(){
     auto r32=[&](uint32_t a)->uint32_t{return memory->readable(a,4)?read32(a):0u;};
     const bool freeRoam=r32(0x8654A4u)==6u&&r32(0x850078u)==1u&&r32(0x89E7B0u)==0u&&guestOverlayKind.load(std::memory_order_acquire)==0;
     const uint32_t manager=r32(0x8900D8u);
-    const bool idle=freeRoam&&manager&&memory->readable(manager,4)&&r32(manager)==4u;
+    const bool engageDialog=overlayNodeExists(0x78F910u)||overlayNodeExists(0x78F928u)||overlayNodeExists(0x78F8F4u);
+    const bool idle=freeRoam&&!engageDialog&&manager&&memory->readable(manager,4)&&r32(manager)==4u;
     static auto engagingSince=std::chrono::steady_clock::time_point{};
     static auto previewSince=std::chrono::steady_clock::time_point{};
     const auto now=std::chrono::steady_clock::now();

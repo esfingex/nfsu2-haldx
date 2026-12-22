@@ -480,9 +480,15 @@ int nfsu2_linux_run(const char* executable) {
             std::fprintf(stderr, "nfsu2-player: overlay open command %d\n", command);
             return;
         }
-        // Enter is the Engage action in the driving action map; let the
-        // guest's native action pump deliver it to Player::HandleAction so
-        // shops, garages and race markers all use the game's own flow.
+        // Enter engages the current world marker (race, shop, garage,
+        // cover shoot). The native input-action listener that would reach
+        // Player::HandleAction (0x602BD0) is not wired in this runtime, so
+        // intercept Enter while driving and queue the guest-side bridge that
+        // runs the same native validation/snapshot/coordinator event.
+        if (dik == 0x1c && guestDrivingControls() && guestOverlayActiveKind() == 0) {
+            if (down) guestOverlaySendCommand(5);
+            return;
+        }
         setGuestKey(dik, down);
     };
 

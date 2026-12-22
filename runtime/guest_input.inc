@@ -86,17 +86,11 @@ inline bool overlayNodeExists(uint32_t name){
     uint32_t node=0;
     return overlayCollectNodes(name,&node,1)>0;
 }
-inline int orderOverlayScreens(std::initializer_list<uint32_t> names){
+inline int orderOverlayScreenNodes(const std::vector<uint32_t>& targets){
     const uint32_t renderer=overlayRenderer();
     if(!renderer)return 0;
     const uint32_t sentinel=renderer+0x10u;
-    uint32_t targets[32]{};
-    int count=0;
-    for(uint32_t name:names){
-        uint32_t tmp[8]{};
-        const int n=overlayCollectNodes(name,tmp,8);
-        for(int i=0;i<n&&count<32;++i)targets[count++]=tmp[i];
-    }
+    const int count=std::min<int>(static_cast<int>(targets.size()),32);
     if(count==0)return 0;
     // No-op when the matching nodes are already exactly the last `count`
     // nodes in the requested order. Avoids re-running 0x5376B0 every tick.
@@ -143,6 +137,15 @@ inline int orderOverlayScreens(std::initializer_list<uint32_t> names){
         inputActionLog("overlay order nodes=%d moved=%d first=%08x",count,moved,targets[0]);
     }
     return moved;
+}
+inline int orderOverlayScreens(std::initializer_list<uint32_t> names){
+    std::vector<uint32_t> targets;
+    for(uint32_t name:names){
+        uint32_t tmp[8]{};
+        const int n=overlayCollectNodes(name,tmp,8);
+        for(int i=0;i<n&&targets.size()<32;++i)targets.push_back(tmp[i]);
+    }
+    return orderOverlayScreenNodes(targets);
 }
 inline int moveOverlayScreenToFront(uint32_t name){return orderOverlayScreens({name});}
 // Native FEng close for our own overlay screens: 0x5379A0 -> 0x5376F0 tells
@@ -347,7 +350,9 @@ inline void closeSmsOverlayScreens(){
     hideOverlayScreen(0x78F7C8u);
     callGuest(0x558F00,{0x78F7E4u},4);
 }
+std::vector<uint32_t> s_mapBaselineNodes;
 inline void showMapOverlay(){
+    overlayCollectAllNodes(s_mapBaselineNodes);
     const bool existed=overlayNodeExists(0x799EA4u);
     if(!existed)callGuest(0x555E80,{0x799EA4u,0u},8);
     const bool present=overlayNodeExists(0x799EA4u);
@@ -427,7 +432,29 @@ inline void maintainOverlayLayer(){
                              0x799E34u,0x799E14u,0x799DF8u,0x799DDCu,0x795484u,
                              0x799DC4u,0x790444u,0x790458u,0x799DB0u,0x790000u});
     }else if(kind==2){
-        orderOverlayScreens({0x799EA4u,0x790000u});
+        // Native map interactions open extra layers (confirm/accept dialog,
+        // GPS prompt) that must draw above the map. Do not re-push only the
+        // map/help bar every tick: that covered the new layer under the map
+        // while its mouse hit-test still worked. Keep map at the bottom of
+        // the open-map stack, then every screen added after it opened, then
+        // the shared help bar on top.
+        std::vector<uint32_t> targets;
+        uint32_t tmp[8]{};
+        int n=overlayCollectNodes(0x799EA4u,tmp,8);
+        for(int i=0;i<n&&targets.size()<32;++i)targets.push_back(tmp[i]);
+        std::vector<uint32_t> nodes;
+        overlayCollectAllNodes(nodes);
+        for(uint32_t node:nodes){
+            if(std::find(s_mapBaselineNodes.begin(),s_mapBaselineNodes.end(),node)!=s_mapBaselineNodes.end())continue;
+            if(!memory->readable(node,0x1Cu))continue;
+            const uint32_t name=read32(node+8u);
+            if(overlayNameEquals(name,0x799EA4u)||overlayNameEquals(name,0x790000u))continue;
+            if(std::find(targets.begin(),targets.end(),node)==targets.end()&&targets.size()<32)
+                targets.push_back(node);
+        }
+        n=overlayCollectNodes(0x790000u,tmp,8);
+        for(int i=0;i<n&&targets.size()<32;++i)targets.push_back(tmp[i]);
+        orderOverlayScreenNodes(targets);
     }else if(kind==3){
         orderOverlayScreens({0x78F7E4u,0x790000u});
     }

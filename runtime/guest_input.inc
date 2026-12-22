@@ -571,19 +571,41 @@ inline void openManualPauseOverlay(){
     inputActionLog("overlay show pause menu=%08x present=%d screen=%08x object=%08x",0x79070Cu,pauseMenuPresent?1:0,s_pauseScreen,s_pauseObject);
 }
 inline bool requestNativePause(){
-    if(!memory||!memory->readable(0x8900D8u,4)||!memory->readable(0x8900ACu,4))return false;
+    if(!memory||!memory->readable(0x8900D8u,4)||!memory->readable(0x8900ACu,4)){
+        inputActionLog("overlay pause native fail reason=state-address");
+        return false;
+    }
     const uint32_t coordinator=read32(0x8900D8u);
     const uint32_t player=read32(0x8900ACu);
-    if(!coordinator||!player||!memory->readable(coordinator,4)||!memory->readable(player+8u,4))return false;
-    if(read32(coordinator)!=4u)return false;
+    if(!coordinator||!player||!memory->readable(coordinator,4)||!memory->readable(player+8u,4)){
+        inputActionLog("overlay pause native fail reason=null coordinator=%08x player=%08x",coordinator,player);
+        return false;
+    }
+    const uint32_t state=read32(coordinator);
+    if(state!=4u){
+        inputActionLog("overlay pause native fail reason=state coordinator=%08x state=%u",coordinator,state);
+        return false;
+    }
+    // Player+8 is the player/port index (0 for player 1), not a pointer: 0 is valid.
     const uint32_t pauseArg=read32(player+8u);
-    if(!pauseArg)return false;
     const unsigned saved=g_ecx;
     g_ecx=coordinator;
-    try{callGuest(0x5F4230u,{pauseArg},4);}
-    catch(...){g_ecx=saved;return false;}
+    try{
+        // 0x5F4230 is ret 4: the lifted callee already pops the argument,
+        // so callGuest must not add cleanup bytes (it would trip the stack
+        // balance check and silently fall back to the manual overlay).
+        callGuest(0x5F4230u,{pauseArg},0);
+    }catch(const std::exception& e){
+        g_ecx=saved;
+        inputActionLog("overlay pause native fail reason=call %s",e.what());
+        return false;
+    }catch(...){
+        g_ecx=saved;
+        inputActionLog("overlay pause native fail reason=call unknown");
+        return false;
+    }
     g_ecx=saved;
-    inputActionLog("overlay pause native request coordinator=%08x state=%u arg=%08x",coordinator,read32(coordinator),pauseArg);
+    inputActionLog("overlay pause native request coordinator=%08x state=%u arg=%u",coordinator,read32(coordinator),pauseArg);
     return true;
 }
 inline void openPauseOverlay(){

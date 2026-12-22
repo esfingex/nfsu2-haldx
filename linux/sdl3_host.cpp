@@ -480,14 +480,9 @@ int nfsu2_linux_run(const char* executable) {
             std::fprintf(stderr, "nfsu2-player: overlay open command %d\n", command);
             return;
         }
-        if (down && dik == 0x1c && guestDrivingControls() && guestOverlayActiveKind() == 0) {
-            // Enter is the Engage action in the driving action map. The native
-            // frontend overlay action is not registered here, so ask the guest
-            // thread to run the shop/garage engage state machine directly.
-            guestOverlaySendCommand(5);
-            std::fprintf(stderr, "nfsu2-player: engage command\n");
-            return;
-        }
+        // Enter is the Engage action in the driving action map; let the
+        // guest's native action pump deliver it to Player::HandleAction so
+        // shops, garages and race markers all use the game's own flow.
         setGuestKey(dik, down);
     };
 

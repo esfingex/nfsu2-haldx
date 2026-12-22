@@ -38,6 +38,7 @@ inline void setOverlayKind(int kind){
 // the keyboard action map has to be the frontend/menu map (Up/Down/Enter ->
 // UI actions 27..32), not the race map (arrows -> steering 1..4).
 void switchKeyboardOverlayMap(bool menu);
+inline void openManualPauseOverlay();
 // Screen draw order: FEng keeps a linked list of draw nodes at
 // [0x8384C4]+0x10 (next=+0, prev=+4, name=+8, index=+0xC). Index 0 (head)
 // draws first/underneath and the tail draws last/on top. The race HUD is an
@@ -314,6 +315,9 @@ inline uint32_t s_pauseListener=0;
 inline uint32_t s_pausePrevListenerScreen=0;
 inline uint32_t s_pauseScreen=0;
 inline uint32_t s_pauseObject=0;
+inline bool s_pauseNativeSeen=false;
+inline int s_pauseNativeMissing=0;
+inline std::chrono::steady_clock::time_point s_pauseNativeAt{};
 inline uint32_t attachOverlayListener(uint32_t screenName,const char* label){
     uint32_t screen=0;
     if(!memory->readable(0x8650B8u,4))return 0;
@@ -367,6 +371,33 @@ inline void showSmsOverlay(){
 }
 inline void maintainOverlayLayer(){
     const int kind=guestOverlayKind.load(std::memory_order_acquire);
+    if(kind==1&&::guestOverlayNativePause.load(std::memory_order_acquire)){
+        if(overlayNodeExists(0x79070Cu)){
+            if(!s_pauseNativeSeen)inputActionLog("overlay pause native active screen=%08x",read32(0x8650B8u));
+            s_pauseNativeSeen=true;s_pauseNativeMissing=0;
+        }else if(s_pauseNativeSeen){
+            if(++s_pauseNativeMissing>30){
+                ::guestOverlayNativePause.store(false,std::memory_order_release);
+                guestOverlayKind.store(0,std::memory_order_release);
+                guestOverlaySubmenu.store(false,std::memory_order_release);
+                s_pauseNativeSeen=false;s_pauseNativeMissing=0;
+                switchKeyboardOverlayMap(false);
+                inputActionLog("overlay close pause native screen gone");
+            }
+        }else if(s_pauseNativeAt.time_since_epoch().count()!=0&&
+                 std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-s_pauseNativeAt).count()>900){
+            inputActionLog("overlay pause native timeout state=%08x flow=%u",memory->readable(0x8900D8u,4)?read32(read32(0x8900D8u)):0u,memory->readable(0x8654A4u,4)?read32(0x8654A4u):0u);
+            ::guestOverlayNativePause.store(false,std::memory_order_release);
+            s_pauseNativeAt={};
+            s_pauseNativeSeen=false;s_pauseNativeMissing=0;
+            openManualPauseOverlay();
+            return;
+        }
+        const bool submenu=overlayPauseHasSubmenu();
+        const bool previousSubmenu=guestOverlaySubmenu.exchange(submenu,std::memory_order_acq_rel);
+        if(previousSubmenu!=submenu)inputActionLog("overlay pause submenu=%d",submenu?1:0);
+        return;
+    }
     const bool submenu=kind==1&&overlayPauseHasSubmenu();
     const bool previousSubmenu=guestOverlaySubmenu.exchange(submenu,std::memory_order_acq_rel);
     if(previousSubmenu!=submenu)inputActionLog("overlay pause submenu=%d",submenu?1:0);
@@ -403,6 +434,18 @@ inline void maintainOverlayLayer(){
 }
 inline void closeOverlay(){
     int kind=guestOverlayKind.load(std::memory_order_acquire);
+    if(kind==1&&::guestOverlayNativePause.load(std::memory_order_acquire)){
+        // The game coordinator owns the pause screen, action map and FNG
+        // objects. Its resume/back handler closed them natively (and the
+        // driving action map was reinstalled); only release the host capture.
+        ::guestOverlayNativePause.store(false,std::memory_order_release);
+        guestOverlayKind.store(0,std::memory_order_release);
+        guestOverlaySubmenu.store(false,std::memory_order_release);
+        s_pauseNativeSeen=false;s_pauseNativeMissing=0;
+        switchKeyboardOverlayMap(false);
+        inputActionLog("overlay close pause native");
+        return;
+    }
     if(kind==1){
         write32(0x89CF48u,0);
         write8(0x89CF69u,0);
@@ -498,7 +541,7 @@ inline uint32_t preparePauseObject(){
     inputActionLog("overlay pause object=%08x resource=%08x",s_pauseObject,resource);
     return s_pauseObject;
 }
-inline void openPauseOverlay(){
+inline void openManualPauseOverlay(){
     overlayCollectAllNodes(s_pauseBaselineNodes);
     // Flow-6 gates UI_Pause.fng on [0x89CF48+0x21] (0x89CF69) and the
     // mode dword 0x89CF48. UI_Pause.fng (0x79070C) is the root pause menu.
@@ -526,6 +569,38 @@ inline void openPauseOverlay(){
     switchKeyboardOverlayMap(true);
     maintainOverlayLayer();
     inputActionLog("overlay show pause menu=%08x present=%d screen=%08x object=%08x",0x79070Cu,pauseMenuPresent?1:0,s_pauseScreen,s_pauseObject);
+}
+inline bool requestNativePause(){
+    if(!memory||!memory->readable(0x8900D8u,4)||!memory->readable(0x8900ACu,4))return false;
+    const uint32_t coordinator=read32(0x8900D8u);
+    const uint32_t player=read32(0x8900ACu);
+    if(!coordinator||!player||!memory->readable(coordinator,4)||!memory->readable(player+8u,4))return false;
+    if(read32(coordinator)!=4u)return false;
+    const uint32_t pauseArg=read32(player+8u);
+    if(!pauseArg)return false;
+    const unsigned saved=g_ecx;
+    g_ecx=coordinator;
+    try{callGuest(0x5F4230u,{pauseArg},4);}
+    catch(...){g_ecx=saved;return false;}
+    g_ecx=saved;
+    inputActionLog("overlay pause native request coordinator=%08x state=%u arg=%08x",coordinator,read32(coordinator),pauseArg);
+    return true;
+}
+inline void openPauseOverlay(){
+    overlayCollectAllNodes(s_pauseBaselineNodes);
+    s_pauseHadPreRaceSlot=overlayNodeExists(0x794DA4u);
+    s_pauseNativeSeen=false;
+    s_pauseNativeMissing=0;
+    s_pauseNativeAt=std::chrono::steady_clock::now();
+    if(requestNativePause()){
+        ::guestOverlayNativePause.store(true,std::memory_order_release);
+        setOverlayKind(1);
+        inputActionLog("overlay pause native open prerece=%d",s_pauseHadPreRaceSlot?1:0);
+        return;
+    }
+    inputActionLog("overlay pause native unavailable; manual fallback");
+    s_pauseNativeAt={};
+    openManualPauseOverlay();
 }
 
 // Engage world interaction (UI_EngageShopDialog / garage prompt). The world
@@ -652,10 +727,12 @@ inline void processOverlayCommands(){
             }
         }catch(const std::exception& e){
             inputActionLog("overlay command %d FAILED: %s",command,e.what());
+            ::guestOverlayNativePause.store(false,std::memory_order_release);
             guestOverlayKind.store(0,std::memory_order_release);
             guestOverlaySubmenu.store(false,std::memory_order_release);
         }catch(...){
             inputActionLog("overlay command %d FAILED unknown",command);
+            ::guestOverlayNativePause.store(false,std::memory_order_release);
             guestOverlayKind.store(0,std::memory_order_release);
             guestOverlaySubmenu.store(false,std::memory_order_release);
         }

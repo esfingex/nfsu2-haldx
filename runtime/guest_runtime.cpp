@@ -105,6 +105,9 @@ std::atomic<unsigned> inputMapEpoch{0};
 // kind: 0 none, 1 pause, 2 world map, 3 SMS mailbox.
 std::atomic<int> guestOverlayKind{0};
 std::atomic<bool> guestOverlayFreezeRequest{false};
+// True while the pause overlay is owned by the game's native coordinator
+// (0x5F4230) rather than the legacy manual screen/FNGObject bridge.
+std::atomic<bool> guestOverlayNativePause{false};
 // True while the live pause overlay has a native submenu/dialog above the
 // main pause screen; Escape then goes back through the native menu (return to
 // the parent menu) instead of closing the whole pause from the host.
@@ -1419,6 +1422,7 @@ std::string connectGuestRuntime(const char* executable) {
 void requestGuestRuntimeStop() {stopRequested=true;}
 int guestOverlayActiveKind(){return guestOverlayKind.load(std::memory_order_acquire);}
 bool guestOverlayHasSubmenu(){return guestOverlaySubmenu.load(std::memory_order_acquire);}
+bool guestOverlayPauseNative(){return guestOverlayNativePause.load(std::memory_order_acquire);}
 bool takeGuestOverlayFreezeRequest(){return guestOverlayFreezeRequest.exchange(false,std::memory_order_acq_rel);}
 void guestOverlaySendCommand(int command){queueOverlayCommand(command);}
 void setGuestPaused(bool paused) {

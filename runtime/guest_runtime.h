@@ -44,6 +44,7 @@ void checkGuestProgress();
 // back to the guest thread.
 int guestOverlayActiveKind();
 bool guestOverlayHasSubmenu();
+bool guestOverlayPauseNative();
 bool takeGuestOverlayFreezeRequest();
 void guestOverlaySendCommand(int command);
 /** Input-gate diagnostics live in the buffered-delivery log (guest thread):

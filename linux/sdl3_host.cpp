@@ -420,6 +420,12 @@ int nfsu2_linux_run(const char* executable) {
             // keys until it publishes its kind so the opening key (or a fast
             // second Escape) never leaks to the game/native menu.
             if (kind == 0) return;
+            if (kind == 1 && guestOverlayPauseNative()) {
+                // The native pause UI owns its keys (Escape/Back resumes it,
+                // arrows/Enter navigate, action map switches itself).
+                setGuestKey(static_cast<unsigned>(dik), down);
+                return;
+            }
             if (down) {
                 int command = 0;
                 if (dik == 0x01) {

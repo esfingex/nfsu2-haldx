@@ -444,17 +444,42 @@ inline void maintainOverlayLayer(){
         for(int i=0;i<n&&targets.size()<32;++i)targets.push_back(tmp[i]);
         std::vector<uint32_t> nodes;
         overlayCollectAllNodes(nodes);
+        std::vector<uint32_t> extras;
         for(uint32_t node:nodes){
             if(std::find(s_mapBaselineNodes.begin(),s_mapBaselineNodes.end(),node)!=s_mapBaselineNodes.end())continue;
             if(!memory->readable(node,0x1Cu))continue;
             const uint32_t name=read32(node+8u);
             if(overlayNameEquals(name,0x799EA4u)||overlayNameEquals(name,0x790000u))continue;
-            if(std::find(targets.begin(),targets.end(),node)==targets.end()&&targets.size()<32)
+            if(std::find(targets.begin(),targets.end(),node)==targets.end()&&targets.size()<32){
                 targets.push_back(node);
+                extras.push_back(node);
+            }
         }
         n=overlayCollectNodes(0x790000u,tmp,8);
         for(int i=0;i<n&&targets.size()<32;++i)targets.push_back(tmp[i]);
         orderOverlayScreenNodes(targets);
+        // Native map interactions open a modal layer (accept/GPS dialog) and
+        // close it again. Our listener slot is the only live FEng event route
+        // in this runtime, so focus must move to the modal layer while it is
+        // present and return to the map once it closes; otherwise keyboard
+        // input is swallowed after accepting GPS even though the map remains.
+        uint32_t focusNode=0,focusScreen=s_pauseScreen;
+        if(!extras.empty()){
+            focusNode=extras.back();
+            const uint32_t name=memory->readable(focusNode+8u,4)?read32(focusNode+8u):0;
+            if(name&&memory->readable(name,1)){
+                uint32_t screen=0;
+                try{screen=callGuest(0x52CEF0u,{name},4);}catch(...){screen=0;}
+                if(screen)focusScreen=screen;
+            }
+        }
+        if(focusScreen&&s_pauseListener&&memory->readable(s_pauseListener+0x8Cu,4)){
+            const uint32_t current=read32(s_pauseListener+0x8Cu);
+            if(current!=focusScreen){
+                write32(s_pauseListener+0x8Cu,focusScreen);
+                inputActionLog("overlay map focus %08x -> %08x node=%08x",current,focusScreen,focusNode);
+            }
+        }
     }else if(kind==3){
         orderOverlayScreens({0x78F7E4u,0x790000u});
     }
@@ -1425,7 +1450,7 @@ void inputDispatch(){
         // If the native pause flow resumed gameplay it installs the driving
         // action map itself while our host-side overlay is still marked open.
         // Adopt that map and queue a clean overlay close on the next poll.
-        if(!inputUnitTestActive&&driving&&guestOverlayKind.load(std::memory_order_acquire)==1){
+        if(!inputUnitTestActive&&driving&&guestOverlayKind.load(std::memory_order_acquire)!=0){
             object.overlayMapActive=false;
             object.overlaySavedFormat.clear();
             object.format=std::move(items);object.size=formatSize;object.bufferSize=formatBuffer;

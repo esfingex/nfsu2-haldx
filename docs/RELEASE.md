@@ -12,11 +12,18 @@ compatibility hooks that are ignored by git. It does not include the game.
   `SUBTITLES/`, `memcard/`, `speech/`, `pfdata/`, `NFSUG2_DISK*`, `.vp6`,
   `.bun`, `.big`, `.bin`, `.iso`, etc.
 - Local compatibility fragments (ignored by git):
-  `**/guest_files_platform.inc`, `**/guest_network_local.inc`,
-  `**/guest_lobby_patch_local.inc`.
+  `**/guest_network_local.inc`, `**/guest_lobby_patch_local.inc` (online
+  redirect and lobby patch; single-player does not need them).
+  `guest_files_platform.inc` is no longer used: the game's own `foobar`
+  developer switch is handled by tracked code in `runtime/guest_files.inc`
+  so a user-owned install can boot without a mounted disc.
 - `work/`, `build/`, `scratch/`, logs, screenshots and crash dumps.
 
 ## Safe source release
+
+The local working repository may keep its own Git history (including old
+`gen/` commits) and local compatibility fragments; that is fine for local
+development. A **public** release must not ship that history or those files.
 
 Use `scripts/export_release.sh` (writes a tarball under `work/release/`). It
 exports **tracked files only**, rejects forbidden paths/assets and warns if
@@ -24,9 +31,20 @@ the current Git history still contains `gen/`. The tarball has no history, so
 publish the tarball or a fresh repository created from it; do not publish the
 existing `.git` history until it has been rewritten to remove `gen/`.
 
-The clean tree keeps game-specific addresses/offsets and reverse-engineered
-interoperability logic; review `README.md`/`LICENSE` and any third-party
-notices before a public release. This is not legal advice.
+The public source includes the **recipe** so any game owner can build it
+locally:
+
+- `scripts/lift_game.sh` — normalizes the user's `SPEED2.EXE`, scans seeds,
+  catalogs/lifts to `gen/`, builds and installs the player.
+- `scripts/run_lift.py`, `scripts/normalize_exe.py` — lift driver and PE
+  normalizer.
+- `patches/pcrecomp/` — 14 patches against pcrecomp `35548b8`.
+- `config/hooks.txt`, `config/overrides.txt`, `config/exclude.txt` — lift
+  parameters (addresses/metadata only, no game code).
+
+The clean tree still keeps game-specific addresses/offsets and
+reverse-engineered interoperability logic; review `README.md`/`LICENSE` and
+any third-party notices before a public release. This is not legal advice.
 
 ## Runtime telemetry
 

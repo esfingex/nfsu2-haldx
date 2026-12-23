@@ -95,14 +95,16 @@ inline void fileReadProbe(uint32_t handle,ssize_t count,uint64_t offset){
     if(it->second.find(".vp6")==std::string::npos)return;
     NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Movie read %s handle=%08x off=%llu count=%zd",it->second.c_str(),handle,(unsigned long long)offset,count);
 }
-// Optional local compatibility hooks live outside the public tree (ignored by
-// git). A clean checkout has no disc-check bypass; the local build may provide
-// guest_files_platform.inc from the platform include directory.
-#if __has_include("guest_files_platform.inc")
-#include "guest_files_platform.inc"
-#else
-inline bool discCheckSwitch(const std::filesystem::path&){return false;}
-#endif
+// The game skips its CD-drive check when the game folder holds a file named
+// "foobar" (its developer switch, 0x0057CAC0("foobar")). Copies made without
+// it showed the insert-disc MessageBoxA. Present it as an empty file when
+// absent so a user-owned install can run without a mounted disc. This is a
+// compatibility switch of the game itself, not game data or a patch to it.
+inline bool discCheckSwitch(const std::filesystem::path& path){
+    std::error_code error;
+    return lower(path.filename().string())=="foobar"&&!std::filesystem::exists(path,error)&&
+        safe_weakly_canonical(path.parent_path())==safe_weakly_canonical(hostGameRoot);
+}
 bool closeGuestFile(uint32_t handle){auto file=fileHandles.find(handle);if(file==fileHandles.end())return false;::close(file->second);fileHandles.erase(file);return true;}
 void fileType(){
     uint32_t handle=arg(0);

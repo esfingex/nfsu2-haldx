@@ -21,7 +21,7 @@ if [[ -n $assets ]]; then
     exit 1
 fi
 if git log --all --name-only --pretty=format: -- gen | sed '/^$/d' | grep -q .; then
-    echo "warning: git history still contains gen/; publish this tarball or a fresh repo, not the existing history" >&2
+    echo "warning: local git history contains gen/; publish this tarball or a fresh repo, not the existing .git history" >&2
 fi
 
 scripts/qa_static.sh

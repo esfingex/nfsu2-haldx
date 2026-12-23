@@ -35,8 +35,12 @@ este repositorio; el HLE genérico está pendiente de separarse hacia `haldx`.
 - Los archivos del juego en una carpeta propia (no se incluyen aquí).
 - CMake ≥ 3.22 y un compilador C++20. La herramienta validada es clang: un
   build con GCC congela el juego en las intros (CMake lo avisa al configurar).
-- `pcrecomp`, por sus cabeceras de runtime (`runtime/recomp32/recomp_types.h`).
-- SDL3 de desarrollo (pkg-config `sdl3`) y el paquete de DXVK Native.
+- `pcrecomp` en commit `35548b8` con los 14 parches de `patches/pcrecomp/`
+  (el script de lifting los aplica solo si partes de un checkout limpio de
+  upstream; también sirve un checkout ya parcheado).
+- Python 3 con `capstone` y `pefile` (`python3 -m pip install --user capstone pefile`).
+- SDL3 de desarrollo (pkg-config `sdl3`) y el paquete DXVK Native
+  (`dxvk-native-3.1.1-steamrt-sniper.tar.gz`).
 - Para el harness funcional, Xvfb (`xorg-server-xvfb`).
 
 ## Build
@@ -63,6 +67,38 @@ stub sin runtime. `scripts/check.sh` ejecuta primero el gate estático
 recompila, ejecuta `ctest` y carga el cartucho en la consola. Usa
 `../haldx-install` y `../haldx/build/release/bin/haldx-console` salvo que se
 fijen las variables `HALD_X_PREFIX` y `HALD_X_CONSOLE`.
+
+### Desde tu copia del juego (un comando)
+
+Si tenés el juego original (v1.3, `SPEED2.EXE` SHA-256
+`f9dd86c054878ce6276beb07c1fd61874f7a1e4bf1f241b084c65b73e24168a7`), el
+script hace todo el camino: normaliza el EXE para análisis, escanea seeds de
+vtables/RTTI, cataloga las funciones, levanta el C a `gen/`, compila el player
+y lo instala:
+
+```bash
+# 1. Dependencias (una vez): haldx instalado, pcrecomp, Python, SDL3, DXVK Native
+#    git clone https://github.com/sp00nznet/pcrecomp.git ../pcrecomp
+#    git -C ../pcrecomp checkout 35548b8   # los 14 parches se aplican solos
+
+# 2. Traspasar el juego y construir/instalar el player
+scripts/lift_game.sh \
+  --game-root "/ruta/Need for Speed Underground 2" \
+  --dxvk-tarball /ruta/dxvk-native-3.1.1-steamrt-sniper.tar.gz \
+  --haldx-prefix ../haldx-install
+
+# 3. Jugar (o pasar --run al paso anterior)
+~/.local/share/nfsu2-haldx/bin/nfsu2-player
+```
+
+El script deja `gen/`, `work/` y `build/` locales e ignorados por git; nada
+derivado del juego se sube al repositorio. Opciones útiles: `--check-only`
+(valida herramientas/juego/pcrecomp sin levantar), `--reuse-catalog` (reusa
+`work/catalog.json` si ya existe), `--no-build`, `--no-install`, `--force`
+(regenera `gen/` existente), `--jobs N` (default 2 por memoria) y `--run`.
+El catálogo tarda unos minutos y el lift ~2–3 minutos en un equipo de
+escritorio. Si el hash de `SPEED2.EXE` no coincide, el script se detiene: la
+tabla de hooks y el runtime están fijados a esa build v1.3.
 
 ## Ejecutar
 
@@ -162,13 +198,18 @@ gráfico de remapeo es `./build/bin/nfsu2-input`.
   activo se compila dentro del cartucho y del player.
 - `work/` — catálogo, semillas, EXE de análisis y logs del lift. También aloja
   lo que el build consume en local: `work/dxvk-native` (DXVK Native extraído)
-  y `work/rust-target/release/libgraphics_cache.so`.
+  y, si existe, `work/rust-target/release/libgraphics_cache.so` (opcional: sin
+  él el player usa el fallback de audio C++).
 - `build/` — salida de CMake.
 
 Los tres están en `.gitignore`. No hay assets, ejecutables ni código derivado
-en el repositorio. `scripts/prepare_gen.sh --copy <ruta-al-lift>` trae a `gen/`
-un lift ya producido (reemplaza el contenido actual de `gen/`) y
-`scripts/prepare_dxvk.sh <dxvk-native.tar.gz>` extrae DXVK Native en `work/`.
+en el repositorio. `scripts/lift_game.sh` genera `gen/` desde la copia del
+usuario; `scripts/prepare_gen.sh --copy <ruta-al-lift>` sirve para traer un
+lift ya producido y `scripts/prepare_dxvk.sh <dxvk-native.tar.gz> [dest]`
+extrae DXVK Native. Los parches de pcrecomp y la configuración del lift
+(`config/hooks.txt`, `config/overrides.txt`, `config/exclude.txt`) sí están
+versionados: no contienen código del juego, solo direcciones/parámetros de
+interoperabilidad.
 
 ## Estructura
 
@@ -181,13 +222,15 @@ linux/              fuentes exclusivas Linux: player, input_mapper SDL3,
 android/            fuentes exclusivas Android aisladas (AAudio, JNI, DXVK
                     Android, overrides, hooks de plataforma); no se compilan
                     en el build Linux
-config/             configuración local (rutas, offsets) — futuro
+config/             hooks/overrides/exclude del lift y configuración local
 hooks/              parches por juego — futuro
 gen/                C liftado (gitignored)
 work/               artefactos del lift y dependencias locales (gitignored)
 docs/               arquitectura, contrato, roadmap y planificación
-scripts/            check.sh, qa_static.sh, test_funcional.sh, prepare_gen.sh,
-                    prepare_dxvk.sh, install.sh
+patches/pcrecomp/   parches del lifter sobre pcrecomp 35548b8
+scripts/            lift_game.sh (juego -> Linux), check.sh, qa_static.sh,
+                    run_lift.py, normalize_exe.py, test_funcional.sh,
+                    prepare_gen.sh, prepare_dxvk.sh, install.sh
 tests/              test DIK, input_mapping (ctest) y escenarios funcionales
 ```
 

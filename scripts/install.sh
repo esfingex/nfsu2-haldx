@@ -98,14 +98,14 @@ player_bin="build/bin/nfsu2-player"
 input_bin="build/bin/nfsu2-input"
 graphics_lib="build/bin/libgraphics_cache.so"
 [[ -f $player_bin ]] || die "player not built at $player_bin (run: cmake -S . -B build -DCMAKE_PREFIX_PATH=../haldx-install && cmake --build build)"
-[[ -f $graphics_lib ]] || die "library not built at $graphics_lib (build the player first)"
 
 haldx_prefix="${HALD_X_PREFIX:-../haldx-install}"
 haldx_lib="$haldx_prefix/lib/libhaldx.so.0"
 [[ -f $haldx_lib ]] || die "haldx port kit not found at $haldx_lib
        install it first: cmake --install ../haldx/build/release --prefix $haldx_prefix"
 
-dxvk_lib_dir="work/dxvk-native/usr/lib"
+dxvk_root="${NFSU2_DXVK_ROOT:-work/dxvk-native}"
+dxvk_lib_dir="$dxvk_root/usr/lib"
 [[ -f $dxvk_lib_dir/libdxvk_d3d9.so ]] ||
     die "DXVK Native not extracted at $dxvk_lib_dir/libdxvk_d3d9.so
        run: scripts/prepare_dxvk.sh /path/to/dxvk-native-3.1.1-*.tar.gz"
@@ -137,7 +137,11 @@ fi
 mkdir -p "$prefix/bin" "$prefix/libexec" "$prefix/lib" "$prefix/share/nfsu2-haldx"
 install -m 755 "$player_bin" "$prefix/libexec/nfsu2-player"
 [[ -f $input_bin ]] && install -m 755 "$input_bin" "$prefix/bin/nfsu2-input"
-install -m 755 "$graphics_lib" "$prefix/lib/libgraphics_cache.so"
+if [[ -f $graphics_lib ]]; then
+    install -m 755 "$graphics_lib" "$prefix/lib/libgraphics_cache.so"
+else
+    echo "install: libgraphics_cache.so not built; using the pure C++ audio fallback"
+fi
 cp -f "$dxvk_lib_dir"/libdxvk_d3d9.so* "$prefix/lib/"
 cp -f "$haldx_lib" "$prefix/lib/"
 chmod 755 "$prefix/lib/libhaldx.so.0"

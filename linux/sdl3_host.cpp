@@ -465,6 +465,7 @@ int nfsu2_linux_run(const char* executable) {
             return;
         }
         const bool hotkey = down && guestDrivingControls() && guestOverlayActiveKind() == 0 &&
+                            guestFreeRoamHotkeysAllowed() &&
                             (dik == 0x01 || dik == 0x32 || dik == 0x0f);
         if (hotkey) {
             // Queue the overlay command directly instead of also injecting the
@@ -483,9 +484,14 @@ int nfsu2_linux_run(const char* executable) {
         // Enter engages the current world marker (race, shop, garage,
         // cover shoot). The native input-action listener that would reach
         // Player::HandleAction (0x602BD0) is not wired in this runtime, so
-        // intercept Enter while driving and queue the guest-side bridge that
-        // runs the same native validation/snapshot/coordinator event.
-        if (dik == 0x1c && guestDrivingControls() && guestOverlayActiveKind() == 0) {
+        // intercept Enter only while a free-roam marker is actually ready and
+        // queue the guest-side bridge that runs the same native
+        // validation/snapshot/coordinator event. During an engage dialog,
+        // entry cutscene (ShopEnter1/DynoEnter NIS), loading or the dyno-shop
+        // menu the key is forwarded to the guest so the game's own skip/confirm
+        // handling runs instead of restarting the same entry.
+        if (dik == 0x1c && guestDrivingControls() && guestOverlayActiveKind() == 0 &&
+            guestEngageEnterReady()) {
             if (down) guestOverlaySendCommand(5);
             return;
         }

@@ -112,6 +112,13 @@ std::atomic<bool> guestOverlayNativePause{false};
 // main pause screen; Escape then goes back through the native menu (return to
 // the parent menu) instead of closing the whole pause from the host.
 std::atomic<bool> guestOverlaySubmenu{false};
+// Published by the guest thread (guest_input.inc) so the host only intercepts
+// Enter for Engage at an actual free-roam marker, and only opens the
+// free-roam pause/map/SMS hotkeys while the world is in career free roam and
+// no cutscene/movie is playing. During an entry NIS or a dyno-shop menu the
+// key must reach the guest so the game's own skip/back handling runs.
+std::atomic<bool> g_guestEngageEnterReady{false};
+std::atomic<bool> g_guestFreeRoamHotkeysAllowed{false};
 // Screen-activation request from the host key-control channel ("s<i>" lines):
 // the guest thread consumes it on the next buffered delivery and writes the
 // screen's mode at 0x874F7C + i*0x370 (the sub_004ACE00 field). -1 = none.
@@ -1443,6 +1450,8 @@ void requestGuestRuntimeStop() {stopRequested=true;}
 int guestOverlayActiveKind(){return guestOverlayKind.load(std::memory_order_acquire);}
 bool guestOverlayHasSubmenu(){return guestOverlaySubmenu.load(std::memory_order_acquire);}
 bool guestOverlayPauseNative(){return guestOverlayNativePause.load(std::memory_order_acquire);}
+bool guestEngageEnterReady(){return ::g_guestEngageEnterReady.load(std::memory_order_acquire);}
+bool guestFreeRoamHotkeysAllowed(){return ::g_guestFreeRoamHotkeysAllowed.load(std::memory_order_acquire);}
 bool takeGuestOverlayFreezeRequest(){return guestOverlayFreezeRequest.exchange(false,std::memory_order_acq_rel);}
 void guestOverlaySendCommand(int command){queueOverlayCommand(command);}
 void setGuestPaused(bool paused) {
@@ -1493,7 +1502,7 @@ void setGuestFrameLimit(unsigned framesPerSecond){
     NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Frame limit %u FPS (0 means uncapped)",frameLimit.load());
 }
 void setGuestKey(unsigned scan,bool down){if(scan>=256)return;forceInputGate();std::lock_guard<std::mutex> lock(inputMutex);if(bool(inputKeys[scan])==down)return;inputKeys[scan]=down?0x80:0;if(loggedActionScan(scan))inputActionLog("host scan=%02x down=%d",scan,down?1:0);recordInputKey(scan,down);enqueueGuestKey(scan,down);
-    if(down&&inputDrivingMode.load()&&!inputUnitTestActive&&guestOverlayKind.load()==0){
+    if(down&&inputDrivingMode.load()&&!inputUnitTestActive&&guestOverlayKind.load()==0&&g_guestFreeRoamHotkeysAllowed.load(std::memory_order_acquire)){
         if(scan==0x01)queueOverlayCommand(4);      // open pause menu
         else if(scan==0x32)queueOverlayCommand(2); // toggle world map
         else if(scan==0x0f)queueOverlayCommand(3); // toggle SMS messages

@@ -229,6 +229,35 @@ inline bool overlayNodeNameStartsWith(uint32_t node,const char* prefix){
         if(got!=w)return false;
     }
 }
+inline bool overlayNodeNameEqualsText(uint32_t node,const char* text){
+    if(!memory||!memory->readable(node,0x1Cu))return false;
+    const uint32_t name=read32(node+8u);
+    if(!name||!memory->readable(name,1))return false;
+    for(unsigned i=0;;++i){
+        const unsigned char want=static_cast<unsigned char>(text[i]);
+        if(!memory->readable(name+i,1))return false;
+        const unsigned char got=static_cast<unsigned char>(*static_cast<uint8_t*>(ptr(name+i,1)));
+        if(got==0||want==0)return got==want;
+        const unsigned char g=(got>=0x61&&got<=0x7a)?static_cast<unsigned char>(got&0x5fu):got;
+        const unsigned char w=(want>=0x61&&want<=0x7a)?static_cast<unsigned char>(want&0x5fu):want;
+        if(g!=w)return false;
+    }
+}
+inline bool overlayScreenNamedExists(const char* name){
+    if(!memory)return false;
+    const uint32_t renderer=overlayRenderer();
+    if(!renderer)return false;
+    const uint32_t sentinel=renderer+0x10u;
+    uint32_t node=read32(sentinel);
+    for(unsigned guard=0;node&&node!=sentinel&&guard<512;++guard){
+        if(!memory->readable(node,0x1Cu))break;
+        if(overlayNodeNameEqualsText(node,name))return true;
+        const uint32_t next=read32(node);
+        if(next==node)break;
+        node=next;
+    }
+    return false;
+}
 inline void overlayCollectAllNodes(std::vector<uint32_t>& out){
     out.clear();
     const uint32_t renderer=overlayRenderer();
@@ -841,6 +870,13 @@ inline void engageWorldInteraction(){
             }
             return;
         }
+        // An Engage is already under way (dialog accepted / entry NIS or
+        // loading playing). Never fall through to the legacy 0x499640 path:
+        // that restarts the same marker entry/video. The host forwards Enter
+        // during this state so the game's own skip/confirm handling runs.
+        inputActionLog("engage race ignored free=%u gate=%u preview=%u engaging=%u manager=%u",
+            freeRoam,gate,preview?1:0,engaging?1:0,manager?r32(manager):0u);
+        return;
     }
     // Legacy shop/garage fallback when no marker was captured but the shop
     // trigger at Career+0x8724 is active.
@@ -871,6 +907,51 @@ inline void engageWorldInteraction(){
     }
 }
 inline void maintainEngageState();
+inline void updateGuestInputGates(){
+    if(!memory)return;
+    auto r8=[&](uint32_t a)->unsigned{return memory->readable(a,1)?static_cast<unsigned>(*static_cast<uint8_t*>(ptr(a,1))):0u;};
+    auto r32=[&](uint32_t a)->uint32_t{return memory->readable(a,4)?read32(a):0u;};
+    const uint32_t flow=r32(0x8654A4u);
+    const uint32_t gm=r32(0x850078u);
+    const uint32_t rt=r32(0x89E7B0u);
+    const uint32_t manager=r32(0x8900D8u);
+    const uint32_t player=r32(0x8900ACu);
+    const uint32_t marker=(player&&memory->readable(player+0x9ACu,4))?r32(player+0x9ACu):0u;
+    const bool nis=(r32(0x827E98u)|r32(0x827EB0u)|r32(0x827EC8u))!=0;
+    const bool movie=overlayScreenNamedExists("IG_PlayMovie.fng");
+    const bool dialog=overlayNodeExists(0x78F910u)||overlayNodeExists(0x78F928u)||overlayNodeExists(0x78F8F4u);
+    const bool engaging=r8(0x85AD40u+0x7138u)!=0;
+    const bool preview=r8(0x85EF6Cu)!=0;
+    const bool managerFree=manager&&memory->readable(manager,4)&&r32(manager)==4u;
+    const bool freeRoam=flow==6u&&gm==1u&&rt==0u;
+    const bool overlayOpen=guestOverlayKind.load(std::memory_order_acquire)!=0;
+    ::g_guestFreeRoamHotkeysAllowed.store(freeRoam&&!nis&&!movie&&!overlayOpen,std::memory_order_release);
+    ::g_guestEngageEnterReady.store(freeRoam&&marker!=0&&!nis&&!movie&&!dialog&&!engaging&&!preview&&managerFree&&!overlayOpen,
+                                  std::memory_order_release);
+}
+inline void maintainDynoOverlay(){
+    if(!memory)return;
+    if(guestOverlayKind.load(std::memory_order_acquire)!=0)return;
+    const uint32_t flow=memory->readable(0x8654A4u,4)?read32(0x8654A4u):0u;
+    const uint32_t rt=memory->readable(0x89E7B0u,4)?read32(0x89E7B0u):0u;
+    if(flow!=6u)return;
+    const unsigned e7e6=memory->readable(0x89E7E6u,1)?static_cast<unsigned>(*static_cast<uint8_t*>(ptr(0x89E7E6u,1))):0u;
+    const uint32_t dynoScreen=memory->readable(0x83A650u,4)?read32(0x83A650u):0u;
+    if(rt!=8u&&!e7e6&&!overlayNodeExists(0x7906F0u))return;
+    static bool s_logged=false;
+    if(!s_logged){
+        s_logged=true;
+        inputActionLog("dyno state flow=%u rt=%u e7e6=%02x screen=%08x main=%d pause=%d",flow,rt,e7e6,dynoScreen,
+            overlayNodeExists(0x7906F0u)?1:0,overlayNodeExists(0x79070Cu)?1:0);
+    }
+    const uint32_t pauseScreens[]={0x79070Cu,0x79071Cu,0x78FA60u,0x78FA3Cu,0x78FA50u,0x78FA74u,0x78FA8Cu};
+    bool any=false;
+    for(uint32_t name:pauseScreens)if(overlayNodeExists(name)){any=true;break;}
+    if(!any)return;
+    for(uint32_t name:pauseScreens)
+        if(overlayNodeExists(name))hideOverlayScreen(name);
+    inputActionLog("overlay dyno suppress free-roam pause flow=%u rt=%u e7e6=%02x screen=%08x",flow,rt,e7e6,dynoScreen);
+}
 inline void processOverlayCommands(){
     if(!memory)return;
     for(;;){
@@ -912,7 +993,9 @@ inline void processOverlayCommands(){
         }
     }
     try{
+        updateGuestInputGates();
         maintainOverlayLayer();
+        maintainDynoOverlay();
     }catch(const std::exception& e){
         inputActionLog("overlay layer maintenance FAILED: %s",e.what());
     }catch(...){
@@ -1450,7 +1533,7 @@ void inputDispatch(){
             else *static_cast<uint8_t*>(ptr(arg(2)+item.offset,1))=inputMouseButtons[index];
         }
         if(kind==3)inputMouseX=inputMouseY=inputMouseZ=0;
-        if(kind==2){static auto lastLog=std::chrono::steady_clock::now();auto now=std::chrono::steady_clock::now();
+        if(kind==2){updateGuestInputGates();static auto lastLog=std::chrono::steady_clock::now();auto now=std::chrono::steady_clock::now();
             if(std::chrono::duration_cast<std::chrono::milliseconds>(now-lastLog).count()>=500){
                 bool any=false;for(unsigned scan:{1u,0x0fu,0x1cu,0x32u,0x11u,0x1eu,0x1fu,0x20u})if(inputKeys[scan])any=true;
                 if(any){lastLog=now;inputActionLog("state size=%u M=%02x Enter=%02x Esc=%02x Tab=%02x W=%02x A=%02x S=%02x D=%02x",object.size,inputKeys[0x32],inputKeys[0x1c],inputKeys[0x01],inputKeys[0x0f],inputKeys[0x11],inputKeys[0x1e],inputKeys[0x1f],inputKeys[0x20]);}

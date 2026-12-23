@@ -507,10 +507,19 @@ inline void maintainOverlayLayer(){
         overlayCollectAllNodes(nodes);
         std::vector<uint32_t> extras;
         for(uint32_t node:nodes){
-            if(std::find(s_mapBaselineNodes.begin(),s_mapBaselineNodes.end(),node)!=s_mapBaselineNodes.end())continue;
             if(!memory->readable(node,0x1Cu))continue;
             const uint32_t name=read32(node+8u);
             if(overlayNameEquals(name,0x799EA4u)||overlayNameEquals(name,0x790000u))continue;
+            // A modal map dialog (GenericDialog_SMALL for the GPS prompt) must
+            // stay above the map even if its node address was in the pre-map
+            // baseline (FEng reuses draw nodes from its pool). Classify by
+            // screen name as well as by the baseline snapshot.
+            const bool dialogScreen=overlayNodeNameStartsWith(node,"GenericDialog")||
+                overlayNodeNameStartsWith(node,"GenericerDialog")||
+                overlayNodeNameStartsWith(node,"IG_GenericDialog")||
+                overlayNodeNameStartsWith(node,"HelpDialog")||
+                overlayNodeNameStartsWith(node,"UI_InGameDialog");
+            if(!dialogScreen&&std::find(s_mapBaselineNodes.begin(),s_mapBaselineNodes.end(),node)!=s_mapBaselineNodes.end())continue;
             if(std::find(targets.begin(),targets.end(),node)==targets.end()&&targets.size()<32){
                 targets.push_back(node);
                 extras.push_back(node);
@@ -980,6 +989,19 @@ inline void processOverlayCommands(){
                 if(kind==0)openPauseOverlay();
             } else if(command==5){ // engage shop/garage prompt
                 engageWorldInteraction();
+            } else if(command==6){ // diagnostic: Enter in free roam but gate not ready
+                if(memory){
+                    auto r32=[&](uint32_t a)->uint32_t{return memory->readable(a,4)?read32(a):0u;};
+                    auto r8=[&](uint32_t a)->unsigned{return memory->readable(a,1)?static_cast<unsigned>(*static_cast<uint8_t*>(ptr(a,1))):0u;};
+                    const uint32_t player=r32(0x008900ACu);
+                    const uint32_t marker=(player&&memory->readable(player+0x9ACu,4))?r32(player+0x9ACu):0u;
+                    const uint32_t manager=r32(0x008900D8u);
+                    const bool dialog=overlayNodeExists(0x78F910u)||overlayNodeExists(0x78F928u)||overlayNodeExists(0x78F8F4u);
+                    inputActionLog("engage enter not-ready marker=%08x flow=%u gm=%u rt=%u overlay=%d manager=%u m138=%02x preview=%02x dialog=%d",
+                        marker,r32(0x8654A4u),r32(0x850078u),r32(0x89E7B0u),
+                        guestOverlayKind.load(std::memory_order_acquire),manager?r32(manager):0u,
+                        r8(0x85AD40u+0x7138u),r8(0x85EF6Cu),dialog?1:0);
+                }
             }
         }catch(const std::exception& e){
             inputActionLog("overlay command %d FAILED: %s",command,e.what());

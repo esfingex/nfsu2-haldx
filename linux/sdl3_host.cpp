@@ -287,7 +287,9 @@ int nfsu2_linux_run(const char* executable) {
         try {
             status = connectGuestRuntime(executable);
         } catch (const std::exception& error) {
-            status = std::string("exception: ") + error.what();
+            char where[48];
+            std::snprintf(where, sizeof where, " (guest %08x)", guestCurrentFunction());
+            status = std::string("exception: ") + error.what() + where;
         } catch (...) {
             status = "unknown exception";
         }
@@ -494,6 +496,13 @@ int nfsu2_linux_run(const char* executable) {
             guestEngageEnterReady()) {
             if (down) guestOverlaySendCommand(5);
             return;
+        }
+        // Diagnostic only: when Enter is pressed in free roam but the host
+        // gate is not ready (marker missing, manager busy, dialog/flag stuck),
+        // ask the guest thread to record why; Enter still reaches the guest.
+        if (dik == 0x1c && down && guestDrivingControls() && guestOverlayActiveKind() == 0 &&
+            guestFreeRoamHotkeysAllowed() && !guestEngageEnterReady()) {
+            guestOverlaySendCommand(6);
         }
         setGuestKey(dik, down);
     };
@@ -935,6 +944,19 @@ int nfsu2_linux_run(const char* executable) {
 
         if (done.load(std::memory_order_acquire) && !reported) {
             std::fprintf(stderr, "nfsu2-player: guest stopped: %s\n", status.c_str());
+            const char* tele = std::getenv("NFSU2_TELEMETRY");
+            const bool telemetry = tele && *tele && std::strcmp(tele, "0") != 0 &&
+                std::strcmp(tele, "false") != 0 && std::strcmp(tele, "off") != 0;
+            std::error_code ec;
+            if (telemetry && std::filesystem::is_directory("work", ec)) {
+                const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::system_clock::now().time_since_epoch()).count();
+                if (FILE* fp = std::fopen("work/action.log", "a")) {
+                    std::fprintf(fp, "%lld [ERROR] player: guest stopped: %s\n",
+                                 static_cast<long long>(ms), status.c_str());
+                    std::fclose(fp);
+                }
+            }
             reported = true;
         }
 
@@ -951,6 +973,19 @@ int nfsu2_linux_run(const char* executable) {
 
     if (!reported) {
         std::fprintf(stderr, "nfsu2-player: guest stopped: %s\n", status.c_str());
+        const char* tele = std::getenv("NFSU2_TELEMETRY");
+        const bool telemetry = tele && *tele && std::strcmp(tele, "0") != 0 &&
+            std::strcmp(tele, "false") != 0 && std::strcmp(tele, "off") != 0;
+        std::error_code ec;
+        if (telemetry && std::filesystem::is_directory("work", ec)) {
+            const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::system_clock::now().time_since_epoch()).count();
+            if (FILE* fp = std::fopen("work/action.log", "a")) {
+                std::fprintf(fp, "%lld [ERROR] player: guest stopped: %s\n",
+                             static_cast<long long>(ms), status.c_str());
+                std::fclose(fp);
+            }
+        }
     }
     return 0;
 }

@@ -25,6 +25,7 @@ set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 
 option(NFSU2_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" ON)
 option(NFSU2_BUILD_PLAYER "Build the SDL3 + DXVK Native Linux player" ON)
+option(NFSU2_GUEST_LTO "ThinLTO over the lifted guest C (Clang + lld; slow cold build)" OFF)
 
 # haldx is the console; this project is only the cartridge. Install haldx once
 # and point CMAKE_PREFIX_PATH at the install prefix:
@@ -87,11 +88,40 @@ if(NFSU2_WITH_RUNTIME)
         "${NFSU2_PCRECOMP}/runtime/recomp32"
         "${NFSU2_GEN_DIR}"
     )
-    target_compile_definitions(nfsu2_guest PRIVATE RECOMP_STRICT_ICALL)
+    # Same lifted-code optimization contract as the Android port (validated by
+    # scripts/difftest_real.py --cc clang-o2 --local-regs):
+    # - RECOMP_LOCAL_REGS keeps the eight guest registers in locals of each
+    #   lifted function (written back at calls/returns) instead of reloading
+    #   globals after every memory store.
+    # - RECOMP_MEM_QUAL= removes volatile from guest memory accesses; the
+    #   untyped guest memory needs -fno-strict-aliasing and lifted loops still
+    #   call RECOMP_BACKEDGE.
+    # - RECOMP_X87_WINDOW turns fp_push/fp_pop into a sliding window instead of
+    #   shifting 16 values on every x87 push/pop. Every unit of the binary must
+    #   agree on it, so the runtime/player targets define it too.
+    # - -fwrapv matches x86 wrapping arithmetic; hidden visibility turns
+    #   cross-file lifted calls into direct calls. ThinLTO (optional,
+    #   NFSU2_GUEST_LTO=ON with Clang + lld) can inline small lifted helpers
+    #   across generated files, at the cost of a much slower cold link.
+    target_compile_definitions(nfsu2_guest PRIVATE
+        RECOMP_STRICT_ICALL RECOMP_LOCAL_REGS RECOMP_X87_WINDOW "RECOMP_MEM_QUAL="
+    )
     target_compile_options(nfsu2_guest PRIVATE
-        -O2 -w -fno-strict-aliasing -fexceptions -ffp-contract=off
+        -O2 -w -fwrapv -fno-strict-aliasing -fexceptions -ffp-contract=off
+        -g0 -fvisibility=hidden
         -include "${CMAKE_CURRENT_SOURCE_DIR}/runtime/arm64_guest.h"
     )
+    set(NFSU2_GUEST_LINK_OPTIONS)
+    if(NFSU2_GUEST_LTO AND CMAKE_C_COMPILER_ID MATCHES "Clang")
+        find_program(NFSU2_LLD NAMES lld ld.lld)
+        if(NFSU2_LLD)
+            target_compile_options(nfsu2_guest PRIVATE -flto=thin)
+            set(NFSU2_GUEST_LINK_OPTIONS -flto=thin -fuse-ld=lld)
+            message(STATUS "nfsu2-haldx: ThinLTO enabled for nfsu2_guest (${NFSU2_LLD})")
+        else()
+            message(STATUS "nfsu2-haldx: lld not found; building nfsu2_guest without ThinLTO")
+        endif()
+    endif()
 
     add_library(nfsu2_runtime STATIC
         runtime/guest_runtime.cpp
@@ -109,7 +139,7 @@ if(NFSU2_WITH_RUNTIME)
         "${NFSU2_PCRECOMP}/runtime/win32hle"
         "${NFSU2_GEN_DIR}"
     )
-    target_compile_definitions(nfsu2_runtime PRIVATE RECOMP_STRICT_ICALL)
+    target_compile_definitions(nfsu2_runtime PRIVATE RECOMP_STRICT_ICALL RECOMP_X87_WINDOW)
     target_compile_options(nfsu2_runtime PRIVATE
         -O2 -Wall -Wextra -Wno-unused-function -Wno-unused-parameter
         -Wno-missing-field-initializers
@@ -119,6 +149,9 @@ if(NFSU2_WITH_RUNTIME)
     target_compile_definitions(nfsu2_cartridge PRIVATE NFSU2_WITH_RUNTIME=1)
     target_include_directories(nfsu2_cartridge PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/runtime")
     target_link_libraries(nfsu2_cartridge PRIVATE nfsu2_runtime $<TARGET_OBJECTS:nfsu2_guest>)
+    if(NFSU2_GUEST_LINK_OPTIONS)
+        target_link_options(nfsu2_cartridge PRIVATE ${NFSU2_GUEST_LINK_OPTIONS})
+    endif()
 endif()
 
 set_target_properties(nfsu2_cartridge PROPERTIES OUTPUT_NAME nfsu2_cartridge)
@@ -196,6 +229,7 @@ if(NFSU2_WITH_RUNTIME AND NFSU2_BUILD_PLAYER AND UNIX AND NOT APPLE)
         target_compile_definitions(nfsu2-player PRIVATE
             NFS_D3D9_BACKEND=1
             RECOMP_STRICT_ICALL
+            RECOMP_X87_WINDOW
         )
         target_compile_options(nfsu2-player PRIVATE
             -O2 -Wall -Wextra -Wno-unused-function -Wno-unused-parameter
@@ -208,6 +242,9 @@ if(NFSU2_WITH_RUNTIME AND NFSU2_BUILD_PLAYER AND UNIX AND NOT APPLE)
             "${DXVK_D3D9_LIB}"
             m pthread ${CMAKE_DL_LIBS}
         )
+        if(NFSU2_GUEST_LINK_OPTIONS)
+            target_link_options(nfsu2-player PRIVATE ${NFSU2_GUEST_LINK_OPTIONS})
+        endif()
         set_target_properties(nfsu2-player PROPERTIES
             BUILD_RPATH "${DXVK_NATIVE_ROOT}/usr/lib"
             INSTALL_RPATH "$ORIGIN/dxvk;$ORIGIN"

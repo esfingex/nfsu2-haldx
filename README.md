@@ -61,7 +61,25 @@ scripts/check.sh
 
 `NFSU2_WITH_RUNTIME` se activa solo si existen `gen/recomp_funcs.h` y
 `$NFSU2_PCRECOMP/runtime/recomp32/recomp_types.h`. Si no existen, compila el
-stub sin runtime. `scripts/check.sh` ejecuta primero el gate estático
+stub sin runtime.
+
+### Rendimiento del C liftado
+
+El guest se compila con el mismo contrato que el port Android (validado por
+`difftest_real.py`): `RECOMP_LOCAL_REGS` (registros en locales),
+`RECOMP_MEM_QUAL=` (memoria no `volatile` + `-fno-strict-aliasing`),
+`RECOMP_X87_WINDOW` (ventana deslizante de la pila x87), `-fwrapv`,
+`-fvisibility=hidden` y `-g0`. `NFSU2_GUEST_LTO` (ThinLTO con Clang + lld)
+está **off por defecto** para que el build sea rápido; se puede activar con
+`-DNFSU2_GUEST_LTO=ON` para release/medición (el enlace en frío tarda
+bastante más). Para medir FPS, activar `telemetry = 1` en
+`nfsu2-player.conf` y mirar las líneas `perf fps=... avg_ms=... cpu_ms=...
+d3d_ms=... calls=... flow=... gm=... rt=... overlay=...` en
+`work/action.log`; `cpu_ms` es tiempo de CPU del hilo de presentación (si es
+mucho menor que `avg_ms`, el juego está esperando/capado, no saturado de
+CPU). Para desglosar qué métodos D3D9 cuestan más en un modo lento, correr
+con `NFSU2_PROFILE_BRIDGE=1` y mirar `Bridge ms/frame by kind.method` en el
+log de stderr. `scripts/check.sh` ejecuta primero el gate estático
 `scripts/qa_static.sh` (higiene del repo: nada trackeado bajo `gen/`, `work/`,
 `build/` o `scratch/`, y cabecera SPDX en todas las fuentes), y después
 recompila, ejecuta `ctest` y carga el cartucho en la consola. Usa

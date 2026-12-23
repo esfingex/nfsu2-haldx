@@ -514,6 +514,11 @@ void d3dDispatch(){
                 static auto perfLastFrame=std::chrono::steady_clock::now();
                 static std::chrono::nanoseconds perfLastBridge=bridgeTime,perfLastPresent=presentTime;
                 static uint64_t perfLastCalls=bridgeCalls;
+                static uint64_t perfLastCpuNs=0;
+                struct timespec perfTs{};
+                clock_gettime(CLOCK_THREAD_CPUTIME_ID,&perfTs);
+                const uint64_t perfCpuNs=uint64_t(perfTs.tv_sec)*1000000000ull+uint64_t(perfTs.tv_nsec);
+                if(perfLastCpuNs==0)perfLastCpuNs=perfCpuNs;
                 const auto nowFrame=std::chrono::steady_clock::now();
                 const double frameMs=std::chrono::duration<double,std::milli>(nowFrame-perfLastFrame).count();
                 perfLastFrame=nowFrame;
@@ -527,12 +532,18 @@ void d3dDispatch(){
                     const double bridgeMs=std::chrono::duration<double,std::milli>(bridgeTime-perfLastBridge).count()/perfFrames;
                     const double presentMs=std::chrono::duration<double,std::milli>(presentTime-perfLastPresent).count()/perfFrames;
                     const double callsPerFrame=double(bridgeCalls-perfLastCalls)/perfFrames;
-                    runtimeTelemetryLog("perf fps=%.1f frames=%u avg_ms=%.2f max_ms=%.2f slow16=%u slow33=%u render=%ux%u display=%ux%u d3d_ms=%.2f present_ms=%.2f calls=%.0f",
-                        fps,perfFrames,elapsedMs/perfFrames,perfMaxMs,perfSlow16,perfSlow33,
+                    const double cpuMs=double(perfCpuNs-perfLastCpuNs)/1e6/perfFrames;
+                    uint32_t flow=0,gm=0,rt=0;
+                    if(memory&&memory->readable(0x008654A4u,4))flow=read32(0x008654A4u);
+                    if(memory&&memory->readable(0x00850078u,4))gm=read32(0x00850078u);
+                    if(memory&&memory->readable(0x0089E7B0u,4))rt=read32(0x0089E7B0u);
+                    runtimeTelemetryLog("perf fps=%.1f frames=%u avg_ms=%.2f cpu_ms=%.2f max_ms=%.2f slow16=%u slow33=%u render=%ux%u display=%ux%u d3d_ms=%.2f present_ms=%.2f calls=%.0f flow=%u gm=%u rt=%u overlay=%d",
+                        fps,perfFrames,elapsedMs/perfFrames,cpuMs,perfMaxMs,perfSlow16,perfSlow33,
                         renderWidth.load(),renderHeight.load(),displayWidth.load(),displayHeight.load(),
-                        bridgeMs,presentMs,callsPerFrame);
+                        bridgeMs,presentMs,callsPerFrame,flow,gm,rt,guestOverlayKind.load(std::memory_order_relaxed));
                     perfWindowStart=nowFrame;perfFrames=0;perfSlow16=0;perfSlow33=0;perfMaxMs=0;
                     perfLastBridge=bridgeTime;perfLastPresent=presentTime;perfLastCalls=bridgeCalls;
+                    perfLastCpuNs=perfCpuNs;
                 }
             }
             static FramePacer pacer;
@@ -703,6 +714,11 @@ static void writeNativeHaltLog(const std::string& dump) {
             std::string dump = ss.str();
             NFS_RUNTIME_LOG(ANDROID_LOG_WARN,"NFSU2","%s",dump.c_str());
             writeNativeHaltLog(dump);
+            {
+                std::string one = dump;
+                std::replace(one.begin(), one.end(), '\n', ' ');
+                runtimeTelemetryLog("stall idle=%llds %s", static_cast<long long>(idle/1000), one.c_str());
+            }
             notifyHaltToHost(("Guest stall detected: " + std::to_string(idle/1000) + "s idle\n" + dump).c_str());
         }
     }).detach();});
@@ -1468,6 +1484,7 @@ int guestOverlayActiveKind(){return guestOverlayKind.load(std::memory_order_acqu
 bool guestOverlayHasSubmenu(){return guestOverlaySubmenu.load(std::memory_order_acquire);}
 bool guestOverlayPauseNative(){return guestOverlayNativePause.load(std::memory_order_acquire);}
 bool guestEngageEnterReady(){return ::g_guestEngageEnterReady.load(std::memory_order_acquire);}
+uint32_t guestCurrentFunction(){return g_cur_func;}
 bool guestFreeRoamHotkeysAllowed(){return ::g_guestFreeRoamHotkeysAllowed.load(std::memory_order_acquire);}
 bool takeGuestOverlayFreezeRequest(){return guestOverlayFreezeRequest.exchange(false,std::memory_order_acq_rel);}
 void guestOverlaySendCommand(int command){queueOverlayCommand(command);}

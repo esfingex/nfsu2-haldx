@@ -46,6 +46,13 @@ The clean tree still keeps game-specific addresses/offsets and
 reverse-engineered interoperability logic; review `README.md`/`LICENSE` and
 any third-party notices before a public release. This is not legal advice.
 
+## Compatibility gaps (not release blockers)
+
+- 3DNow! is not modelled by `pcrecomp` (2,890 sites / 78 functions in the
+  NFSU2 lift). CPUID does not advertise 3DNow!, so NFSU2 uses the
+  MMX/SSE/SSE2 paths; this is a future compatibility-layer item for old games,
+  not a runtime/FPS requirement.
+
 ## Runtime telemetry
 
 `telemetry` (config key, `NFSU2_TELEMETRY`) is **off by default**. When on it

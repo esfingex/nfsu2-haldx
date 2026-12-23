@@ -47,6 +47,7 @@ bool guestOverlayHasSubmenu();
 bool guestOverlayPauseNative();
 bool guestEngageEnterReady();
 bool guestFreeRoamHotkeysAllowed();
+uint32_t guestCurrentFunction();
 bool takeGuestOverlayFreezeRequest();
 void guestOverlaySendCommand(int command);
 /** Input-gate diagnostics live in the buffered-delivery log (guest thread):

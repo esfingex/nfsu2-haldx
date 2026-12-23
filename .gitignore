@@ -31,3 +31,29 @@
 
 # Logs
 *.log
+
+# Local game data / risky compatibility hooks (never publish)
+/game/
+/SPEED2.EXE
+/FRONTEND/
+/GLOBAL/
+/LANGUAGES/
+/MOVIES/
+/NIS/
+/SOUND/
+/TRACKS/
+/SDATA/
+/CARS/
+/CREDITS/
+/SUBTITLES/
+/speech/
+/memcard/
+/pfdata/
+/NFSUG2_DISK*/
+*.raw
+*.core
+core.*
+*.dmp
+**/guest_files_platform.inc
+**/guest_network_local.inc
+**/guest_lobby_patch_local.inc

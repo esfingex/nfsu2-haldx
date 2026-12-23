@@ -44,11 +44,30 @@
 #include "platform_headers.h"
 #include "guest_runtime_platform.inc"
 
-// Process-wide diagnostics (haldx/diag.h): work/action.log keeps the historical
-// timestamp-first action.log rows (now "<epoch_ms> [LEVEL] category: message"),
-// and a fatal signal leaves crash-<pid>.txt under work/crash before re-raising.
-// Register the guest reservation so faults translate to guest addresses.
+// Local diagnostics/telemetry is opt-in (config `telemetry = 1` or
+// NFSU2_TELEMETRY=1). Off by default: no work/action.log, no perf rows, no
+// crash-summary files. It never sends anything off the machine.
+inline bool runtimeTelemetryRequested(){
+    static const bool enabled=[]{
+        const char* value=std::getenv("NFSU2_TELEMETRY");
+        if(!value||!*value)return false;
+        std::string text(value);
+        std::transform(text.begin(),text.end(),text.begin(),[](unsigned char c){return static_cast<char>(std::tolower(c));});
+        return !(text=="0"||text=="false"||text=="off"||text=="no"||text=="quiet");
+    }();
+    return enabled;
+}
+inline bool& runtimeTelemetryActive(){
+    static bool active=false;
+    return active;
+}
+// Process-wide diagnostics (haldx/diag.h): when enabled, work/action.log keeps
+// the historical timestamp-first action.log rows (now
+// "<epoch_ms> [LEVEL] category: message"), and a fatal signal leaves
+// crash-<pid>.txt under work/crash before re-raising. Register the guest
+// reservation so faults translate to guest addresses.
 inline void initRuntimeDiagnostics(){
+    if(!runtimeTelemetryRequested())return;
     std::error_code error;
     const bool hasWork=std::filesystem::is_directory("work",error);
     const std::string prefix=hasWork?"work/":"";
@@ -60,13 +79,18 @@ inline void initRuntimeDiagnostics(){
     config.crash_dir=crashDir.c_str();
     config.ring_events=128;
     config.flags=HALDX_DIAG_FLAG_INSTALL_SIGNALS;
-    if(haldx_diag_init(&config)!=HALDX_OK)
+    if(haldx_diag_init(&config)!=HALDX_OK){
         NFS_RUNTIME_LOG(ANDROID_LOG_WARN,"NFSU2","Diagnostics initialization failed; action.log and crash summaries disabled");
+        return;
+    }
+    runtimeTelemetryActive()=true;
 }
 // Lightweight performance telemetry appended to work/action.log (same sink as
-// the input diagnostics). Keeps a short FPS/frame-time window so a manual QA
-// run leaves measurable numbers without attaching a profiler.
+// the input diagnostics) only when telemetry is enabled. Keeps a short
+// FPS/frame-time window so an opt-in QA run leaves measurable numbers without
+// attaching a profiler.
 inline void runtimeTelemetryLog(const char* format,...){
+    if(!runtimeTelemetryActive())return;
     char buffer[512];va_list args;va_start(args,format);
     std::vsnprintf(buffer,sizeof(buffer),format,args);va_end(args);
     haldx_diag_emit(HALDX_LOG_INFO,"telemetry",buffer);
@@ -1350,16 +1374,9 @@ std::string connectGuestRuntime(const char* executable) {
                     allowAll ? "all cars" : (wanted == 0 ? "North American" : "European"), current, wanted, reason);
             }
         }
-        // Online Mode Lobby Patch: removes '*' from "*pcnfs05.ea.com" at 0x7FBDBCu (SPEED2.EXE v1.2 NA)
-        // so DirtySock connects via plain TCP on port 20920 instead of SSL 2.0 on 20921.
-        if (memory->readable(0x7FBDBCu, 16)) {
-            uint8_t* p = static_cast<uint8_t*>(ptr(0x7FBDBCu, 16));
-            if (p && p[0] == '*') {
-                std::memmove(p, p + 1, 15);
-                p[15] = 0;
-                NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "NFSU2", "Patched 0x7FBDBC: removed '*' from lobby host for plain TCP");
-            }
-        }
+#if __has_include("guest_lobby_patch_local.inc")
+#include "guest_lobby_patch_local.inc"
+#endif
         // Expand all 3 CarPool budgets to 48MB (0x007fa9d4u, 0x007fa9d8u [SUV], 0x007fa9dcu) to prevent memory allocation halts
         for (uint32_t va : {0x007fa9d4u, 0x007fa9d8u, 0x007fa9dcu}) {
             if (memory->writable(va, 4)) {
@@ -1528,14 +1545,9 @@ void typeGuestText(const std::vector<uint32_t>& characters){enqueueGuestText(cha
 void setGuestOnlineServer(const std::string& host){
     std::lock_guard<MachineMutex> lock(machine);
     if(!host.empty())onlineServer=host;
-    if(memory&&memory->readable(0x7FBDBCu,16)){
-        uint8_t* p=static_cast<uint8_t*>(ptr(0x7FBDBCu,16));
-        if(p&&p[0]=='*'){
-            std::memmove(p, p + 1, 15);
-            p[15] = 0;
-            NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Patched 0x7FBDBC: removed '*' from lobby host for plain TCP");
-        }
-    }
+#if __has_include("guest_lobby_patch_local.inc")
+#include "guest_lobby_patch_local.inc"
+#endif
 }
 void setGuestWidescreen(bool enabled){std::lock_guard<MachineMutex> lock(machine);if(!memory)guestWidescreen=enabled;}
 void setGuestScreenMode(int mode){std::lock_guard<MachineMutex> lock(machine);guestScreenMode=mode;if(!memory)guestWidescreen=(mode!=1);if(memory)nfs_widescreen_set_screen_mode(mode);}

@@ -16,7 +16,11 @@
 #include <sys/ioctl.h>
 #include <sys/socket.h>
 
-std::string onlineServer="eahub.eu";
+#if __has_include("guest_network_local.inc")
+#include "guest_network_local.inc"
+#else
+std::string onlineServer;
+#endif
 namespace net {
 constexpr uint32_t socketError=0xffffffffu,invalidSocket=0xffffffffu;
 constexpr uint32_t wsaEinval=10022,wsaEwouldblock=10035,wsaEnotsock=10038,wsaEfault=10014,wsaEmsgsize=10040,
@@ -571,7 +575,7 @@ void hostByName(){
     if(net::localName(name))addresses=net::interfaceAddresses(name=="localhost");
     else{
         std::string lookup=name;
-        if(name=="ea.com"||net::endsWith(name,".ea.com")||name.find("pcnfs05")!=std::string::npos||name.find("ea.com")!=std::string::npos)lookup=onlineServer;
+        if(!onlineServer.empty()&&(name=="ea.com"||net::endsWith(name,".ea.com")||name.find("pcnfs05")!=std::string::npos||name.find("ea.com")!=std::string::npos))lookup=onlineServer;
         in_addr parsedAddress{};
         if(::inet_pton(AF_INET,lookup.c_str(),&parsedAddress)==1){
             addresses.push_back(parsedAddress);

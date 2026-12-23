@@ -137,6 +137,13 @@ siguen pendientes y todavía no tienen una aserción activa.
 El nivel de log del runtime se controla con `log_level = warn` (o `debug`,
 `info`, `error`, `quiet`) en `nfsu2-player.conf`; por defecto es `info`.
 
+El diagnóstico/telemetría local (`work/action.log`, líneas `perf fps=...` y
+`work/crash/`) está **desactivado por defecto**. No se envía nada fuera de la
+máquina; para QA o depuración activalo con `telemetry = 1` en
+`nfsu2-player.conf` (o `NFSU2_TELEMETRY=1`). El contador visual de FPS se
+controla aparte con `DXVK_HUD=fps`. El harness funcional activa `telemetry = 1`
+automáticamente en su configuración temporal.
+
 El player de escritorio redirige el log de DXVK a
 `$XDG_CACHE_HOME/nfsu2-haldx` o `~/.cache/nfsu2-haldx` (fallback
 `/tmp/nfsu2-haldx`) salvo que `DXVK_LOG_PATH` esté definido; ya no deja

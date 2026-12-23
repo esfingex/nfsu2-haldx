@@ -16,6 +16,7 @@ inline void forceInputGate(){
 // the historical action.log substrings; initRuntimeDiagnostics() owns the path
 // and installs the handlers before the guest thread starts.
 inline void inputActionLog(const char* format,...){
+    if(!runtimeTelemetryActive())return;
     char buffer[512];va_list args;va_start(args,format);
     std::vsnprintf(buffer,sizeof(buffer),format,args);va_end(args);
     haldx_diag_emit(HALDX_LOG_INFO,"guest",buffer);

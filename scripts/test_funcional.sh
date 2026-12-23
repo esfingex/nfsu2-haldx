@@ -104,6 +104,7 @@ for scenario in "${scenarios[@]}"; do
         echo "no_network = 1"
         echo "gamepad = 0"
         echo "log_keys = 1"
+        echo "telemetry = 1"
         [[ $skip_movies == 1 ]] && echo "skip_movies = 1"
     } > "$outdir/test.conf"
 

@@ -1001,10 +1001,57 @@ static size_t recompLookupThunkWrapper(uint32_t target) {
     if(generatedTestActive&&target==generatedTestTarget)return reinterpret_cast<size_t>(generatedTestCallback);
     return reinterpret_cast<size_t>(recomp_lookup(target));
 }
+// The Rust dynamic-thunk engine caches decoded callbacks forever by start
+// address. The game frees and reuses generated callback buffers (for example
+// after saving/reloading audio state), so the same VA can later hold different
+// machine code. Replaying a stale decoded callback calls curve handlers with
+// the new object's fields and faults (seen as a wild guest read after saving).
+// Keep the fast engine for unchanged code, but validate the exact code bytes
+// against a snapshot taken by the interpreter; once a VA's code changes, never
+// hand it to the Rust cache again.
+struct ThunkCodeSnapshot {
+    enum class State : uint8_t { Fresh, RustCached, Stale };
+    State state=State::Fresh;
+    std::vector<uint8_t> bytes;
+};
+static std::mutex thunkGuardMutex;
+static std::map<uint32_t,ThunkCodeSnapshot> thunkCodeSnapshots;
+static bool thunkFastAllowed(uint32_t start){
+    std::lock_guard<std::mutex> lock(thunkGuardMutex);
+    auto& entry=thunkCodeSnapshots[start];
+    if(entry.state==ThunkCodeSnapshot::State::Stale)return false;
+    if(entry.bytes.empty())return false;
+    if(memory&&memory->readable(start,entry.bytes.size())&&
+       !std::memcmp(memory->address(start,entry.bytes.size()),entry.bytes.data(),entry.bytes.size())){
+        if(entry.state==ThunkCodeSnapshot::State::Fresh){
+            entry.state=ThunkCodeSnapshot::State::RustCached;
+        }
+        return true;
+    }
+    if(entry.state==ThunkCodeSnapshot::State::RustCached){
+        NFS_RUNTIME_LOG(ANDROID_LOG_WARN,"NFSU2",
+            "Generated callback %08x code changed in place; using interpreter (not stale Rust cache)",start);
+    }
+    entry.state=ThunkCodeSnapshot::State::Stale;
+    return false;
+}
+static void thunkFastFailed(uint32_t start){
+    std::lock_guard<std::mutex> lock(thunkGuardMutex);
+    auto& entry=thunkCodeSnapshots[start];
+    entry.state=ThunkCodeSnapshot::State::Stale;
+}
+static void rememberThunkCode(uint32_t start,uint32_t length){
+    if(!memory||!length||!memory->readable(start,length))return;
+    std::lock_guard<std::mutex> lock(thunkGuardMutex);
+    auto& entry=thunkCodeSnapshots[start];
+    if(entry.state!=ThunkCodeSnapshot::State::Fresh)return;
+    const auto* begin=static_cast<const uint8_t*>(memory->address(start,length));
+    entry.bytes.assign(begin,begin+length);
+}
 void dynamicThunk(){
     uint32_t start=dynamicThunkAddress;
     static auto s_fast_thunk = reinterpret_cast<int(*)(ThunkContext*)>(dlsym(RTLD_DEFAULT,"nfs_dynamic_thunk_run"));
-    if(s_fast_thunk && memory){
+    if(s_fast_thunk && memory && thunkFastAllowed(start)){
         ThunkContext ctx{};
         ctx.start_addr=start;
         ctx.eax=g_eax;
@@ -1023,14 +1070,15 @@ void dynamicThunk(){
             g_esp=ctx.esp;
             return;
         }
+        thunkFastFailed(start);
     }
     uint32_t pc=start;
     if(!memory->readable(start,5)||read32(start)!=0x24748b56u||*static_cast<uint8_t*>(ptr(start+4,1))!=8)
         throw GuestStop("Invalid generated callback at "+hex(start));
-    uint32_t originalEsi=g_esi,esi=0,eax=g_eax,ecx=g_ecx,originalEsp=g_esp;
+    uint32_t originalEsi=g_esi,esi=0,eax=g_eax,ecx=g_ecx,originalEsp=g_esp,maxPc=start;
     unsigned saved=0,arguments=0,totalArguments=0;bool pending=false,stackCleared=false,popped=false,compared=false;int comparison=0;
-    auto byte=[&](){return *static_cast<const uint8_t*>(ptr(pc++,1));};
-    auto word=[&](){uint32_t value=read32(pc);pc+=4;return value;};
+    auto byte=[&](){uint8_t value=*static_cast<const uint8_t*>(ptr(pc++,1));if(pc>maxPc)maxPc=pc;return value;};
+    auto word=[&](){uint32_t value=read32(pc);pc+=4;if(pc>maxPc)maxPc=pc;return value;};
     for(unsigned steps=0;steps<4096&&pc-start<65536;++steps){
         uint32_t instruction=pc;uint8_t op=byte();
         if(op==0x56){if(!saved){saved=1;}else{++arguments;++totalArguments;pending=true;stackCleared=false;}continue;}
@@ -1074,13 +1122,14 @@ void dynamicThunk(){
             if(form==0x06){eax*=read32(esi);compared=false;continue;}
         }
         if(op>=0x7c&&op<=0x7f&&compared){int8_t delta=int8_t(byte());bool taken=op==0x7c?comparison<0:op==0x7d?comparison>=0:op==0x7e?comparison<=0:comparison>0;
-            if(taken){uint32_t target=pc+int32_t(delta);if(target<start||target-start>=65536)throw GuestStop("Generated callback branch outside budget");pc=target;}continue;}
+            if(taken){uint32_t target=pc+int32_t(delta);if(target<start||target-start>=65536)throw GuestStop("Generated callback branch outside budget");pc=target;if(pc>maxPc)maxPc=pc;}continue;}
         if(op==0xc6&&byte()==0x46&&byte()==0&&byte()==0){*static_cast<uint8_t*>(ptr(esi,1))=0;continue;}
         if(op==0x03||op==0x2b){uint8_t form=byte();uint32_t offset;
             if(form==0x46)offset=uint32_t(int32_t(int8_t(byte())));else if(form==0x86)offset=word();else if(form==0x06)offset=0;else throw GuestStop("Generated callback arithmetic form pending");
             if(op==0x03)eax+=read32(esi+offset);else eax-=read32(esi+offset);compared=false;continue;}
         if(op==0x5e&&stackCleared&&!pending){popped=true;continue;}
         if(op==0xc3&&popped&&saved&&totalArguments>0&&!arguments){g_eax=eax;g_ecx=ecx;g_esi=originalEsi;g_esp=originalEsp+4;
+            rememberThunkCode(start,maxPc-start);
             static unsigned completed=0;if(++completed<=3)NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Generated x86 callback translated: %08x, %u operations",start,steps+1);
             return;}
         uint32_t fault=instruction;
@@ -1113,6 +1162,22 @@ void testGeneratedCallbacks(){
                 throw GuestStop("Generated callback long routine/signed clamp failed");
         }
         if(generatedTestCalls!=300)throw GuestStop("Generated callback call count failed");
+        // Reuse the same callback address for different generated code. The
+        // Rust decoder cache is keyed only by start VA; the interpreter guard
+        // must notice the code change instead of replaying the old program.
+        std::vector<uint8_t> replacement;
+        auto replaceBytes=[&](std::initializer_list<uint8_t> values){replacement.insert(replacement.end(),values.begin(),values.end());};
+        auto replaceWord=[&](uint32_t value){for(unsigned i=0;i<4;++i)replacement.push_back(uint8_t(value>>(i*8)));};
+        replaceBytes({0x56,0x8b,0x74,0x24,0x08});
+        replaceBytes({0x56,0xe8});replaceWord(generatedTestTarget-(code+uint32_t(replacement.size())+4));
+        replaceBytes({0x89,0x86,0x04,0x00,0x00,0x00});
+        replaceBytes({0x81,0xc4});replaceWord(4);
+        replaceBytes({0x5e,0xc3});
+        std::memcpy(ptr(code,replacement.size()),replacement.data(),replacement.size());
+        uint32_t probe=allocate(8);write32(probe,0x13572468u);write32(probe+4,0xa5a5a5a5u);
+        if(callGuest(code,{probe},4)!=0x13572468u||read32(probe+4)!=0x13572468u)
+            throw GuestStop("Generated callback replayed stale cached code");
+        heaps->free(GuestHeaps::process,probe);
     }catch(...){generatedTestActive=false;heaps->free(GuestHeaps::process,code);heaps->free(GuestHeaps::process,data);throw;}
     generatedTestActive=false;heaps->free(GuestHeaps::process,code);heaps->free(GuestHeaps::process,data);
     NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Generated callbacks passed 300 calls, long context reload, signed clamps, 32-bit multiply/add/subtract, stack cleanup and guards");

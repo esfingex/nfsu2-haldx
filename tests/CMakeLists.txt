@@ -26,6 +26,29 @@ if(NOT TARGET nfsu2-player)
     return()
 endif()
 
+add_executable(test_thunk_guard test_thunk_guard.cpp)
+target_include_directories(test_thunk_guard PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/../runtime"
+)
+if(MSVC)
+    target_compile_options(test_thunk_guard PRIVATE /W4 /WX)
+else()
+    target_compile_options(test_thunk_guard PRIVATE -Wall -Wextra -Werror)
+endif()
+add_test(NAME nfsu2.thunk_guard COMMAND test_thunk_guard)
+
+add_executable(test_thunk_cache test_thunk_cache.cpp)
+target_compile_definitions(test_thunk_cache PRIVATE
+    NFSU2_GRAPHICS_CACHE_SO="${CMAKE_SOURCE_DIR}/work/rust-target/release/libgraphics_cache.so"
+)
+target_link_libraries(test_thunk_cache PRIVATE ${CMAKE_DL_LIBS})
+if(MSVC)
+    target_compile_options(test_thunk_cache PRIVATE /W4 /WX)
+else()
+    target_compile_options(test_thunk_cache PRIVATE -Wall -Wextra -Werror)
+endif()
+add_test(NAME nfsu2.thunk_cache COMMAND test_thunk_cache)
+
 add_executable(test_dik test_dik.cpp)
 target_include_directories(test_dik PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../linux"

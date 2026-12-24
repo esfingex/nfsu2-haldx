@@ -39,6 +39,9 @@ locally:
 - `scripts/run_lift.py`, `scripts/normalize_exe.py` — lift driver and PE
   normalizer.
 - `patches/pcrecomp/` — 14 patches against pcrecomp `35548b8`.
+- `patches/graphics_cache/` — optional fix for the shared Rust
+  `libgraphics_cache.so` thunk cache (the C++ runtime guard covers old builds
+  and builds without the `.so`).
 - `config/hooks.txt`, `config/overrides.txt`, `config/exclude.txt` — lift
   parameters (addresses/metadata only, no game code).
 

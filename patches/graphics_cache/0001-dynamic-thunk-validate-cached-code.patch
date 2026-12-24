@@ -1,0 +1,100 @@
+diff --git a/android/app/src/main/cpp/graphics_cache.h b/android/app/src/main/cpp/graphics_cache.h
+index a8e5a4c..b9c7229 100644
+--- a/android/app/src/main/cpp/graphics_cache.h
++++ b/android/app/src/main/cpp/graphics_cache.h
+@@ -130,6 +130,7 @@ typedef struct ThunkContext {
+ } ThunkContext;
+ 
+ int nfs_dynamic_thunk_run(ThunkContext* ctx);
++int nfs_dynamic_thunk_cache_checks_code(void);
+ 
+ // Asynchronous Render Command Queue
+ typedef struct RenderCmd {
+diff --git a/android/app/src/main/rust/graphics_cache/src/dynamic_thunk.rs b/android/app/src/main/rust/graphics_cache/src/dynamic_thunk.rs
+index 18cc90f..976639d 100644
+--- a/android/app/src/main/rust/graphics_cache/src/dynamic_thunk.rs
++++ b/android/app/src/main/rust/graphics_cache/src/dynamic_thunk.rs
+@@ -46,9 +46,22 @@ pub enum DecodedOp {
+ pub struct DecodedThunk {
+     pub start_addr: u32,
+     pub ops: Vec<DecodedOp>,
++    pub code: Vec<u8>,
+ }
+ 
+ impl DecodedThunk {
++    unsafe fn matches_code(&self, mem: *const u8, mem_size: usize) -> bool {
++        let start = self.start_addr as usize;
++        let Some(end) = start.checked_add(self.code.len()) else {
++            return false;
++        };
++        if self.code.is_empty() || end > mem_size || end > usize::MAX {
++            return false;
++        }
++        let current = std::slice::from_raw_parts(mem.add(start), self.code.len());
++        current == self.code.as_slice()
++    }
++
+     pub unsafe fn decode(
+         start: u32,
+         mem: *const u8,
+@@ -329,9 +342,19 @@ impl DecodedThunk {
+             }
+         }
+ 
++        let code_len = pc.saturating_sub(start) as usize;
++        let code_start = start as usize;
++        let Some(code_end) = code_start.checked_add(code_len) else {
++            return Err("Decoded callback code length overflow");
++        };
++        if code_end > mem_size {
++            return Err("Decoded callback code outside guest memory");
++        }
++        let code = std::slice::from_raw_parts(mem.add(code_start), code_len).to_vec();
+         Ok(Self {
+             start_addr: start,
+             ops: raw_ops,
++            code,
+         })
+     }
+ 
+@@ -467,8 +490,27 @@ pub unsafe extern "C" fn nfs_dynamic_thunk_run(ctx: *mut ThunkContext) -> i32 {
+     let thunk = {
+         let mut guard = THUNK_CACHE.lock().unwrap();
+         let map = guard.get_or_insert_with(HashMap::new);
+-        if let Some(existing) = map.get(&start) {
+-            existing.clone()
++        let cached = map.get(&start).cloned();
++        if let Some(existing) = cached {
++            if existing.matches_code(c.mem_ptr, c.mem_size) {
++                existing
++            } else {
++                // The game frees and reuses generated callback buffers. Never
++                // replay a decoded program after the bytes at this VA changed.
++                map.remove(&start);
++                let lookup = match c.lookup_fn {
++                    Some(f) => f,
++                    None => return -2,
++                };
++                match DecodedThunk::decode(start, c.mem_ptr, c.mem_size, lookup) {
++                    Ok(decoded) => {
++                        let arc = Arc::new(decoded);
++                        map.insert(start, arc.clone());
++                        arc
++                    }
++                    Err(_) => return -3,
++                }
++            }
+         } else {
+             let lookup = match c.lookup_fn {
+                 Some(f) => f,
+@@ -490,3 +532,10 @@ pub unsafe extern "C" fn nfs_dynamic_thunk_run(ctx: *mut ThunkContext) -> i32 {
+         Err(_) => -4,
+     }
+ }
++
++/// Runtime capability probe: this library validates cached callback bytes and
++/// re-decodes when a generated callback address is reused with new code.
++#[no_mangle]
++pub extern "C" fn nfs_dynamic_thunk_cache_checks_code() -> i32 {
++    1
++}

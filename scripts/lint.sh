@@ -17,8 +17,9 @@ pass() {
 
 if command -v clang-format >/dev/null 2>&1; then
     if clang-format --dry-run --Werror runtime/guest_hle_generated.inc tests/test_generated_hle.cpp \
-            runtime/guest_bridge_arena.h tests/test_bridge_arena.cpp; then
-        pass "clang-format clean (generated HLE, bridge arena + standalone tests)"
+            runtime/guest_bridge_arena.h tests/test_bridge_arena.cpp \
+            runtime/thunk_code_guard.h tests/test_thunk_guard.cpp tests/test_thunk_cache.cpp; then
+        pass "clang-format clean (generated HLE, bridge arena, thunk guard + standalone tests)"
     else
         fail "clang-format violations (run clang-format -i on the generated HLE and standalone test files)"
     fi

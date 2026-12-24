@@ -12,6 +12,7 @@
 #include "haldx/diag.h"
 #include "frame_pacer.h"
 #include "graphics_cache.h"
+#include "thunk_code_guard.h"
 #include "performance_tuner.h"
 #include "nfs_widescreen.h"
 #include "audio_watchdog.h"
@@ -1001,57 +1002,37 @@ static size_t recompLookupThunkWrapper(uint32_t target) {
     if(generatedTestActive&&target==generatedTestTarget)return reinterpret_cast<size_t>(generatedTestCallback);
     return reinterpret_cast<size_t>(recomp_lookup(target));
 }
-// The Rust dynamic-thunk engine caches decoded callbacks forever by start
-// address. The game frees and reuses generated callback buffers (for example
-// after saving/reloading audio state), so the same VA can later hold different
-// machine code. Replaying a stale decoded callback calls curve handlers with
-// the new object's fields and faults (seen as a wild guest read after saving).
-// Keep the fast engine for unchanged code, but validate the exact code bytes
-// against a snapshot taken by the interpreter; once a VA's code changes, never
-// hand it to the Rust cache again.
-struct ThunkCodeSnapshot {
-    enum class State : uint8_t { Fresh, RustCached, Stale };
-    State state=State::Fresh;
-    std::vector<uint8_t> bytes;
-};
-static std::mutex thunkGuardMutex;
-static std::map<uint32_t,ThunkCodeSnapshot> thunkCodeSnapshots;
-static bool thunkFastAllowed(uint32_t start){
-    std::lock_guard<std::mutex> lock(thunkGuardMutex);
-    auto& entry=thunkCodeSnapshots[start];
-    if(entry.state==ThunkCodeSnapshot::State::Stale)return false;
-    if(entry.bytes.empty())return false;
-    if(memory&&memory->readable(start,entry.bytes.size())&&
-       !std::memcmp(memory->address(start,entry.bytes.size()),entry.bytes.data(),entry.bytes.size())){
-        if(entry.state==ThunkCodeSnapshot::State::Fresh){
-            entry.state=ThunkCodeSnapshot::State::RustCached;
-        }
-        return true;
-    }
-    if(entry.state==ThunkCodeSnapshot::State::RustCached){
-        NFS_RUNTIME_LOG(ANDROID_LOG_WARN,"NFSU2",
-            "Generated callback %08x code changed in place; using interpreter (not stale Rust cache)",start);
-    }
-    entry.state=ThunkCodeSnapshot::State::Stale;
-    return false;
+// Capability probe exported by the patched Rust thunk cache. Older
+// libgraphics_cache.so builds lack it and need the C++ byte-snapshot guard.
+static bool rustThunkCacheValidatesCode(){
+    static const bool validated=[]{
+        auto probe=reinterpret_cast<int(*)()>(dlsym(RTLD_DEFAULT,"nfs_dynamic_thunk_cache_checks_code"));
+        return probe&&probe()==1;
+    }();
+    return validated;
 }
-static void thunkFastFailed(uint32_t start){
-    std::lock_guard<std::mutex> lock(thunkGuardMutex);
-    auto& entry=thunkCodeSnapshots[start];
-    entry.state=ThunkCodeSnapshot::State::Stale;
-}
-static void rememberThunkCode(uint32_t start,uint32_t length){
-    if(!memory||!length||!memory->readable(start,length))return;
-    std::lock_guard<std::mutex> lock(thunkGuardMutex);
-    auto& entry=thunkCodeSnapshots[start];
-    if(entry.state!=ThunkCodeSnapshot::State::Fresh)return;
-    const auto* begin=static_cast<const uint8_t*>(memory->address(start,length));
-    entry.bytes.assign(begin,begin+length);
-}
+static ThunkCodeGuard thunkCodeGuard;
 void dynamicThunk(){
     uint32_t start=dynamicThunkAddress;
     static auto s_fast_thunk = reinterpret_cast<int(*)(ThunkContext*)>(dlsym(RTLD_DEFAULT,"nfs_dynamic_thunk_run"));
-    if(s_fast_thunk && memory && thunkFastAllowed(start)){
+    const bool rustValidates=rustThunkCacheValidatesCode();
+    bool useFast=false;
+    if(s_fast_thunk && memory){
+        if(rustValidates){
+            useFast=true;
+        }else{
+            auto decision=thunkCodeGuard.beforeCall(start,[&](uint32_t address,size_t length)->const uint8_t*{
+                if(!memory->readable(address,length))return nullptr;
+                return static_cast<const uint8_t*>(memory->address(address,length));
+            });
+            if(decision.codeChanged){
+                NFS_RUNTIME_LOG(ANDROID_LOG_WARN,"NFSU2",
+                    "Generated callback %08x code changed in place; using interpreter (not stale Rust cache)",start);
+            }
+            useFast=decision.decision==ThunkCodeGuard::Decision::UseFast;
+        }
+    }
+    if(s_fast_thunk && memory && useFast){
         ThunkContext ctx{};
         ctx.start_addr=start;
         ctx.eax=g_eax;
@@ -1070,7 +1051,7 @@ void dynamicThunk(){
             g_esp=ctx.esp;
             return;
         }
-        thunkFastFailed(start);
+        if(!rustValidates)thunkCodeGuard.fastFailed(start);
     }
     uint32_t pc=start;
     if(!memory->readable(start,5)||read32(start)!=0x24748b56u||*static_cast<uint8_t*>(ptr(start+4,1))!=8)
@@ -1129,7 +1110,8 @@ void dynamicThunk(){
             if(op==0x03)eax+=read32(esi+offset);else eax-=read32(esi+offset);compared=false;continue;}
         if(op==0x5e&&stackCleared&&!pending){popped=true;continue;}
         if(op==0xc3&&popped&&saved&&totalArguments>0&&!arguments){g_eax=eax;g_ecx=ecx;g_esi=originalEsi;g_esp=originalEsp+4;
-            rememberThunkCode(start,maxPc-start);
+            if(!rustValidates&&memory&&maxPc>start&&memory->readable(start,maxPc-start))
+                thunkCodeGuard.remember(start,static_cast<const uint8_t*>(memory->address(start,maxPc-start)),maxPc-start);
             static unsigned completed=0;if(++completed<=3)NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Generated x86 callback translated: %08x, %u operations",start,steps+1);
             return;}
         uint32_t fault=instruction;

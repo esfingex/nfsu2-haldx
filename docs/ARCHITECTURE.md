@@ -8,7 +8,7 @@ haldx (console)                      nfsu2-haldx (this repo)
 libhaldx + C ABI        <── link ──  libnfsu2_cartridge.so
 generic platform                     init / tick / shutdown + haldx_cartridge_run
 D3D9 → DXVK (haldx::d3d9)            NFSU2 runtime / HLE / hooks + config
-                                     gen/  (lifted C, gitignored)
+SDL3 host kit (haldx::sdl3_host)     gen/  (lifted C, gitignored)
                                      work/ (lift artifacts, gitignored)
 ```
 
@@ -16,6 +16,11 @@ D3D9 → DXVK (haldx::d3d9)            NFSU2 runtime / HLE / hooks + config
 
 - `src/cartridge.cpp` — the haldx cartridge ABI (headless descriptor plus the
   optional `haldx_cartridge_run` interactive entry point).
+- `linux/sdl3_host.cpp` — only NFSU2 policy (overlay/engage hotkeys,
+  fast-start, scripted key probes, telemetry) on top of `haldx::sdl3_host`.
+- `runtime/guest_memory.h`, `guest_heap.h`, `frame_pacer.h`, `runtime_log.h`,
+  `audio_resampler.h` — compatibility wrappers to `haldx/runtime` and
+  `haldx/port`.
 - `gen/` — C lifted from `SPEED2.EXE` by `pcrecomp` (27.742 functions,
   ~9M lines). Local only, never committed.
 - `work/` — analysis EXE, catalog, seeds and lift logs. Local only.
@@ -49,13 +54,14 @@ generated payload.
 
 ## Transversal extraction
 
-The reusable pieces still living in this repo (guest memory/PE/dispatch, Win32
-HLE, SDL3 host kit, test harness) and the order to move them to `haldx` behind
-a `GameProfile` seam are tracked in `docs/ARCHITECTURE.md`. The
-generic D3D9 → DXVK Native bridge, DXVK window helper and Linux D3D9 platform
-hooks already live in `haldx` as `haldx::d3d9`; the cartridge injects its
-game-specific profile values (for example the retained depth descriptor
-address).
+The reusable pieces still living in this repo (guest PE/dispatch, Win32 HLE,
+test harness) and the order to move them to `haldx` behind a `GameProfile` seam
+are tracked in `docs/ARCHITECTURE.md`. The generic D3D9 → DXVK
+Native bridge, DXVK window helper and Linux D3D9 platform hooks live in
+`haldx` as `haldx::d3d9`; the generic SDL3 window/event/remap/profile/screenshot
+host lives in `haldx::sdl3_host`; shared runtime headers live in
+`haldx/runtime`. The cartridge injects its game-specific profile values (for
+example the retained depth descriptor address) and input policy callbacks.
 
 
 ## Separación de plataformas

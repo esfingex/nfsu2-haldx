@@ -35,7 +35,13 @@ recorded gate or evidence in `docs/`; known gaps stay unchecked.
       (`tools/lift/`, `patches/pcrecomp/`).
 - [x] Generic D3D9 → DXVK bridge, DXVK window helper and Linux D3D9 platform
       hooks moved to `haldx::d3d9`.
-- [ ] Move generic memory/PE/dispatch/kernel32/user32 HLE to `haldx` (extraction map: `docs/ARCHITECTURE.md`).
+- [x] Generic SDL3 host kit (window/event loop, remap, AntiMicroX profile,
+      screenshots, scripted keys) moved to `haldx::sdl3_host`; DIK table in
+      `haldx/port/dik.h`.
+- [x] Shared runtime headers (`guest_memory`, `guest_heap`, `frame_pacer`,
+      `runtime_log`, `audio_resampler`) owned by `haldx`; cartridge keeps
+      compatibility wrappers.
+- [ ] Move generic PE/dispatch/kernel32/user32 HLE to `haldx` (extraction map: `docs/ARCHITECTURE.md`).
 - [ ] Keep NFSU2 patches, widescreen and Extra Options in the cartridge.
 - [ ] Define the `GameProfile` boundary between console and cartridge.
 

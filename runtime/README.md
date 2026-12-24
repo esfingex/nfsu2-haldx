@@ -11,6 +11,8 @@ reference implementation (MIT) and adapted to build headless on Linux.
 - `linux/compat/android/log.h` is the non-Android `<android/log.h>` shim.
 - `input_mapping.{h,cpp}` is the shared input-remap model; platform UIs live
   under `linux/input_mapper/` and (future) `android/input_mapper/`.
+- `guest_memory.h`, `guest_heap.h`, `frame_pacer.h`, `runtime_log.h` and
+  `audio_resampler.h` are compatibility wrappers to `../haldx/include/haldx/`.
 
 The lifted C itself lives in `../gen/` (gitignored). This directory is the
 runtime source that will be split into a generic `haldx` runtime and an

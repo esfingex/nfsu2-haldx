@@ -228,7 +228,7 @@ if(NFSU2_WITH_RUNTIME AND NFSU2_BUILD_PLAYER AND UNIX AND NOT APPLE)
             -Wno-missing-field-initializers -Wno-unused-variable -Wno-sign-compare
         )
         target_link_directories(nfsu2_player_core PRIVATE ${SDL3_LIBRARY_DIRS})
-        target_link_libraries(nfsu2_player_core PUBLIC haldx::haldx_port_sdl haldx::d3d9)
+        target_link_libraries(nfsu2_player_core PUBLIC haldx::haldx_port_sdl haldx::d3d9 haldx::sdl3_host)
 
         add_executable(nfsu2-player
             "${NFSU2_PLATFORM_DIR}/player/main.cpp"
@@ -248,6 +248,7 @@ if(NFSU2_WITH_RUNTIME AND NFSU2_BUILD_PLAYER AND UNIX AND NOT APPLE)
         target_link_libraries(nfsu2-player PRIVATE
             haldx::haldx_port_sdl
             haldx::d3d9
+            haldx::sdl3_host
             ${SDL3_LIBRARIES}
             "${DXVK_D3D9_LIB}"
             m pthread ${CMAKE_DL_LIBS}
@@ -285,6 +286,7 @@ if(NFSU2_WITH_RUNTIME AND NFSU2_BUILD_PLAYER AND UNIX AND NOT APPLE)
             target_link_libraries(nfsu2_cartridge PRIVATE
                 haldx::haldx_port_sdl
                 haldx::d3d9
+                haldx::sdl3_host
                 ${SDL3_LIBRARIES}
                 "${DXVK_D3D9_LIB}"
                 m pthread ${CMAKE_DL_LIBS}

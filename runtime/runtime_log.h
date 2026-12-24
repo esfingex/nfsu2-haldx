@@ -1,3 +1,5 @@
 // SPDX-License-Identifier: MIT
+// Runtime logging and level filtering live in haldx/runtime. Keep the
+// historical include path for the cartridge runtime sources.
 #pragma once
-#include "runtime_log_platform.h"
+#include <haldx/runtime/runtime_log.h>

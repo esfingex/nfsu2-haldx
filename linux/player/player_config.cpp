@@ -33,7 +33,7 @@ constexpr haldx::port::ConfigKey configKeys[] = {
     {"keymap", "NFSU2_KEYMAP"},
     {"padmap", "NFSU2_PADMAP"},
     {"log_keys", "NFSU2_LOG_KEYS"},
-    {"log_level", "NFSU2_LOG_LEVEL"},
+    {"log_level", "HALDX_LOG_LEVEL"},
     {"telemetry", "NFSU2_TELEMETRY"},
     {"pad_debug", "NFSU2_PAD_DEBUG"},
     {"padbuttonmap", "NFSU2_PADBUTTONMAP"},

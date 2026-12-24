@@ -6,10 +6,11 @@ Este proyecto **no es la consola**. Es el cartucho: el pegamento específico del
 juego y el C liftado desde `SPEED2.EXE`. `haldx` aporta el ABI C, el cargador de
 cartuchos y los servicios base que ya están compartidos (`haldx::port`:
 configuración, mezclador PCM, audio SDL3, remapeo de teclas). El runtime
-invitado, el HLE de Win32 y el host SDL3 del player viven todavía en este
-repositorio; el puente D3D9 → DXVK genérico (`haldx::d3d9`) y el helper de
-ventana DXVK ya están en `haldx`. El HLE genérico está pendiente de separarse
-hacia `haldx`.
+invitado y el HLE de Win32 viven todavía en este repositorio; el puente
+D3D9 → DXVK genérico (`haldx::d3d9`), el kit de ventana/eventos SDL3
+(`haldx::sdl3_host`), la tabla DIK y los headers de runtime compartidos
+(`haldx/runtime/`) ya están en `haldx`. El HLE genérico está pendiente de
+separarse hacia `haldx`.
 
 > Estado: **runtime activo**. El cartucho compila el C liftado junto con un
 > runtime de invitado propio (HLE Win32 incluido). Con el player Linux (SDL3 +
@@ -272,10 +273,13 @@ interoperabilidad. Los parches de pcrecomp son genéricos y viven en
 ```
 src/cartridge.cpp   implementación del ABI de cartucho (común)
 runtime/            runtime invitado/HLE portable (sin código de plataforma;
-                    input_mapping común); el puente D3D9 → DXVK genérico vive
-                    en ../haldx (haldx::d3d9)
+                    input_mapping común); headers compartidos como wrappers a
+                    ../haldx/runtime y ../haldx/port; el puente D3D9 → DXVK y
+                    el host SDL3 genérico viven en ../haldx (haldx::d3d9,
+                    haldx::sdl3_host)
 linux/              fuentes exclusivas Linux: player, input_mapper SDL3,
-                    host SDL3, audio SDL3, overrides de escritorio
+                    glue de política NFSU2 sobre haldx::sdl3_host, audio SDL3,
+                    overrides de escritorio
 android/            fuentes exclusivas Android aisladas (AAudio, JNI, DXVK
                     Android, overrides, hooks de plataforma); no se compilan
                     en el build Linux

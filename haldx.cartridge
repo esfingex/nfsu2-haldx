@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: MIT
+# Cartridge project manifest consumed by haldx-console --project .
+id = nfsu2
+name = Need for Speed: Underground 2
+version = 0.1.0
+library = build/bin/libnfsu2_cartridge.so

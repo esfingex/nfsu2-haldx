@@ -118,6 +118,18 @@ El catálogo tarda unos minutos y el lift ~2–3 minutos en un equipo de
 escritorio. Si el hash de `SPEED2.EXE` no coincide, el script se detiene: la
 tabla de hooks y el runtime están fijados a esa build v1.3.
 
+### Cargar el proyecto como cartucho en haldx
+
+El repo incluye `haldx.cartridge` en la raíz, así que el host genérico puede
+resolver este proyecto sin pasar una ruta fija a la biblioteca:
+
+```bash
+../haldx/build/dev/bin/haldx-console --project . \
+  --game-root "/ruta/Need for Speed Underground 2" --ticks 3
+```
+
+`scripts/check.sh` usa `--project "$PWD"` después de compilar el cartucho.
+
 ## Ejecutar
 
 El player lee `nfsu2-player.conf`. La primera vez, copia el ejemplo y rellena

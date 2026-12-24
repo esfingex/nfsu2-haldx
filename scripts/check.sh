@@ -30,6 +30,6 @@ if [[ ! -f "$cartridge_bin" ]]; then
     exit 1
 fi
 
-"$haldx_console" --cartridge "$cartridge_bin" --ticks 3
+"$haldx_console" --project "$PWD" --ticks 3
 
 echo "check: cartridge built, tests passed and loaded/ticked by haldx-console"

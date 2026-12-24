@@ -1464,7 +1464,7 @@ void keyboardMouseObjectInfo(uint32_t kind){
     }
     ret(0,4);
 }
-#include "guest_dinput_feedback.inc"
+#include <haldx/runtime/hle/guest_dinput_feedback.inc>
 
 void inputDispatch(){
     uint32_t kind=(inputToken-inputMethodBase)/0x1000,method=((inputToken-inputMethodBase)%0x1000)/16;

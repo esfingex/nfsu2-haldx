@@ -19,9 +19,10 @@ reference implementation (MIT) and adapted to build headless on Linux.
   regional probes, movie trace, registry clamps/persistence and worker thread
   tuning live here.
 - `guest_win32_{compat,window,core,gdi,tapi,comm}.inc`, `guest_threads.inc`,
-  `guest_audio.inc` and `guest_files.inc` moved to
-  `../haldx/include/haldx/runtime/hle/`; the cartridge includes them textually
-  after global haldx headers. `audio_watchdog.h` is a wrapper to
+  `guest_audio.inc`, `guest_files.inc`, `guest_charset.inc`,
+  `guest_format.inc`, `guest_resources.inc` and `guest_dinput_feedback.inc`
+  moved to `../haldx/include/haldx/runtime/hle/`; the cartridge includes them
+  textually after global haldx headers. `audio_watchdog.h` is a wrapper to
   `haldx/port/audio_watchdog.h` with a compatibility alias namespace for the
   platform fragments.
 

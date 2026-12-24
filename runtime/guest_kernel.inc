@@ -514,11 +514,11 @@ void regSetValueExA(){
     if(registryPersisted(name))savePersistedRegistry();
     ret(0,6);
 }
-#include "guest_charset.inc"
-#include "guest_resources.inc"
+#include <haldx/runtime/hle/guest_charset.inc>
+#include <haldx/runtime/hle/guest_resources.inc>
 #include <haldx/runtime/hle/guest_window.inc>
 #include <haldx/runtime/game_profile.h>
-#include "guest_format.inc"
+#include <haldx/runtime/hle/guest_format.inc>
 static constexpr uint32_t desktopWindow=0xf0000300;
 void desktopHandle(){ret(desktopWindow,0);}
 void windowRect(){

@@ -10,6 +10,7 @@
 #include "guest_bridge_arena.h"
 #include "runtime_log.h"
 #include "haldx/diag.h"
+#include <haldx/port/sdl_audio.h>
 #include "frame_pacer.h"
 #include "graphics_cache.h"
 #include "thunk_code_guard.h"
@@ -62,6 +63,7 @@ inline bool& runtimeTelemetryActive(){
     static bool active=false;
     return active;
 }
+std::atomic<uint64_t> thunkTelemetryNs{0}, thunkTelemetryCalls{0};
 // Process-wide diagnostics (haldx/diag.h): when enabled, work/action.log keeps
 // the historical timestamp-first action.log rows (now
 // "<epoch_ms> [LEVEL] category: message"), and a fatal signal leaves
@@ -516,6 +518,8 @@ void d3dDispatch(){
                 static std::chrono::nanoseconds perfLastBridge=bridgeTime,perfLastPresent=presentTime;
                 static uint64_t perfLastCalls=bridgeCalls;
                 static uint64_t perfLastCpuNs=0;
+                static uint64_t perfLastThunkNs=0,perfLastThunkCalls=0;
+                static haldx::port::SdlAudioStats perfLastAudio{};
                 struct timespec perfTs{};
                 clock_gettime(CLOCK_THREAD_CPUTIME_ID,&perfTs);
                 const uint64_t perfCpuNs=uint64_t(perfTs.tv_sec)*1000000000ull+uint64_t(perfTs.tv_nsec);
@@ -534,17 +538,25 @@ void d3dDispatch(){
                     const double presentMs=std::chrono::duration<double,std::milli>(presentTime-perfLastPresent).count()/perfFrames;
                     const double callsPerFrame=double(bridgeCalls-perfLastCalls)/perfFrames;
                     const double cpuMs=double(perfCpuNs-perfLastCpuNs)/1e6/perfFrames;
+                    const uint64_t thunkNs=thunkTelemetryNs.load(std::memory_order_relaxed);
+                    const uint64_t thunkCallsNow=thunkTelemetryCalls.load(std::memory_order_relaxed);
+                    const double thunkMs=double(thunkNs-perfLastThunkNs)/1e6/perfFrames;
+                    const double thunkCallsPerFrame=double(thunkCallsNow-perfLastThunkCalls)/perfFrames;
+                    const haldx::port::SdlAudioStats audioStats=haldx::port::sdlAudioStats();
+                    const double audioMs=double(audioStats.render_ns-perfLastAudio.render_ns)/1e6/perfFrames;
+                    const double audioCalls=double(audioStats.callbacks-perfLastAudio.callbacks)/perfFrames;
                     uint32_t flow=0,gm=0,rt=0;
                     if(memory&&memory->readable(0x008654A4u,4))flow=read32(0x008654A4u);
                     if(memory&&memory->readable(0x00850078u,4))gm=read32(0x00850078u);
                     if(memory&&memory->readable(0x0089E7B0u,4))rt=read32(0x0089E7B0u);
-                    runtimeTelemetryLog("perf fps=%.1f frames=%u avg_ms=%.2f cpu_ms=%.2f max_ms=%.2f slow16=%u slow33=%u render=%ux%u display=%ux%u d3d_ms=%.2f present_ms=%.2f calls=%.0f flow=%u gm=%u rt=%u overlay=%d",
+                    runtimeTelemetryLog("perf fps=%.1f frames=%u avg_ms=%.2f cpu_ms=%.2f max_ms=%.2f slow16=%u slow33=%u render=%ux%u display=%ux%u d3d_ms=%.2f present_ms=%.2f calls=%.0f thunk_ms=%.2f thunk_calls=%.0f audio_ms=%.2f audio_calls=%.1f flow=%u gm=%u rt=%u overlay=%d",
                         fps,perfFrames,elapsedMs/perfFrames,cpuMs,perfMaxMs,perfSlow16,perfSlow33,
                         renderWidth.load(),renderHeight.load(),displayWidth.load(),displayHeight.load(),
-                        bridgeMs,presentMs,callsPerFrame,flow,gm,rt,guestOverlayKind.load(std::memory_order_relaxed));
+                        bridgeMs,presentMs,callsPerFrame,thunkMs,thunkCallsPerFrame,audioMs,audioCalls,flow,gm,rt,guestOverlayKind.load(std::memory_order_relaxed));
                     perfWindowStart=nowFrame;perfFrames=0;perfSlow16=0;perfSlow33=0;perfMaxMs=0;
                     perfLastBridge=bridgeTime;perfLastPresent=presentTime;perfLastCalls=bridgeCalls;
-                    perfLastCpuNs=perfCpuNs;
+                    perfLastCpuNs=perfCpuNs;perfLastThunkNs=thunkNs;perfLastThunkCalls=thunkCallsNow;
+                    perfLastAudio=audioStats;
                 }
             }
             static FramePacer pacer;
@@ -989,6 +1001,18 @@ void testGuestCriticalSections(){
     NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Guest critical sections passed recursion, owner, guards, deferred retirement and reinitialization");
 }
 uint32_t dynamicThunkAddress{};
+struct ThunkTelemetryScope {
+    bool active = runtimeTelemetryActive();
+    std::chrono::steady_clock::time_point start{};
+    ThunkTelemetryScope() { if (active) start = std::chrono::steady_clock::now(); }
+    ~ThunkTelemetryScope() {
+        if (!active) return;
+        const auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now() - start).count();
+        thunkTelemetryNs.fetch_add(static_cast<uint64_t>(ns), std::memory_order_relaxed);
+        thunkTelemetryCalls.fetch_add(1, std::memory_order_relaxed);
+    }
+};
 void generatedTestCallback(){++generatedTestCalls;ret(read32(arg(0)),0);}
 static uint32_t callLiftedThunkWrapper(size_t fn_ptr, uint32_t esi_val) {
     uint32_t caller=g_cur_func,stack=g_esp;
@@ -1013,6 +1037,7 @@ static bool rustThunkCacheValidatesCode(){
 }
 static ThunkCodeGuard thunkCodeGuard;
 void dynamicThunk(){
+    ThunkTelemetryScope thunkTelemetry;
     uint32_t start=dynamicThunkAddress;
     static auto s_fast_thunk = reinterpret_cast<int(*)(ThunkContext*)>(dlsym(RTLD_DEFAULT,"nfs_dynamic_thunk_run"));
     const bool rustValidates=rustThunkCacheValidatesCode();

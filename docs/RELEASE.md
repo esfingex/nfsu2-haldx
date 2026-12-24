@@ -31,6 +31,11 @@ the current Git history still contains `gen/`. The tarball has no history, so
 publish the tarball or a fresh repository created from it; do not publish the
 existing `.git` history until it has been rewritten to remove `gen/`.
 
+Licensing is **MIT** for this project's original source (`LICENSE`); see
+`THIRD_PARTY_NOTICES.md` for external dependencies, the user-supplied game
+content boundary and the EA trademark disclaimer. Keep `LICENSE` and
+`THIRD_PARTY_NOTICES.md` in any source or binary redistribution.
+
 The public source includes the **recipe** so any game owner can build it
 locally:
 

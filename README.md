@@ -271,6 +271,8 @@ Ver [docs/ROADMAP.md](docs/ROADMAP.md) y [docs/CARTRIDGE.md](docs/CARTRIDGE.md).
 
 ## Licencia
 
-MIT para el código de este cartucho. El C generado y los archivos del juego no
-se distribuyen. Need for Speed es una marca de Electronic Arts; este proyecto
-no está afiliado a EA.
+MIT para el código de este cartucho; ver [`LICENSE`](LICENSE) y
+[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) para dependencias externas,
+contenido del juego y marcas. El C generado y los archivos del juego no se
+distribuyen. Need for Speed es una marca de Electronic Arts; este proyecto no
+está afiliado a EA.

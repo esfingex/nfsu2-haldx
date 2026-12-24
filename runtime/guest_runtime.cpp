@@ -655,10 +655,10 @@ inline void syncPreTimestepPacing() {
 #include "guest_audio.inc"
 #include "guest_network.inc"
 #include "guest_win32_compat.inc"
-#include "guest_win32_core.inc"
-#include "guest_win32_comm.inc"
-#include "guest_win32_tapi.inc"
-#include "guest_win32_gdi.inc"
+#include <haldx/runtime/hle/guest_win32_core.inc>
+#include <haldx/runtime/hle/guest_win32_comm.inc>
+#include <haldx/runtime/hle/guest_win32_tapi.inc>
+#include <haldx/runtime/hle/guest_win32_gdi.inc>
 #include "guest_extra_options.inc"
 #include "guest_hle_generated.inc"
 

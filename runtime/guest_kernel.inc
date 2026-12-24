@@ -153,12 +153,12 @@ void deleteCritical() {
 }
 void startupInfo() {std::memset(ptr(arg(0),68),0,68);write32(arg(0),68);ret(0,1);}
 void setHandleCount() {ret(arg(0),1);}
-void commandLine() {if(!guestCommandLine)guestCommandLine=ansiString("\"C:\\nfsu2\\SPEED2.EXE\"");ret(guestCommandLine,0);}
+void commandLine() {if(!guestCommandLine)guestCommandLine=ansiString(haldx::runtime::gameProfile().command_line);ret(guestCommandLine,0);}
 void moduleHandleW() {
     if(!arg(0)){ret(imageBase,1);return;}
     auto chars=wideString(arg(0));std::string name;
     for(auto c:chars){if(c>127){lastError=126;ret(0,1);return;}name.push_back(static_cast<char>(c));}
-    name=lower(name);if(name=="speed2.exe"){ret(imageBase,1);return;}
+    name=lower(name);if(name==haldx::runtime::gameProfile().executable_name_lower){ret(imageBase,1);return;}
     if(name.find('.')==std::string::npos)name+=".dll";
     auto found=modules.find(name);if(found==modules.end())lastError=126;ret(found==modules.end()?0:found->second,1);
 }
@@ -176,11 +176,11 @@ void freeLibrary(){auto module=std::find_if(modules.begin(),modules.end(),[](con
     if(module==modules.end()){if(freeGuestModule(arg(0))){ret(1,1);return;}lastError=6;ret(0,1);return;}
     auto found=moduleReferences.find(arg(0));if(found!=moduleReferences.end()&&found->second>1)--found->second;ret(1,1);}
 void environmentA() {
-    if(!guestEnvironmentA) {std::string s="PATH=C:\\nfsu2";s.push_back(0);s+="TEMP=C:\\nfsu2";s.push_back(0);s.push_back(0);guestEnvironmentA=ansiString(s);}
+    if(!guestEnvironmentA) {const auto& root=haldx::runtime::gameProfile().guest_root;std::string s="PATH="+root;s.push_back(0);s+="TEMP="+root;s.push_back(0);s.push_back(0);guestEnvironmentA=ansiString(s);}
     ret(guestEnvironmentA,0);
 }
 void environmentW() {
-    if(!guestEnvironmentW) {std::string s="PATH=C:\\nfsu2";s.push_back(0);s+="TEMP=C:\\nfsu2";s.push_back(0);s.push_back(0);guestEnvironmentW=utf16String(s);}
+    if(!guestEnvironmentW) {const auto& root=haldx::runtime::gameProfile().guest_root;std::string s="PATH="+root;s.push_back(0);s+="TEMP="+root;s.push_back(0);s.push_back(0);guestEnvironmentW=utf16String(s);}
     ret(guestEnvironmentW,0);
 }
 void freeEnvironmentA() {bool ok=arg(0)==guestEnvironmentA && guestEnvironmentA;if(ok){heaps->free(GuestHeaps::process,guestEnvironmentA);guestEnvironmentA=0;}ret(ok,1);}
@@ -188,13 +188,13 @@ void freeEnvironmentW() {bool ok=arg(0)==guestEnvironmentW && guestEnvironmentW;
 void moduleFileName() {
     uint32_t module=arg(0),out=arg(1),capacity=arg(2);
     if(module && module!=imageBase) {lastError=126;ret(0,3);return;}
-    const std::string path="C:\\nfsu2\\SPEED2.EXE";
+    const std::string path=haldx::runtime::gameProfile().guest_executable;
     uint32_t count=std::min(capacity,static_cast<uint32_t>(path.size()));
     if(count)std::memcpy(ptr(out,count),path.data(),count);
     if(capacity>count)*static_cast<char*>(ptr(out+count,1))=0;else lastError=122;
     ret(count,3);
 }
-void currentDirectory() {const std::string path="C:\\nfsu2"; uint32_t cap=arg(0),out=arg(1);if(cap<=path.size())ret(static_cast<uint32_t>(path.size()+1),2);else{std::memcpy(ptr(out,path.size()+1),path.c_str(),path.size()+1);ret(static_cast<uint32_t>(path.size()),2);}}
+void currentDirectory() {const std::string path=haldx::runtime::gameProfile().guest_root; uint32_t cap=arg(0),out=arg(1);if(cap<=path.size())ret(static_cast<uint32_t>(path.size()+1),2);else{std::memcpy(ptr(out,path.size()+1),path.c_str(),path.size()+1);ret(static_cast<uint32_t>(path.size()),2);}}
 void stdHandle() {uint32_t n=arg(0);ret(n>=0xfffffff4u&&n<=0xfffffff6u?0xf0000200u+(0xfffffff6u-n)*4:UINT32_MAX,1);}
 void consoleMode() {lastError=6;ret(0,2);}
 void currentProcess() {ret(UINT32_MAX,0);}
@@ -209,7 +209,7 @@ void processorFeature() {
     ret(feature==2||feature==3||feature==6||feature==8||feature==10,1);
 }
 void setExceptionFilter() {uint32_t old=exceptionFilter;exceptionFilter=arg(0);ret(old,1);}
-void encodePointer() {ret(arg(0)^0x51c39a71u,1);}
+void encodePointer() {ret(arg(0)^haldx::runtime::gameProfile().pointer_xor,1);}
 void getACP() {ret(1252,0);}
 void getOEMCP() {ret(437,0);}
 void threadLocale() {ret(0x409,0);}
@@ -369,8 +369,9 @@ void moduleEntry(bool first){
     uint32_t out=arg(1);if(read32(out)<548){lastError=24;ret(0,2);return;}
     std::memset(ptr(out,548),0,548);write32(out,548);write32(out+4,1);write32(out+8,1);
     write32(out+12,1);write32(out+16,1);write32(out+20,imageBase);write32(out+24,imageSize);write32(out+28,imageBase);
-    const char name[]="SPEED2.EXE",path[]="C:\\nfsu2\\SPEED2.EXE";
-    std::memcpy(ptr(out+32,sizeof name),name,sizeof name);std::memcpy(ptr(out+288,sizeof path),path,sizeof path);
+    const auto& profile=haldx::runtime::gameProfile();
+    std::memcpy(ptr(out+32,profile.executable_name.size()+1),profile.executable_name.c_str(),profile.executable_name.size()+1);
+    std::memcpy(ptr(out+288,profile.guest_executable.size()+1),profile.guest_executable.c_str(),profile.guest_executable.size()+1);
     snapshot->second.consumed=true;ret(1,2);
 }
 void moduleFirst(){moduleEntry(true);}void moduleNext(){moduleEntry(false);}
@@ -381,7 +382,7 @@ void processEntry(bool first){
     if(!(snapshot->second.flags&2)||snapshot->second.processConsumed){lastError=18;ret(0,2);return;}
     uint32_t out=arg(1);if(read32(out)<296){lastError=24;ret(0,2);return;}
     std::memset(ptr(out,296),0,296);write32(out,296);write32(out+8,1);write32(out+20,1);write32(out+28,8);
-    const char name[]="SPEED2.EXE";std::memcpy(ptr(out+36,sizeof name),name,sizeof name);
+    const auto& name=haldx::runtime::gameProfile().executable_name;std::memcpy(ptr(out+36,name.size()+1),name.c_str(),name.size()+1);
     snapshot->second.processConsumed=true;ret(1,2);
 }
 void processFirst(){processEntry(true);}void processNext(){processEntry(false);}
@@ -393,9 +394,10 @@ std::map<std::string,RegistryValue> gameRegistry;
 // are stored in the game folder. The launcher owns the install path and the
 // language; the render resolution and antialiasing are not restored, so a
 // value that crashes a GPU cannot crash every following start.
-std::string registryFile(){return hostGameRoot+"/android_registry.dat";}
+std::string registryFile(){const auto& profile=haldx::runtime::gameProfile();return profile.host_game_root+"/"+profile.persisted_registry_file;}
 bool registryPersisted(const std::string& name){
-    return name!="install dir"&&name!="language"&&name!="g_racingresolution"&&name!="g_fsaalevel";
+    const auto& profile=haldx::runtime::gameProfile();
+    return profile.persist_registry?profile.persist_registry(profile.user,name):true;
 }
 void loadPersistedRegistry(){
     std::ifstream file(registryFile(),std::ios::binary);if(!file)return;
@@ -506,10 +508,7 @@ void regSetValueExA(){
     uint32_t size=arg(5);if(size>1048576){ret(87,6);return;}
     RegistryValue value{arg(3),std::vector<uint8_t>(size)};if(size)std::memcpy(value.bytes.data(),ptr(arg(4),size),size);
     auto name=lower(guestString(arg(1)));
-    if(name=="g_carheadlightenable"&&value.bytes.size()>=4){
-        uint32_t val=*reinterpret_cast<const uint32_t*>(value.bytes.data());
-        if(val>1){val=1;std::memcpy(value.bytes.data(),&val,4);}
-    }
+    if(auto clamp=haldx::runtime::gameProfile().clamp_registry_write;clamp)clamp(haldx::runtime::gameProfile().user,name,value.bytes);
     platformClampRegistryWrite(name,value);
     gameRegistry[name]=std::move(value);
     if(registryPersisted(name))savePersistedRegistry();
@@ -518,6 +517,7 @@ void regSetValueExA(){
 #include "guest_charset.inc"
 #include "guest_resources.inc"
 #include <haldx/runtime/hle/guest_window.inc>
+#include <haldx/runtime/game_profile.h>
 #include "guest_format.inc"
 static constexpr uint32_t desktopWindow=0xf0000300;
 void desktopHandle(){ret(desktopWindow,0);}

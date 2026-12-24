@@ -15,9 +15,11 @@
 #include "graphics_cache.h"
 #include "thunk_code_guard.h"
 #include "performance_tuner.h"
+#include "guest_profile.h"
 #include "nfs_widescreen.h"
 #include "audio_watchdog.h"
 #include "audio_mixer.h"
+#include <haldx/runtime/game_profile.h>
 #ifdef NFS_D3D9_BACKEND
 #include <haldx/player/d3d9_bridge.h>
 #endif
@@ -649,13 +651,8 @@ inline void syncPreTimestepPacing() {
     }
 }
 
-void guestTuneWorkerThread(bool timer) {
-    nfs_perf::tuneThread(timer ? nfs_perf::ThreadRole::BACKGROUND_WORKER
-                                : nfs_perf::ThreadRole::GUEST_AUDIO,
-                         "NFSU2-Worker");
-}
 #include <haldx/runtime/hle/guest_threads.inc>
-#include "guest_files.inc"
+#include <haldx/runtime/hle/guest_files.inc>
 #include "guest_kernel.inc"
 #include "guest_input.inc"
 #include <haldx/runtime/hle/guest_audio.inc>
@@ -1385,6 +1382,7 @@ std::string connectGuestRuntime(const char* executable) {
         recomp_yield_hook=checkGuestProgress;
         memory=std::make_unique<GuestMemory>();
         hostGameRoot=std::string(executable); hostGameRoot=hostGameRoot.substr(0,hostGameRoot.find_last_of('/'));
+        configureNfsu2GameProfile(hostGameRoot);
         g_mem_base=reinterpret_cast<ptrdiff_t>(memory->base());
         haldx_diag_guest diagGuest{};
         diagGuest.struct_size=static_cast<uint32_t>(sizeof(diagGuest));

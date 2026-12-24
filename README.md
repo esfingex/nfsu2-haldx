@@ -276,11 +276,11 @@ interoperabilidad. Los parches de pcrecomp son genéricos y viven en
 
 ```
 src/cartridge.cpp   implementación del ABI de cartucho (común)
-runtime/            runtime invitado/HLE portable (sin código de plataforma;
-                    input_mapping común); headers compartidos como wrappers a
-                    ../haldx/runtime y ../haldx/port; el puente D3D9 → DXVK y
-                    el host SDL3 genérico viven en ../haldx (haldx::d3d9,
-                    haldx::sdl3_host)
+runtime/            runtime invitado/HLE portable + guest_profile.cpp
+                    (GameProfile estándar de haldx para NFSU2); headers
+                    compartidos como wrappers a ../haldx/runtime y
+                    ../haldx/port; el puente D3D9 → DXVK y el host SDL3
+                    genérico viven en ../haldx (haldx::d3d9, haldx::sdl3_host)
 linux/              fuentes exclusivas Linux: player, input_mapper SDL3,
                     glue de política NFSU2 sobre haldx::sdl3_host, audio SDL3,
                     overrides de escritorio

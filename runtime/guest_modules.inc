@@ -1,19 +1,9 @@
 // SPDX-License-Identifier: MIT
-// Game DLLs that run as lifted code next to SPEED2.EXE. server.dll is EA's LAN
-// game server: hosting a LAN race does LoadLibrary("server.dll") and calls its
-// StartServer/StopServer/IsServerRunning exports.
-//
-// Lifted code bakes absolute addresses, so each DLL is lifted (run_lift.py
-// --prefix) from a copy relocated to a fixed guest base (prepare_module.py) and
-// mapped here at that same base: the original file from the game folder, with
-// its base relocations applied for that base. The layout check below ties the
-// file to the generated code.
-struct GuestModuleSpec {const char* name;uint32_t base,preferredBase,imageSize;};
-constexpr GuestModuleSpec guestModuleSpecs[]={
-    {"server.dll",0x00a00000u,0x10000000u,0x58000u},  // between SPEED2.EXE (ends 0x932000) and the first heap arena
-};
+// Game DLLs that run as lifted code next to the main executable. Module specs
+// come from haldx::runtime::gameProfile().modules; each DLL is lifted from a
+// copy relocated to its fixed guest base and mapped here with base relocations.
 struct GuestModule {
-    const GuestModuleSpec* spec;uint32_t entry=0,references=0;
+    const haldx::runtime::GameModuleSpec* spec;uint32_t entry=0,references=0;
     std::map<std::string,uint32_t> exports;  // name or "#ordinal" -> VA
 };
 std::map<uint32_t,GuestModule> guestModules;  // by base (the HMODULE)
@@ -48,14 +38,14 @@ void applyRelocations(uint32_t base,uint32_t size,uint32_t rva,uint32_t bytes,in
 // Maps, relocates and binds the DLL, then runs DllMain(PROCESS_ATTACH). Returns the HMODULE or 0.
 uint32_t loadGuestModule(const std::string& name){
     if(auto* loaded=findGuestModule(name)){++loaded->references;return loaded->spec->base;}
-    const GuestModuleSpec* spec=nullptr;
-    for(auto& candidate:guestModuleSpecs)if(name==candidate.name)spec=&candidate;
+    const haldx::runtime::GameModuleSpec* spec=nullptr;
+    for(const auto& candidate:haldx::runtime::gameProfile().modules)if(name==candidate.name)spec=&candidate;
     if(!spec)return 0;
 #ifndef NFS_SERVER_DLL
     NFS_RUNTIME_LOG(ANDROID_LOG_WARN,"NFSU2","%s: this build has no lifted code for it",name.c_str());
     return 0;
 #endif
-    std::ifstream stream(gamePath(std::string("C:\\nfsu2\\")+name),std::ios::binary);
+    std::ifstream stream(gamePath(haldx::runtime::gameProfile().guest_root+"\\"+name),std::ios::binary);
     if(!stream){NFS_RUNTIME_LOG(ANDROID_LOG_WARN,"NFSU2","%s is missing from the game folder",name.c_str());return 0;}
     std::vector<unsigned char> file((std::istreambuf_iterator<char>(stream)),{});
     auto dos=fileStruct<pe_dos_header>(file,0);
@@ -64,7 +54,7 @@ uint32_t loadGuestModule(const std::string& name){
     if(nt.Signature!=0x4550||nt.FileHeader.Machine!=0x14c||opt.Magic!=0x10b||!(nt.FileHeader.Characteristics&0x2000))
         throw GuestStop(name+": expected an x86 PE32 DLL");
     uint32_t base=spec->base,size=opt.SizeOfImage,entry=base+opt.AddressOfEntryPoint;
-    if(opt.ImageBase!=spec->preferredBase||size!=spec->imageSize||!recomp_lookup(entry))
+    if(opt.ImageBase!=spec->preferred_base||size!=spec->image_size||!recomp_lookup(entry))
         throw GuestStop(name+": file layout does not match the lifted code (base "+hex(opt.ImageBase)+", size "+hex(size)+")");
     memory->commit(base,size);
     std::memset(ptr(base,size),0,size);
@@ -109,7 +99,7 @@ bool freeGuestModule(uint32_t handle){
     if(--module->references)return true;
     uint32_t entry=module->entry;
     callGuest(entry,{handle,0,0});  // DLL_PROCESS_DETACH
-    NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","%s unloaded",module->spec->name);
+    NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","%s unloaded",module->spec->name.c_str());
     guestModules.erase(handle);
     return true;
 }

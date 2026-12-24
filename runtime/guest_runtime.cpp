@@ -648,7 +648,12 @@ inline void syncPreTimestepPacing() {
     }
 }
 
-#include "guest_threads.inc"
+void guestTuneWorkerThread(bool timer) {
+    nfs_perf::tuneThread(timer ? nfs_perf::ThreadRole::BACKGROUND_WORKER
+                                : nfs_perf::ThreadRole::GUEST_AUDIO,
+                         "NFSU2-Worker");
+}
+#include <haldx/runtime/hle/guest_threads.inc>
 #include "guest_files.inc"
 #include "guest_kernel.inc"
 #include "guest_input.inc"

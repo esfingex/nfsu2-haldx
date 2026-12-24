@@ -517,7 +517,7 @@ void regSetValueExA(){
 }
 #include "guest_charset.inc"
 #include "guest_resources.inc"
-#include "guest_window.inc"
+#include <haldx/runtime/hle/guest_window.inc>
 #include "guest_format.inc"
 static constexpr uint32_t desktopWindow=0xf0000300;
 void desktopHandle(){ret(desktopWindow,0);}

@@ -126,7 +126,6 @@ if(NFSU2_WITH_RUNTIME)
     add_library(nfsu2_runtime STATIC
         runtime/guest_runtime.cpp
         runtime/performance_tuner.cpp
-        runtime/audio_watchdog.cpp
         runtime/overrides.c
         runtime/widescreen.c
         "${NFSU2_PLATFORM_DIR}/headless_stubs.cpp"
@@ -144,7 +143,7 @@ if(NFSU2_WITH_RUNTIME)
         -O2 -Wall -Wextra -Wno-unused-function -Wno-unused-parameter
         -Wno-missing-field-initializers
     )
-    target_link_libraries(nfsu2_runtime PUBLIC haldx::haldx m pthread ${CMAKE_DL_LIBS})
+    target_link_libraries(nfsu2_runtime PUBLIC haldx::haldx haldx::haldx_port m pthread ${CMAKE_DL_LIBS})
 
     target_include_directories(nfsu2_cartridge PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/runtime")
     if(NFSU2_GUEST_LINK_OPTIONS)
@@ -203,8 +202,7 @@ if(NFSU2_WITH_RUNTIME AND NFSU2_BUILD_PLAYER AND UNIX AND NOT APPLE)
             "${NFSU2_PLATFORM_DIR}/platform/overrides_linux.c"
             runtime/guest_runtime.cpp
             runtime/performance_tuner.cpp
-            runtime/audio_watchdog.cpp
-            runtime/overrides.c
+                runtime/overrides.c
             "${NFSU2_PLATFORM_DIR}/headless_stubs.cpp"
             "${NFSU2_PLATFORM_DIR}/adpf_stub.cpp"
             runtime/widescreen.c

@@ -17,6 +17,7 @@
 #include "performance_tuner.h"
 #include "nfs_widescreen.h"
 #include "audio_watchdog.h"
+#include "audio_mixer.h"
 #ifdef NFS_D3D9_BACKEND
 #include <haldx/player/d3d9_bridge.h>
 #endif
@@ -657,7 +658,7 @@ void guestTuneWorkerThread(bool timer) {
 #include "guest_files.inc"
 #include "guest_kernel.inc"
 #include "guest_input.inc"
-#include "guest_audio.inc"
+#include <haldx/runtime/hle/guest_audio.inc>
 #include "guest_network.inc"
 #include <haldx/runtime/hle/guest_win32_compat.inc>
 #include <haldx/runtime/hle/guest_win32_core.inc>

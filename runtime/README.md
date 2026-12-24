@@ -14,10 +14,12 @@ reference implementation (MIT) and adapted to build headless on Linux.
 - `guest_memory.h`, `guest_heap.h`, `frame_pacer.h`, `runtime_log.h`,
   `guest_bridge_arena.h`, `thunk_code_guard.h` and `audio_resampler.h` are
   compatibility wrappers to `../haldx/include/haldx/`.
-- `guest_win32_{compat,window,core,gdi,tapi,comm}.inc` and
-  `guest_threads.inc` moved to `../haldx/include/haldx/runtime/hle/`; the
-  cartridge still includes them textually and supplies
-  `guestTuneWorkerThread(bool)`.
+- `guest_win32_{compat,window,core,gdi,tapi,comm}.inc`,
+  `guest_threads.inc` and `guest_audio.inc` moved to
+  `../haldx/include/haldx/runtime/hle/`; the cartridge still includes them
+  textually and supplies `guestTuneWorkerThread(bool)`. `audio_watchdog.h` is
+  now a wrapper to `haldx/port/audio_watchdog.h` with a compatibility alias
+  namespace for the platform fragments.
 
 The lifted C itself lives in `../gen/` (gitignored). This directory is the
 runtime source that will be split into a generic `haldx` runtime and an

@@ -15,7 +15,7 @@ constexpr haldx::port::ConfigKey configKeys[] = {
     {"language", "NFSU2_LANGUAGE"},
     {"region", "NFSU2_REGION"},
     {"skip_movies", "NFSU2_SKIP_MOVIES"},
-    {"no_audio", "NFSU2_NO_AUDIO"},
+    {"no_audio", "HALDX_NO_AUDIO"},
     {"cull", "HALDX_CULL"},
     {"sampler_clamp", "HALDX_SAMPLER_CLAMP"},
     {"guest_backbuffer", "HALDX_GUEST_BACKBUFFER"},

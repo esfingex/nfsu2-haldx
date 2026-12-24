@@ -133,6 +133,26 @@ if ! $do_build; then
     do_install=false
 fi
 
+haldx_lift_dir="${HALD_X_LIFT_DIR:-}"
+if [[ -z $haldx_lift_dir ]]; then
+    if [[ -d "$haldx_prefix/share/haldx/tools/lift" ]]; then
+        haldx_lift_dir="$haldx_prefix/share/haldx/tools/lift"
+    elif [[ -d "$repo_root/../haldx/tools/lift" ]]; then
+        haldx_lift_dir="$repo_root/../haldx/tools/lift"
+    else
+        die "haldx lift tools not found (install haldx or set HALD_X_LIFT_DIR)"
+    fi
+fi
+haldx_patches_dir="${HALD_X_PATCHES_DIR:-}"
+if [[ -z $haldx_patches_dir ]]; then
+    if [[ -d "$haldx_prefix/share/haldx/patches/pcrecomp" ]]; then
+        haldx_patches_dir="$haldx_prefix/share/haldx/patches/pcrecomp"
+    elif [[ -d "$repo_root/../haldx/patches/pcrecomp" ]]; then
+        haldx_patches_dir="$repo_root/../haldx/patches/pcrecomp"
+    else
+        die "haldx pcrecomp patches not found (install haldx or set HALD_X_PATCHES_DIR)"
+    fi
+fi
 if [[ -z $game_root && -f nfsu2-player.conf ]]; then
     game_root="$(sed -n 's/^[[:space:]]*game_root[[:space:]]*=[[:space:]]*//p' nfsu2-player.conf |
         head -n 1 | sed 's/[[:space:]]*$//')"
@@ -191,19 +211,19 @@ prepare_pcrecomp() {
         die "pcrecomp at '$src' does not contain upstream commit 35548b8; use a full clone"
 
     local dest="$work_dir/pcrecomp-patched"
-    echo "[lift] applying NFSU2 patches to pcrecomp 35548b8 -> $dest"
+    echo "[lift] applying haldx pcrecomp patches to pcrecomp 35548b8 -> $dest"
     rm -rf "$dest"
     mkdir -p "$dest"
     git -C "$src" archive 35548b8 | tar -x -C "$dest"
     local patch_file
     local found_patch=false
-    for patch_file in patches/pcrecomp/*.patch; do
-        [[ -f $patch_file ]] || die "no patches found under patches/pcrecomp/"
+    for patch_file in "$haldx_patches_dir"/*.patch; do
+        [[ -f $patch_file ]] || die "no patches found under $haldx_patches_dir"
         found_patch=true
         patch --batch --forward -p1 -d "$dest" <"$patch_file" >/dev/null ||
             die "failed to apply $patch_file"
     done
-    $found_patch || die "no patches found under patches/pcrecomp/"
+    $found_patch || die "no patches found under $haldx_patches_dir"
     pcrecomp_ready "$dest" || die "patched pcrecomp at $dest is missing required features"
     pcrecomp_dir=$dest
 }
@@ -213,6 +233,8 @@ check_tools() {
     command -v sha256sum >/dev/null 2>&1 || die "sha256sum is required"
     PYTHONDONTWRITEBYTECODE=1 python3 -c 'import capstone, pefile' 2>/dev/null ||
         die "Python modules capstone and pefile are required: python3 -m pip install --user capstone pefile"
+    [[ -f "$haldx_lift_dir/haldx_lift.py" ]] ||
+        die "haldx lift driver not found at $haldx_lift_dir/haldx_lift.py"
     if $do_build; then
         command -v cmake >/dev/null 2>&1 || die "cmake is required"
         command -v clang >/dev/null 2>&1 || die "clang is required"
@@ -240,81 +262,15 @@ check_game() {
 }
 
 lift_game() {
-    mkdir -p "$work_dir"
-    local analysis="$work_dir/SPEED2.analysis.exe"
-
-    echo "[lift] normalizing SPEED2.EXE -> $analysis"
-    PYTHONDONTWRITEBYTECODE=1 python3 scripts/normalize_exe.py "$game_exe" "$analysis"
-    local actual
-    actual="$(sha256sum "$analysis" | awk '{print $1}')"
-    [[ $actual == "$analysis_sha256" ]] ||
-        die "unexpected normalized analysis hash $actual (expected $analysis_sha256)"
-
-    echo "[lift] scanning vtable and RTTI seeds"
-    PYTHONDONTWRITEBYTECODE=1 python3 "$pcrecomp_dir/tools/cpp/vtable_scan.py" \
-        "$analysis" --seeds "$work_dir/vtable_seeds.json"
-    PYTHONDONTWRITEBYTECODE=1 python3 "$pcrecomp_dir/tools/cpp/rtti.py" \
-        "$analysis" --seeds "$work_dir/rtti_seeds.json"
-    PYTHONDONTWRITEBYTECODE=1 python3 - "$work_dir/vtable_seeds.json" \
-        "$work_dir/rtti_seeds.json" "$work_dir/seeds_all.json" <<'PY'
-import json
-import sys
-
-items = []
-seen = set()
-for path in sys.argv[1:3]:
-    with open(path) as fh:
-        for item in json.load(fh):
-            addr = item.get("address") if isinstance(item, dict) else item
-            if addr is None:
-                addr = int(item, 0)
-            addr = int(addr, 0) if isinstance(addr, str) else int(addr)
-            if addr in seen:
-                continue
-            seen.add(addr)
-            if isinstance(item, dict):
-                items.append(item)
-            else:
-                items.append({"address": addr, "address_hex": f"0x{addr:08X}"})
-items.sort(key=lambda item: item["address"])
-with open(sys.argv[3], "w") as fh:
-    json.dump(items, fh, indent=1)
-print(f"[lift] {len(items)} unique seeds -> {sys.argv[3]}")
-PY
-
-    if $reuse_catalog && ! $force && [[ -f "$work_dir/catalog.json" ]]; then
-        echo "[lift] reusing $work_dir/catalog.json"
-    else
-        echo "[lift] cataloging functions (several minutes)..."
-        PCRECOMP="$pcrecomp_dir" PYTHONDONTWRITEBYTECODE=1 python3 scripts/run_lift.py \
-            catalog "$analysis" "$work_dir/seeds_all.json" "$work_dir/catalog.json"
+    local args=(--project "$repo_root" --game-root "$game_root"
+        --pcrecomp "$pcrecomp_dir" --work-dir "$work_dir" --gen-dir "$gen_dir")
+    if $reuse_catalog; then
+        args+=(--reuse-catalog)
     fi
-
-    if [[ -e $gen_dir ]] && [[ -n "$(ls -A "$gen_dir" 2>/dev/null || true)" ]] && ! $force; then
-        die "$gen_dir already exists; pass --force to regenerate it or choose another --gen-dir"
+    if $force; then
+        args+=(--force)
     fi
-    rm -rf "$gen_dir"
-    mkdir -p "$gen_dir"
-    echo "[lift] lifting functions -> $gen_dir"
-    PCRECOMP="$pcrecomp_dir" PYTHONDONTWRITEBYTECODE=1 python3 scripts/run_lift.py \
-        lift "$analysis" "$work_dir/catalog.json" "$gen_dir" --split 400
-
-    PYTHONDONTWRITEBYTECODE=1 python3 - "$gen_dir/lift_stats.json" <<'PY'
-import json
-import sys
-
-with open(sys.argv[1]) as fh:
-    stats = json.load(fh)
-print(
-    f"[lift] {stats.get('functions')} functions, {stats.get('files')} files, "
-    f"{stats.get('c_lines')} C lines, failures={stats.get('lift_failures')}"
-)
-if stats.get("lift_failures"):
-    sys.exit("lift failures reported in lift_stats.json")
-if not stats.get("functions"):
-    sys.exit("lift produced no functions")
-PY
-    [[ -f "$gen_dir/recomp_funcs.h" ]] || die "lift did not produce $gen_dir/recomp_funcs.h"
+    PYTHONDONTWRITEBYTECODE=1 python3 "$haldx_lift_dir/haldx_lift.py" "${args[@]}"
 }
 
 build_player() {
@@ -351,6 +307,8 @@ prepare_pcrecomp
 echo "[lift] pcrecomp: $pcrecomp_dir"
 
 if $check_only; then
+    PYTHONDONTWRITEBYTECODE=1 python3 "$haldx_lift_dir/haldx_lift.py" \
+        --project "$repo_root" --game-root "$game_root" --pcrecomp "$pcrecomp_dir" --check-only
     echo "[lift] check passed; game, tools and pcrecomp are ready"
     exit 0
 fi

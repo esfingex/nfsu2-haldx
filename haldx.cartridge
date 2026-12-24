@@ -3,4 +3,5 @@
 id = nfsu2
 name = Need for Speed: Underground 2
 version = 0.1.0
+executable = SPEED2.EXE
 library = build/bin/libnfsu2_cartridge.so

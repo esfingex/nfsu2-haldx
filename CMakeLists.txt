@@ -126,7 +126,6 @@ if(NFSU2_WITH_RUNTIME)
     add_library(nfsu2_runtime STATIC
         runtime/guest_runtime.cpp
         runtime/guest_profile.cpp
-        runtime/performance_tuner.cpp
         runtime/overrides.c
         runtime/widescreen.c
         "${NFSU2_PLATFORM_DIR}/headless_stubs.cpp"
@@ -203,8 +202,7 @@ if(NFSU2_WITH_RUNTIME AND NFSU2_BUILD_PLAYER AND UNIX AND NOT APPLE)
             "${NFSU2_PLATFORM_DIR}/platform/overrides_linux.c"
             runtime/guest_runtime.cpp
             runtime/guest_profile.cpp
-            runtime/performance_tuner.cpp
-            runtime/overrides.c
+                runtime/overrides.c
             "${NFSU2_PLATFORM_DIR}/headless_stubs.cpp"
             "${NFSU2_PLATFORM_DIR}/adpf_stub.cpp"
             runtime/widescreen.c

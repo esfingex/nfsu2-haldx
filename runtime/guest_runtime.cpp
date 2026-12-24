@@ -653,7 +653,8 @@ inline void syncPreTimestepPacing() {
 
 #include <haldx/runtime/hle/guest_threads.inc>
 #include <haldx/runtime/hle/guest_files.inc>
-#include "guest_kernel.inc"
+#include <haldx/runtime/hle/guest_kernel.inc>
+#include "guest_registry.inc"
 #include "guest_input.inc"
 #include <haldx/runtime/hle/guest_audio.inc>
 #include "guest_network.inc"
@@ -937,7 +938,7 @@ uint32_t callGuest(uint32_t va, const uint32_t* args, size_t count, uint32_t cle
         uint32_t result=g_eax; saved.load(); return result;
     } catch (...) { saved.load(); throw; }
 }
-#include "guest_modules.inc"
+#include <haldx/runtime/hle/guest_modules.inc>
 void testLiftedCopy() {
     uint32_t source=allocate(128), dest=allocate(128);
     for (unsigned i=0;i<128;++i) static_cast<unsigned char*>(ptr(source,128))[i]=static_cast<unsigned char>(i^0xa5);

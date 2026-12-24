@@ -22,9 +22,11 @@ reference implementation (MIT) and adapted to build headless on Linux.
   `guest_audio.inc`, `guest_files.inc`, `guest_charset.inc`,
   `guest_format.inc`, `guest_resources.inc` and `guest_dinput_feedback.inc`
   moved to `../haldx/include/haldx/runtime/hle/`; the cartridge includes them
-  textually after global haldx headers. `audio_watchdog.h` is a wrapper to
-  `haldx/port/audio_watchdog.h` with a compatibility alias namespace for the
-  platform fragments.
+  textually after global haldx headers. `audio_watchdog.h` and
+  `performance_tuner.h` are wrappers to `../haldx/include/haldx/port/` with
+  compatibility alias namespaces for the platform fragments.
+- `guest_registry.inc`: HLE de registro específico de NFSU2 (claves, defaults
+  y persistencia), separado de `guest_kernel.inc` genérico.
 
 The lifted C itself lives in `../gen/` (gitignored). This directory is the
 runtime source that will be split into a generic `haldx` runtime and an

@@ -129,6 +129,9 @@ resolver este proyecto sin pasar una ruta fija a la biblioteca:
 ```
 
 `scripts/check.sh` usa `--project "$PWD"` después de compilar el cartucho.
+Este camino (`haldx-console`) es el host headless/contrato de cartucho: sirve
+para verificar la carga y el ciclo `init`/`tick`/`shutdown`, pero **para jugar
+con ventana y DXVK se usa `nfsu2-player`** (ver siguiente sección).
 
 ## Ejecutar
 
@@ -137,9 +140,13 @@ El player lee `nfsu2-player.conf`. La primera vez, copia el ejemplo y rellena
 
 ```bash
 cp nfsu2-player.conf.example nfsu2-player.conf
+# Con nfsu2-player.conf ya configurado (game_root):
 LD_LIBRARY_PATH="$PWD/build/bin" ./build/bin/nfsu2-player
 # o pasando el ejecutable directamente:
 ./build/bin/nfsu2-player "/ruta/al/juego/SPEED2.EXE"
+
+# Si lo instalaste con scripts/lift_game.sh / install.sh:
+~/.local/share/nfsu2-haldx/bin/nfsu2-player
 ```
 
 `LD_LIBRARY_PATH` debe incluir `build/bin` para que el runtime encuentre

@@ -17,9 +17,10 @@ recorded gate or evidence in `docs/`; known gaps stay unchecked.
 - [x] Boot the guest entry point through the portable runtime
       (`connectGuestRuntime()`).
 - [x] Registry and file HLE, with the Win32 modules the game imports.
-- [x] D3D9 calls served by the D3D9 → DXVK Native bridge in the Linux player
-      (`runtime/d3d9/`). The cartridge alone stays headless and stops at the
-      D3D9 boundary.
+- [x] D3D9 calls served by the generic D3D9 → DXVK Native bridge
+      (`haldx::d3d9` in `../haldx`). The cartridge alone stays headless and
+      stops at the D3D9 boundary; the interactive cartridge entry point runs
+      the full SDL3+DXVK player through `haldx <path>`.
 - [x] Interactive loop in the player: the guest runs on a worker thread while
       the SDL3 host loop runs on the main thread.
 - [ ] Cartridge `init` still calls `connectGuestRuntime()` synchronously; the
@@ -30,14 +31,18 @@ recorded gate or evidence in `docs/`; known gaps stay unchecked.
 - [x] Already shared through `haldx::port`: config loader, PCM mixer, SDL3
       audio output, `keymap`/`padmap` remap parser and the AntiMicroX profile
       reader.
+- [x] Generic lift driver + pcrecomp patches moved to `haldx`
+      (`tools/lift/`, `patches/pcrecomp/`).
+- [x] Generic D3D9 → DXVK bridge, DXVK window helper and Linux D3D9 platform
+      hooks moved to `haldx::d3d9`.
 - [ ] Move generic memory/PE/dispatch/kernel32/user32 HLE to `haldx` (extraction map: `docs/ARCHITECTURE.md`).
 - [ ] Keep NFSU2 patches, widescreen and Extra Options in the cartridge.
 - [ ] Define the `GameProfile` boundary between console and cartridge.
 
 ## v0.3 — Graphics, audio, input
 
-- [x] D3D9 → DXVK Native backend (today inside the cartridge's player; moving
-      it to `haldx` belongs to v0.2b).
+- [x] D3D9 → DXVK Native backend as generic `haldx::d3d9`; cartridge profile
+      values (retained depth descriptor, env config) are injected locally.
 - [x] Desktop audio: `PcmMixer` output through SDL3.
 - [ ] AAudio backend (Android).
 - [x] DirectInput delivery over the SDL3 host for driving and menus: keyboard

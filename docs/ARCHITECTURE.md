@@ -6,15 +6,16 @@
 haldx (console)                      nfsu2-haldx (this repo)
 ─────────────────                    ───────────────────────
 libhaldx + C ABI        <── link ──  libnfsu2_cartridge.so
-runtime / HLE / gfx                  init / tick / shutdown
-generic platform                     NFSU2 hooks + config
+generic platform                     init / tick / shutdown + haldx_cartridge_run
+D3D9 → DXVK (haldx::d3d9)            NFSU2 runtime / HLE / hooks + config
                                      gen/  (lifted C, gitignored)
                                      work/ (lift artifacts, gitignored)
 ```
 
 ## What belongs here
 
-- `src/cartridge.cpp` — the haldx cartridge ABI.
+- `src/cartridge.cpp` — the haldx cartridge ABI (headless descriptor plus the
+  optional `haldx_cartridge_run` interactive entry point).
 - `gen/` — C lifted from `SPEED2.EXE` by `pcrecomp` (27.742 functions,
   ~9M lines). Local only, never committed.
 - `work/` — analysis EXE, catalog, seeds and lift logs. Local only.
@@ -48,10 +49,13 @@ generated payload.
 
 ## Transversal extraction
 
-The reusable pieces currently living in this repo (guest memory/PE/dispatch,
-Win32 HLE, D3D9 bridge, SDL3 host kit, test harness) and the order to move them
-to `haldx` behind a `GameProfile` seam are tracked in
-`docs/ARCHITECTURE.md`.
+The reusable pieces still living in this repo (guest memory/PE/dispatch, Win32
+HLE, SDL3 host kit, test harness) and the order to move them to `haldx` behind
+a `GameProfile` seam are tracked in `docs/ARCHITECTURE.md`. The
+generic D3D9 → DXVK Native bridge, DXVK window helper and Linux D3D9 platform
+hooks already live in `haldx` as `haldx::d3d9`; the cartridge injects its
+game-specific profile values (for example the retained depth descriptor
+address).
 
 
 ## Separación de plataformas
@@ -69,6 +73,7 @@ plataforma ni macros `__ANDROID__`. Las fuentes de plataforma viven en dos
 build cableado en esta pass; Android queda aislado en `android/` y no se compila
 en Linux). Los fragmentos HLE acoplados al runtime se incluyen desde
 `linux/platform/*.inc` o `android/platform/*.inc` según la plataforma; los
-hooks D3D9 se declaran en `runtime/d3d9/d3d9_platform.h`. El modelo de remapeo
-de input (`runtime/input_mapping.{h,cpp}`) es común y testeable; las interfaces
+hooks D3D9 se declaran en `include/haldx/player/d3d9_platform.h` dentro de
+`haldx` (`haldx::d3d9`). El modelo de remapeo de input
+(`runtime/input_mapping.{h,cpp}`) es común y testeable; las interfaces
 gráficas son específicas de cada plataforma.

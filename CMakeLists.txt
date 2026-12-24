@@ -146,9 +146,7 @@ if(NFSU2_WITH_RUNTIME)
     )
     target_link_libraries(nfsu2_runtime PUBLIC haldx::haldx m pthread ${CMAKE_DL_LIBS})
 
-    target_compile_definitions(nfsu2_cartridge PRIVATE NFSU2_WITH_RUNTIME=1)
     target_include_directories(nfsu2_cartridge PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/runtime")
-    target_link_libraries(nfsu2_cartridge PRIVATE nfsu2_runtime $<TARGET_OBJECTS:nfsu2_guest>)
     if(NFSU2_GUEST_LINK_OPTIONS)
         target_link_options(nfsu2_cartridge PRIVATE ${NFSU2_GUEST_LINK_OPTIONS})
     endif()
@@ -198,15 +196,11 @@ if(NFSU2_WITH_RUNTIME AND NFSU2_BUILD_PLAYER AND UNIX AND NOT APPLE)
         target_link_directories(nfsu2-input PRIVATE ${SDL3_LIBRARY_DIRS})
         target_link_libraries(nfsu2-input PRIVATE ${SDL3_LIBRARIES})
 
-        add_executable(nfsu2-player
-            "${NFSU2_PLATFORM_DIR}/player/main.cpp"
+        add_library(nfsu2_player_core OBJECT
             "${NFSU2_PLATFORM_DIR}/player/player_config.cpp"
             "${NFSU2_PLATFORM_DIR}/sdl3_host.cpp"
             "${NFSU2_PLATFORM_DIR}/sdl_audio.cpp"
-            "${NFSU2_PLATFORM_DIR}/dxvk_window.cpp"
-            "${NFSU2_PLATFORM_DIR}/platform/d3d9_platform.cpp"
             "${NFSU2_PLATFORM_DIR}/platform/overrides_linux.c"
-            runtime/d3d9/d3d9_bridge.cpp
             runtime/guest_runtime.cpp
             runtime/performance_tuner.cpp
             runtime/audio_watchdog.cpp
@@ -214,11 +208,9 @@ if(NFSU2_WITH_RUNTIME AND NFSU2_BUILD_PLAYER AND UNIX AND NOT APPLE)
             "${NFSU2_PLATFORM_DIR}/headless_stubs.cpp"
             "${NFSU2_PLATFORM_DIR}/adpf_stub.cpp"
             runtime/widescreen.c
-            $<TARGET_OBJECTS:nfsu2_guest>
         )
-        target_include_directories(nfsu2-player PRIVATE
+        target_include_directories(nfsu2_player_core PRIVATE
             "${CMAKE_CURRENT_SOURCE_DIR}/runtime"
-            "${CMAKE_CURRENT_SOURCE_DIR}/runtime/d3d9"
             ${NFSU2_PLATFORM_INCLUDE_DIRS}
             "${DXVK_NATIVE_ROOT}/usr/include/dxvk"
             "${NFSU2_PCRECOMP}/runtime/recomp32"
@@ -226,18 +218,36 @@ if(NFSU2_WITH_RUNTIME AND NFSU2_BUILD_PLAYER AND UNIX AND NOT APPLE)
             "${NFSU2_GEN_DIR}"
             ${SDL3_INCLUDE_DIRS}
         )
-        target_compile_definitions(nfsu2-player PRIVATE
+        target_compile_definitions(nfsu2_player_core PRIVATE
             NFS_D3D9_BACKEND=1
             RECOMP_STRICT_ICALL
             RECOMP_X87_WINDOW
         )
-        target_compile_options(nfsu2-player PRIVATE
+        target_compile_options(nfsu2_player_core PRIVATE
             -O2 -Wall -Wextra -Wno-unused-function -Wno-unused-parameter
             -Wno-missing-field-initializers -Wno-unused-variable -Wno-sign-compare
+        )
+        target_link_directories(nfsu2_player_core PRIVATE ${SDL3_LIBRARY_DIRS})
+        target_link_libraries(nfsu2_player_core PUBLIC haldx::haldx_port_sdl haldx::d3d9)
+
+        add_executable(nfsu2-player
+            "${NFSU2_PLATFORM_DIR}/player/main.cpp"
+            $<TARGET_OBJECTS:nfsu2_player_core>
+            $<TARGET_OBJECTS:nfsu2_guest>
+        )
+        target_include_directories(nfsu2-player PRIVATE
+            "${CMAKE_CURRENT_SOURCE_DIR}/runtime"
+            ${NFSU2_PLATFORM_INCLUDE_DIRS}
+            "${DXVK_NATIVE_ROOT}/usr/include/dxvk"
+            "${NFSU2_PCRECOMP}/runtime/recomp32"
+            "${NFSU2_PCRECOMP}/runtime/win32hle"
+            "${NFSU2_GEN_DIR}"
+            ${SDL3_INCLUDE_DIRS}
         )
         target_link_directories(nfsu2-player PRIVATE ${SDL3_LIBRARY_DIRS})
         target_link_libraries(nfsu2-player PRIVATE
             haldx::haldx_port_sdl
+            haldx::d3d9
             ${SDL3_LIBRARIES}
             "${DXVK_D3D9_LIB}"
             m pthread ${CMAKE_DL_LIBS}
@@ -257,8 +267,47 @@ if(NFSU2_WITH_RUNTIME AND NFSU2_BUILD_PLAYER AND UNIX AND NOT APPLE)
                     "${CMAKE_CURRENT_SOURCE_DIR}/nfsu2-player.conf"
                     "$<TARGET_FILE_DIR:nfsu2-player>/nfsu2-player.conf")
         endif()
-        message(STATUS "nfsu2-haldx: nfsu2-player enabled with DXVK ${DXVK_D3D9_LIB}")
+
+        # The cartridge itself exposes the same interactive player entry point
+        # so `haldx <cartridge>` can run the full game without a separate
+        # nfsu2-player executable. The generic D3D9/DXVK/SDL layers come from
+        # haldx; only NFSU2 runtime/hooks/config live here.
+        if(NFSU2_WITH_RUNTIME)
+            target_sources(nfsu2_cartridge PRIVATE
+                $<TARGET_OBJECTS:nfsu2_player_core>
+                $<TARGET_OBJECTS:nfsu2_guest>
+            )
+            target_compile_definitions(nfsu2_cartridge PRIVATE
+                NFSU2_WITH_RUNTIME=1
+                NFSU2_INTERACTIVE_CARTRIDGE=1
+            )
+            target_link_directories(nfsu2_cartridge PRIVATE ${SDL3_LIBRARY_DIRS})
+            target_link_libraries(nfsu2_cartridge PRIVATE
+                haldx::haldx_port_sdl
+                haldx::d3d9
+                ${SDL3_LIBRARIES}
+                "${DXVK_D3D9_LIB}"
+                m pthread ${CMAKE_DL_LIBS}
+            )
+            if(NFSU2_GUEST_LINK_OPTIONS)
+                target_link_options(nfsu2_cartridge PRIVATE ${NFSU2_GUEST_LINK_OPTIONS})
+            endif()
+            set_target_properties(nfsu2_cartridge PROPERTIES
+                BUILD_RPATH "${DXVK_NATIVE_ROOT}/usr/lib"
+                INSTALL_RPATH "$ORIGIN/dxvk;$ORIGIN"
+            )
+        endif()
+        message(STATUS "nfsu2-haldx: nfsu2-player and interactive cartridge enabled with DXVK ${DXVK_D3D9_LIB}")
     endif()
+endif()
+
+if(NFSU2_WITH_RUNTIME AND NOT TARGET nfsu2_player_core)
+    target_compile_definitions(nfsu2_cartridge PRIVATE NFSU2_WITH_RUNTIME=1)
+    target_link_libraries(nfsu2_cartridge PRIVATE nfsu2_runtime $<TARGET_OBJECTS:nfsu2_guest>)
+endif()
+if(NFSU2_WITH_RUNTIME AND TARGET nfsu2_player_core AND NOT NFSU2_BUILD_PLAYER)
+    target_compile_definitions(nfsu2_cartridge PRIVATE NFSU2_WITH_RUNTIME=1)
+    target_link_libraries(nfsu2_cartridge PRIVATE nfsu2_runtime $<TARGET_OBJECTS:nfsu2_guest>)
 endif()
 
 enable_testing()

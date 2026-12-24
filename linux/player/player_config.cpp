@@ -4,6 +4,9 @@
 #include "player_config.h"
 
 #include <haldx/port/config.h>
+#include "guest_runtime.h"
+
+#include <cstdlib>
 
 namespace {
 
@@ -13,11 +16,12 @@ constexpr haldx::port::ConfigKey configKeys[] = {
     {"region", "NFSU2_REGION"},
     {"skip_movies", "NFSU2_SKIP_MOVIES"},
     {"no_audio", "NFSU2_NO_AUDIO"},
-    {"no_cull", "NFSU2_NO_CULL"},
-    {"guest_backbuffer", "NFSU2_GUEST_BACKBUFFER"},
-    {"cpu_textures", "NFSU2_CPU_TEXTURES"},
-    {"backbuffers", "NFSU2_BACKBUFFERS"},
-    {"renderer", "NFSU2_RENDERER"},
+    {"cull", "HALDX_CULL"},
+    {"sampler_clamp", "HALDX_SAMPLER_CLAMP"},
+    {"guest_backbuffer", "HALDX_GUEST_BACKBUFFER"},
+    {"cpu_textures", "HALDX_CPU_TEXTURES"},
+    {"backbuffers", "HALDX_BACKBUFFERS"},
+    {"renderer", "HALDX_RENDERER"},
     {"stall_ms", "NFSU2_STALL_MS"},
     {"type_name", "NFSU2_TYPE_NAME"},
     {"synthetic_keys", "NFSU2_SYNTHETIC_KEYS"},
@@ -53,4 +57,12 @@ std::string nfsu2_apply_player_config(const char* argv0) {
     return haldx::port::applyConfig(argv0, configKeys,
                                     sizeof(configKeys) / sizeof(configKeys[0]),
                                     options);
+}
+
+std::string nfsu2_prepare_player_environment(const char* argv0) {
+    std::string path = nfsu2_apply_player_config(argv0);
+    if (const char* language = std::getenv("NFSU2_LANGUAGE")) {
+        setGuestLanguage(language);
+    }
+    return path;
 }

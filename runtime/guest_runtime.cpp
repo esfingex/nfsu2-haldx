@@ -17,7 +17,7 @@
 #include "nfs_widescreen.h"
 #include "audio_watchdog.h"
 #ifdef NFS_D3D9_BACKEND
-#include "d3d9_bridge.h"
+#include <haldx/player/d3d9_bridge.h>
 #endif
 #include <array>
 #include <vector>
@@ -1378,6 +1378,10 @@ std::string connectGuestRuntime(const char* executable) {
         d3dBridgeArena=std::make_unique<GuestBridgeArena>(*memory,std::initializer_list<std::pair<uint32_t,uint32_t>>{{0x1f000000u,0x01000000u},{0x21004000u,0x00ffc000u}});
 #endif
         configureD3D9Bridge(memory->base(),allocateD3DGuest,freeD3DGuest);
+        setD3D9ProgressCallback(checkGuestProgress);
+        // NFSU2 copies the initial depth surface from 0x870854 into 0x86e774
+        // and releases both on Reset without an extra AddRef.
+        setD3D9RetainedDepthDescriptor(0x870854);
 #endif
         loadImage(executable);
         // The North American v1.2 executable stores its territory in .bss at

@@ -6,8 +6,10 @@ Este proyecto **no es la consola**. Es el cartucho: el pegamento específico del
 juego y el C liftado desde `SPEED2.EXE`. `haldx` aporta el ABI C, el cargador de
 cartuchos y los servicios base que ya están compartidos (`haldx::port`:
 configuración, mezclador PCM, audio SDL3, remapeo de teclas). El runtime
-invitado, el HLE de Win32, el puente D3D9 y el player Linux viven todavía en
-este repositorio; el HLE genérico está pendiente de separarse hacia `haldx`.
+invitado, el HLE de Win32 y el host SDL3 del player viven todavía en este
+repositorio; el puente D3D9 → DXVK genérico (`haldx::d3d9`) y el helper de
+ventana DXVK ya están en `haldx`. El HLE genérico está pendiente de separarse
+hacia `haldx`.
 
 > Estado: **runtime activo**. El cartucho compila el C liftado junto con un
 > runtime de invitado propio (HLE Win32 incluido). Con el player Linux (SDL3 +
@@ -35,9 +37,10 @@ este repositorio; el HLE genérico está pendiente de separarse hacia `haldx`.
 - Los archivos del juego en una carpeta propia (no se incluyen aquí).
 - CMake ≥ 3.22 y un compilador C++20. La herramienta validada es clang: un
   build con GCC congela el juego en las intros (CMake lo avisa al configurar).
-- `pcrecomp` en commit `35548b8` con los 14 parches de `patches/pcrecomp/`
-  (el script de lifting los aplica solo si partes de un checkout limpio de
-  upstream; también sirve un checkout ya parcheado).
+- `pcrecomp` en commit `35548b8`; los 14 parches viven en
+  `../haldx/patches/pcrecomp/` y `scripts/lift_game.sh` los aplica solo si
+  partes de un checkout limpio de upstream (también sirve un checkout ya
+  parcheado).
 - Python 3 con `capstone` y `pefile` (`python3 -m pip install --user capstone pefile`).
 - SDL3 de desarrollo (pkg-config `sdl3`) y el paquete DXVK Native
   (`dxvk-native-3.1.1-steamrt-sniper.tar.gz`).
@@ -46,7 +49,12 @@ este repositorio; el HLE genérico está pendiente de separarse hacia `haldx`.
 ## Build
 
 ```bash
-# 1. Instala la consola una vez
+# 1. Compila e instala haldx con el puente D3D9 genérico (una vez).
+#    -DHALD_X_DXVK_INCLUDE_DIR apunta a los headers de DXVK Native.
+cmake -S ../haldx -B ../haldx/build/release \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DHALD_X_DXVK_INCLUDE_DIR="$PWD/work/dxvk-native/usr/include/dxvk"
+cmake --build ../haldx/build/release --parallel
 cmake --install ../haldx/build/release --prefix ../haldx-install
 
 # 2. Compila el cartucho y el player (la primera vez compila también el lift)
@@ -120,29 +128,53 @@ tabla de hooks y el runtime están fijados a esa build v1.3.
 
 ### Cargar el proyecto como cartucho en haldx
 
-El repo incluye `haldx.cartridge` en la raíz, así que el host genérico puede
-resolver este proyecto sin pasar una ruta fija a la biblioteca:
+El repo incluye `haldx.cartridge` en la raíz (`id = nfsu2`, `executable =
+SPEED2.EXE`, `library = build/bin/libnfsu2_cartridge.so`). El ejecutable
+principal es `haldx`: acepta un ejecutable de juego, un directorio de
+proyecto, el manifiesto o la biblioteca compartida. Si el cartucho exporta la
+entrada interactiva `haldx_cartridge_run`, `haldx` corre el juego completo con
+ventana y DXVK (el mismo host SDL3 que `nfsu2-player`); si no, cae al ciclo
+headless.
 
 ```bash
+# 1. Pasando la biblioteca o el directorio del proyecto (con nfsu2-player.conf
+#    en el directorio actual, o NFSU2_GAME_ROOT en el entorno):
+LD_LIBRARY_PATH="$PWD/build/bin" ../haldx-install/bin/haldx build/bin/libnfsu2_cartridge.so
+LD_LIBRARY_PATH="$PWD/build/bin" ../haldx-install/bin/haldx --project . \
+  --game-root "/ruta/Need for Speed Underground 2"
+
+# 2. Pasando el ejecutable del juego: haldx resuelve el proyecto por el campo
+#    executable del manifiesto y usa su carpeta como game_root.
+HALDX_CARTRIDGE_PATH="$PWD" LD_LIBRARY_PATH="$PWD/build/bin" \
+  ../haldx-install/bin/haldx "/ruta/Need for Speed Underground 2/SPEED2.EXE"
+
+# 3. Host explícitamente headless (contrato de cartucho, sin ventana):
 ../haldx/build/dev/bin/haldx-console --project . \
   --game-root "/ruta/Need for Speed Underground 2" --ticks 3
 ```
 
-`scripts/check.sh` usa `--project "$PWD"` después de compilar el cartucho.
-Este camino (`haldx-console`) es el host headless/contrato de cartucho: sirve
-para verificar la carga y el ciclo `init`/`tick`/`shutdown`, pero **para jugar
-con ventana y DXVK se usa `nfsu2-player`** (ver siguiente sección).
+`scripts/check.sh` usa `haldx-console --project "$PWD"` después de compilar
+el cartucho: ejecuta el CRT real, crea los hilos invitados, hace HLE de
+registro y ficheros, y se detiene en el límite de D3D9 (`HLE pending:
+d3d9.dll!Direct3DCreate9`). Ese camino sigue siendo el gate headless; el
+camino gráfico es `haldx` (o el wrapper compatible `nfsu2-player`).
 
 ## Ejecutar
 
-El player lee `nfsu2-player.conf`. La primera vez, copia el ejemplo y rellena
-`game_root` (y `language`, si el juego no está en inglés):
+`haldx` y el wrapper `nfsu2-player` leen `nfsu2-player.conf` (o
+`NFSU2_CONFIG`). La primera vez, copia el ejemplo y rellena `game_root` (y
+`language`, si el juego no está en inglés):
 
 ```bash
 cp nfsu2-player.conf.example nfsu2-player.conf
-# Con nfsu2-player.conf ya configurado (game_root):
+# Camino principal: haldx (interactivo si el cartucho exporta haldx_cartridge_run)
+LD_LIBRARY_PATH="$PWD/build/bin" ../haldx-install/bin/haldx build/bin/libnfsu2_cartridge.so
+# o con el ejecutable del juego:
+HALDX_CARTRIDGE_PATH="$PWD" LD_LIBRARY_PATH="$PWD/build/bin" \
+  ../haldx-install/bin/haldx "/ruta/al/juego/SPEED2.EXE"
+
+# Wrapper compatible que sigue usando el mismo player embebido:
 LD_LIBRARY_PATH="$PWD/build/bin" ./build/bin/nfsu2-player
-# o pasando el ejecutable directamente:
 ./build/bin/nfsu2-player "/ruta/al/juego/SPEED2.EXE"
 
 # Si lo instalaste con scripts/lift_game.sh / install.sh:
@@ -151,22 +183,8 @@ LD_LIBRARY_PATH="$PWD/build/bin" ./build/bin/nfsu2-player
 
 `LD_LIBRARY_PATH` debe incluir `build/bin` para que el runtime encuentre
 `libgraphics_cache.so`; sin él, el player usa la vía de audio en C++ puro
-(correcta, pero más lenta).
-
-Sin ventana también se puede arrancar el invitado desde `haldx-console`. El
-cartucho ejecuta el CRT real, crea los hilos invitados, hace HLE de registro y
-ficheros, y se detiene en el límite de D3D9 (`HLE pending:
-d3d9.dll!Direct3DCreate9`), porque el puente D3D9 solo se compila en el
-player:
-
-```bash
-export NFSU2_GAME_ROOT="/ruta/a/Need for Speed Underground 2"
-../haldx/build/release/bin/haldx-console \
-  --cartridge build/bin/libnfsu2_cartridge.so \
-  --ticks 3
-```
-
-Sin `NFSU2_GAME_ROOT`, el cartucho lo avisa y corre como stub.
+(correcta, pero más lenta). Sin `game_root`/`NFSU2_GAME_ROOT` ni
+`--game-root`, el cartucho avisa y corre como stub.
 
 ### Juego original bajo Wine (oráculo de QA)
 
@@ -243,19 +261,21 @@ Los tres están en `.gitignore`. No hay assets, ejecutables ni código derivado
 en el repositorio. `scripts/lift_game.sh` genera `gen/` desde la copia del
 usuario; `scripts/prepare_gen.sh --copy <ruta-al-lift>` sirve para traer un
 lift ya producido y `scripts/prepare_dxvk.sh <dxvk-native.tar.gz> [dest]`
-extrae DXVK Native. Los parches de pcrecomp y la configuración del lift
-(`config/hooks.txt`, `config/overrides.txt`, `config/exclude.txt`) sí están
-versionados: no contienen código del juego, solo direcciones/parámetros de
-interoperabilidad.
+extrae DXVK Native. La configuración del lift (`config/hooks.txt`,
+`config/overrides.txt`, `config/exclude.txt`) y `lift.conf` están versionados:
+no contienen código del juego, solo direcciones/parámetros de
+interoperabilidad. Los parches de pcrecomp son genéricos y viven en
+`../haldx/patches/pcrecomp/`.
 
 ## Estructura
 
 ```
 src/cartridge.cpp   implementación del ABI de cartucho (común)
-runtime/            runtime invitado/HLE portable + puente D3D9 común
-                    (sin código de plataforma; input_mapping común)
+runtime/            runtime invitado/HLE portable (sin código de plataforma;
+                    input_mapping común); el puente D3D9 → DXVK genérico vive
+                    en ../haldx (haldx::d3d9)
 linux/              fuentes exclusivas Linux: player, input_mapper SDL3,
-                    host SDL3, audio SDL3, DXVK Native, hooks de plataforma
+                    host SDL3, audio SDL3, overrides de escritorio
 android/            fuentes exclusivas Android aisladas (AAudio, JNI, DXVK
                     Android, overrides, hooks de plataforma); no se compilan
                     en el build Linux
@@ -264,10 +284,10 @@ hooks/              parches por juego — futuro
 gen/                C liftado (gitignored)
 work/               artefactos del lift y dependencias locales (gitignored)
 docs/               arquitectura, contrato, roadmap y planificación
-patches/pcrecomp/   parches del lifter sobre pcrecomp 35548b8
-scripts/            lift_game.sh (juego -> Linux), check.sh, qa_static.sh,
-                    run_lift.py, normalize_exe.py, test_funcional.sh,
-                    prepare_gen.sh, prepare_dxvk.sh, install.sh
+scripts/            lift_game.sh (juego -> Linux; usa el driver de lift y los
+                    parches de ../haldx), check.sh, qa_static.sh,
+                    test_funcional.sh, prepare_gen.sh, prepare_dxvk.sh,
+                    install.sh
 tests/              test DIK, input_mapping (ctest) y escenarios funcionales
 ```
 

@@ -12,9 +12,9 @@
 #include <SDL.h>
 #include <SDL_vulkan.h>
 
-#include "d3d9_bridge.h"
+#include <haldx/player/d3d9_bridge.h>
 #include "guest_runtime.h"
-#include "anative_window.h"
+#include <haldx/player/anative_window.h>
 
 namespace {
 

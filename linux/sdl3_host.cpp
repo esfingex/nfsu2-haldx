@@ -21,12 +21,12 @@
 
 #include <SDL3/SDL.h>
 
-#include "d3d9_bridge.h"
+#include <haldx/player/d3d9_bridge.h>
 #include "guest_runtime.h"
 #include "guest_dik.h"
 #include <haldx/port/input_remap.h>
 #include <haldx/port/antimicrox.h>
-#include "anative_window.h"
+#include <haldx/player/anative_window.h>
 
 namespace {
 

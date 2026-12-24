@@ -12,3 +12,7 @@
 // Applies the first configuration file found to the process environment.
 // Returns the path that was read, or an empty string when no file exists.
 std::string nfsu2_apply_player_config(const char* argv0);
+
+// Applies the config and then the language env override. Safe to call from
+// both nfsu2-player and the haldx interactive cartridge entry point.
+std::string nfsu2_prepare_player_environment(const char* argv0);

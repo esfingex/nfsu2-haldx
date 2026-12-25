@@ -28,6 +28,7 @@ cartridge="build/bin/libnfsu2_cartridge.so"
     exit 1
 }
 
+export NFSU2_MODS_DIR="${NFSU2_MODS_DIR:-$repo_root/mods}"
 export LD_LIBRARY_PATH="$repo_root/build/bin:$repo_root/work/dxvk-native/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
 if [[ $# -gt 0 && -f $1 ]]; then

@@ -16,6 +16,7 @@
 #include "thunk_code_guard.h"
 #include "performance_tuner.h"
 #include "guest_profile.h"
+#include "mods.h"
 #include "nfs_widescreen.h"
 #include "audio_watchdog.h"
 #include "audio_mixer.h"
@@ -1384,6 +1385,7 @@ std::string connectGuestRuntime(const char* executable) {
         memory=std::make_unique<GuestMemory>();
         hostGameRoot=std::string(executable); hostGameRoot=hostGameRoot.substr(0,hostGameRoot.find_last_of('/'));
         configureNfsu2GameProfile(hostGameRoot);
+        nfsu2::modsInit(hostGameRoot);
         g_mem_base=reinterpret_cast<ptrdiff_t>(memory->base());
         haldx_diag_guest diagGuest{};
         diagGuest.struct_size=static_cast<uint32_t>(sizeof(diagGuest));
@@ -1545,6 +1547,7 @@ std::string connectGuestRuntime(const char* executable) {
         NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Entering actual lifted CRT entry %08x",entry);
         uint32_t result=callGuest(entry,{});
         joinGuestThreads(guard);machineLease=nullptr;shutdownGuestSound();
+        nfsu2::modsShutdown();
 #ifdef NFS_D3D9_BACKEND
         shutdownD3D9Bridge();
 #endif
@@ -1553,6 +1556,7 @@ std::string connectGuestRuntime(const char* executable) {
     } catch (const std::exception& e) {
         NFS_RUNTIME_LOG(ANDROID_LOG_WARN,"NFSU2","Guest integration boundary: %s",e.what());
         joinGuestThreads(guard);machineLease=nullptr;shutdownGuestSound();
+        nfsu2::modsShutdown();
 #ifdef NFS_D3D9_BACKEND
         shutdownD3D9Bridge();
 #endif

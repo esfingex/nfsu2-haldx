@@ -10,6 +10,7 @@ para construir el cartucho con una copia legal del juego. No incluye el juego.
   `SUBTITLES/`, `memcard/`, `speech/`, `pfdata/`, `NFSUG2_DISK*`, `.vp6`,
   `.bun`, `.big`, `.bin`, `.iso`, etc.
 - Artefactos locales de ejecución y archivos preparados fuera de git.
+- `mods/` (packs y assets locales de mods; cada usuario los descarga aparte).
 - Fragmentos locales ignorados: `**/guest_network_local.inc`,
   `**/guest_lobby_patch_local.inc` (redirección online y parche de lobby; el
   modo un jugador no los necesita).

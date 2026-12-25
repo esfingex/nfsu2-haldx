@@ -8,6 +8,10 @@
 #
 # Real environment variables always win over this file.
 
+# Local mods directory (one subfolder per mod with mod.ini).
+# Defaults to ./mods if it exists, then <game_root>/mods.
+# mods_dir = mods
+
 # Required unless SPEED2.EXE is passed on the command line.
 # game_root = /path/to/Need for Speed Underground 2
 

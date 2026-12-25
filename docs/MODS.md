@@ -1,0 +1,68 @@
+# Mods
+
+Los mods son locales: se colocan en `mods/` (ignorado por git) y el cartucho
+los descubre al arrancar. La consola `haldx` solo presta las costuras genéricas
+de D3D9; el catálogo, el formato y las políticas viven en `nfsu2-haldx`.
+
+## Estructura
+
+Cada mod es una carpeta dentro de `mods/` con un manifiesto `mod.ini`:
+
+```text
+mods/
+  redux-hd/
+    mod.ini
+    NFSU2Redux.tpf
+```
+
+Ejemplo de `mod.ini`:
+
+```ini
+id = redux-hd
+type = texture-tpf
+file = NFSU2Redux.tpf
+enabled = 1
+priority = 10
+```
+
+- `type = texture-tpf`: paquete de texturas TexMod (`.tpf`).
+- `enabled = 0` lo desactiva sin borrar archivos.
+- `priority`: si hay varios mods, el mayor pisa al menor cuando coinciden
+  texturas.
+
+También se puede configurar `mods_dir` en `nfsu2-player.conf` o
+`NFSU2_MODS_DIR`. Si no se indica, se busca `./mods` y luego `<game_root>/mods`.
+
+## Texturas (TexMod `.tpf`)
+
+El runtime lee el `.tpf` local, descifra sus entradas y reemplaza la textura
+cuando coincide el hash de la superficie D3D9. No hace falta TexMod, ReShade
+ni DLLs ASI de Windows; el juego original y sus archivos no se modifican.
+
+Para **Redux HD Textures**:
+
+1. Descargá el paquete desde tu cuenta de Nexus.
+2. Extraé `NFSU2Redux.tpf` en `mods/redux-hd/`.
+3. Creá `mods/redux-hd/mod.ini` como el ejemplo anterior.
+4. Lanzá con `scripts/play.sh`.
+
+Los assets del mod nunca se commitean ni se incluyen en el tarball de release.
+
+## Save y limpieza al quitar mods
+
+`tools/save_tool.py` trabaja sobre una copia del perfil y hace backup antes de
+escribir:
+
+```bash
+# Ver estado del perfil, banco, checksums y autos de mods
+tools/save_tool.py inspect "/ruta/NFS Underground 2/MiPerfil"
+
+# Resellar checksums y quitar autos de tipos que no existen en el juego base
+tools/save_tool.py repair "/ruta/NFS Underground 2/MiPerfil" --strip-mod-cars
+
+# Además borrar sidecars de mods (MODPARTS.DAT, MODPARTS.NEW, BF/)
+tools/save_tool.py repair "/ruta/NFS Underground 2/MiPerfil" --strip-mod-cars --clean-sidecars
+```
+
+El perfil debe ser el archivo `20CM` de 54,966 bytes (o la carpeta que lo
+contiene). `--dry-run` muestra qué cambiaría sin tocar nada.

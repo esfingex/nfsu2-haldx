@@ -33,3 +33,23 @@ target_include_directories(test_input_mapping PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../runtime"
 )
 add_test(NAME nfsu2.input_mapping COMMAND test_input_mapping)
+
+add_executable(test_tpf test_tpf.cpp
+    "${CMAKE_CURRENT_SOURCE_DIR}/../runtime/tpf.cpp"
+)
+target_include_directories(test_tpf PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/../runtime"
+)
+target_link_libraries(test_tpf PRIVATE ZLIB::ZLIB)
+if(MSVC)
+    target_compile_options(test_tpf PRIVATE /W4 /WX)
+else()
+    target_compile_options(test_tpf PRIVATE -Wall -Wextra -Werror)
+endif()
+add_test(NAME nfsu2.tpf COMMAND test_tpf)
+
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME nfsu2.save_tool
+        COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/test_save_tool.py")
+endif()

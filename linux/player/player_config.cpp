@@ -12,6 +12,7 @@ namespace {
 
 constexpr haldx::port::ConfigKey configKeys[] = {
     {"game_root", "NFSU2_GAME_ROOT"},
+    {"mods_dir", "NFSU2_MODS_DIR"},
     {"language", "NFSU2_LANGUAGE"},
     {"region", "NFSU2_REGION"},
     {"skip_movies", "NFSU2_SKIP_MOVIES"},

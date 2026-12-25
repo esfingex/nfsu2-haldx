@@ -29,8 +29,13 @@
 # Player configuration (keep the .example in git)
 /nfsu2-player.conf
 
+# Local mods and their assets (never published)
+/mods/
+
 # Logs
 *.log
+__pycache__/
+*.pyc
 
 # Local game data / risky compatibility hooks (never publish)
 /game/

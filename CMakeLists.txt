@@ -32,6 +32,7 @@ option(NFSU2_GUEST_LTO "ThinLTO over the lifted guest C (Clang + lld; slow cold 
 #   cmake --install ../haldx/build/release --prefix ../haldx-install
 #   cmake -S . -B build -DCMAKE_PREFIX_PATH=../haldx-install
 find_package(haldx 0.1 REQUIRED)
+find_package(ZLIB REQUIRED)
 
 set(NFSU2_GEN_DIR "${CMAKE_CURRENT_SOURCE_DIR}/gen" CACHE PATH "Directory with the lifted NFSU2 C")
 set(NFSU2_PCRECOMP "${CMAKE_CURRENT_SOURCE_DIR}/../pcrecomp" CACHE PATH "pcrecomp checkout (runtime headers)")
@@ -126,6 +127,8 @@ if(NFSU2_WITH_RUNTIME)
     add_library(nfsu2_runtime STATIC
         runtime/guest_runtime.cpp
         runtime/guest_profile.cpp
+        runtime/mods.cpp
+        runtime/tpf.cpp
         runtime/overrides.c
         runtime/widescreen.c
         "${NFSU2_PLATFORM_DIR}/headless_stubs.cpp"
@@ -143,7 +146,7 @@ if(NFSU2_WITH_RUNTIME)
         -O2 -Wall -Wextra -Wno-unused-function -Wno-unused-parameter
         -Wno-missing-field-initializers
     )
-    target_link_libraries(nfsu2_runtime PUBLIC haldx::haldx haldx::haldx_port m pthread ${CMAKE_DL_LIBS})
+    target_link_libraries(nfsu2_runtime PUBLIC haldx::haldx haldx::haldx_port m pthread ZLIB::ZLIB ${CMAKE_DL_LIBS})
 
     target_include_directories(nfsu2_cartridge PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/runtime")
     if(NFSU2_GUEST_LINK_OPTIONS)
@@ -201,7 +204,9 @@ if(NFSU2_WITH_RUNTIME AND NFSU2_BUILD_PLAYER AND UNIX AND NOT APPLE)
             "${NFSU2_PLATFORM_DIR}/platform/overrides_linux.c"
             runtime/guest_runtime.cpp
             runtime/guest_profile.cpp
-                runtime/overrides.c
+            runtime/mods.cpp
+            runtime/tpf.cpp
+            runtime/overrides.c
             "${NFSU2_PLATFORM_DIR}/headless_stubs.cpp"
             "${NFSU2_PLATFORM_DIR}/adpf_stub.cpp"
             runtime/widescreen.c
@@ -225,7 +230,7 @@ if(NFSU2_WITH_RUNTIME AND NFSU2_BUILD_PLAYER AND UNIX AND NOT APPLE)
             -Wno-missing-field-initializers -Wno-unused-variable -Wno-sign-compare
         )
         target_link_directories(nfsu2_player_core PRIVATE ${SDL3_LIBRARY_DIRS})
-        target_link_libraries(nfsu2_player_core PUBLIC haldx::haldx_port_sdl haldx::d3d9 haldx::sdl3_host)
+        target_link_libraries(nfsu2_player_core PUBLIC haldx::haldx_port_sdl haldx::d3d9 haldx::sdl3_host ZLIB::ZLIB)
 
         add_executable(nfsu2-player
             "${NFSU2_PLATFORM_DIR}/player/main.cpp"
@@ -248,6 +253,7 @@ if(NFSU2_WITH_RUNTIME AND NFSU2_BUILD_PLAYER AND UNIX AND NOT APPLE)
             haldx::sdl3_host
             ${SDL3_LIBRARIES}
             "${DXVK_D3D9_LIB}"
+            ZLIB::ZLIB
             m pthread ${CMAKE_DL_LIBS}
         )
         if(NFSU2_GUEST_LINK_OPTIONS)
@@ -286,6 +292,7 @@ if(NFSU2_WITH_RUNTIME AND NFSU2_BUILD_PLAYER AND UNIX AND NOT APPLE)
                 haldx::sdl3_host
                 ${SDL3_LIBRARIES}
                 "${DXVK_D3D9_LIB}"
+                ZLIB::ZLIB
                 m pthread ${CMAKE_DL_LIBS}
             )
             if(NFSU2_GUEST_LINK_OPTIONS)

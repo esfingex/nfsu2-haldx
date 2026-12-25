@@ -78,7 +78,8 @@ LD_LIBRARY_PATH="$PWD/build/bin:$PWD/work/dxvk-native/usr/lib" \
 ```
 
 El wrapper compatible `./build/bin/nfsu2-player` usa el mismo host y sigue
-disponible. Para el host headless de contrato:
+disponible. Los mods locales (por ejemplo texturas `.tpf`) se colocan en
+`mods/`; ver [docs/MODS.md](docs/MODS.md). Para el host headless de contrato:
 
 ```bash
 ../haldx-install/bin/haldx-console --project . --ticks 3 \
@@ -141,7 +142,7 @@ tests/              tests CTest y escenarios funcionales
 3. Verificar reflejos y entrada al garaje.
 4. Backends Android/Windows.
 
-Ver [docs/ROADMAP.md](docs/ROADMAP.md) y [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Ver [docs/ROADMAP.md](docs/ROADMAP.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) y [docs/MODS.md](docs/MODS.md).
 
 ## Licencia
 

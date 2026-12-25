@@ -78,6 +78,9 @@ class SaveEditor(QWidget):
         self.name_label = QLabel("-")
         self.checks_label = QLabel("-")
         self.mods_label = QLabel("-")
+        self.cars_edit = QTextEdit()
+        self.cars_edit.setReadOnly(True)
+        self.cars_edit.setMaximumHeight(110)
         self.bank_spin = QSpinBox()
         self.bank_spin.setRange(0, 999_999_999)
         self.mode_combo = QComboBox()
@@ -87,6 +90,7 @@ class SaveEditor(QWidget):
         form.addRow("Nombre:", self.name_label)
         form.addRow("Checksums:", self.checks_label)
         form.addRow("Datos de mods:", self.mods_label)
+        form.addRow("Autos:", self.cars_edit)
         form.addRow("Banco:", self.bank_spin)
         form.addRow("Modo de guardado:", self.mode_combo)
         form.addRow("", self.strip_check)
@@ -153,6 +157,11 @@ class SaveEditor(QWidget):
         index = self.mode_combo.findText(mode)
         if index >= 0:
             self.mode_combo.setCurrentIndex(index)
+        lines = []
+        for car in save_tool.profile_cars(data):
+            state = "bloqueado" if car["locked"] else ("propio" if car["owned"] else "no propio")
+            lines.append(f"{car['section']}[{car['index']}]: {car['name']} ({car['parts']} partes, {state})")
+        self.cars_edit.setPlainText("\n".join(lines) if lines else "Sin autos guardados en este perfil.")
         self.output.setPlainText(f"Perfil: {path}\nSeleccioná los cambios y presioná Aplicar.")
 
     def apply(self) -> None:

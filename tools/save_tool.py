@@ -47,6 +47,7 @@ def bstring_hash(text: str) -> int:
 
 
 CAR_TYPE_HASHES = {bstring_hash(name) for name in CAR_TYPES}
+CAR_TYPE_NAMES = {bstring_hash(name): name for name in CAR_TYPES}
 
 # MSB-first CRC table for CRC-32/BZIP2 (the game's checksum routine).
 _CRC_TABLE = []
@@ -110,6 +111,36 @@ def save_mode(data: bytes) -> str:
     if autosave > 1 or prompt > 1:
         return f"unexpected bytes {autosave},{prompt}"
     return "autosave" if autosave else ("prompt" if prompt else "off")
+
+
+def profile_cars(data: bytes) -> list[dict[str, object]]:
+    """Career/customize/preset car records present in a profile."""
+    cars: list[dict[str, object]] = []
+    base = PAYLOAD_START
+    sections = (
+        ("career", 22596, 5, 2034),
+        ("custom", 1156, 20, 1072),
+        ("preset", 32770, 6, 1076),
+    )
+    for section, offset, count, size in sections:
+        for index in range(count):
+            record = base + offset + index * size
+            car_hash = u32(data, record + 28)
+            if section == "career":
+                owned = bool(data[record + 1073])
+                locked = bool(data[record + 1072])
+            else:
+                owned = bool(car_hash)
+                locked = False
+            if not car_hash and not owned:
+                continue
+            name = CAR_TYPE_NAMES.get(car_hash, f"desconocido_{car_hash:08x}" if car_hash else "vacío")
+            parts = sum(1 for i in range(170) if u32(data, record + 32 + i * 4))
+            cars.append({
+                "section": section, "index": index + 1, "name": name,
+                "hash": car_hash, "owned": owned, "locked": locked, "parts": parts,
+            })
+    return cars
 
 
 def count_mod_cars_in_profile(data: bytes) -> int:
@@ -212,6 +243,9 @@ def cmd_inspect(args: argparse.Namespace) -> int:
     print(f"save mode: {save_mode(data)}")
     print(f"checksums: {'ok' if sealed_right(data) else 'stale/invalid'}")
     print(f"mod cars in profile: {count_mod_cars_in_profile(data)}")
+    for car in profile_cars(data):
+        state = "bloqueado" if car["locked"] else ("propio" if car["owned"] else "no propio")
+        print(f"car {car['section']}[{car['index']}]: {car['name']} ({car['parts']} parts, {state})")
     garage = path.parent / "GARAGE.DAT"
     if garage.is_file():
         print(f"garage slots 6-10: {garage} (mod cars: {garage_mod_cars(garage.read_bytes())})")

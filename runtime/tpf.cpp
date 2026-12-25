@@ -628,4 +628,74 @@ bool TpfArchive::decodeBgra(uint32_t hash, std::vector<uint8_t>& bgra, uint32_t&
     return false;
 }
 
+bool TpfArchive::decodeTexture(uint32_t hash, TpfTextureData& out, std::string& error) const {
+    const auto found = by_hash_.find(hash);
+    if (found == by_hash_.end()) {
+        error = "texture not in TPF";
+        return false;
+    }
+    const TpfEntry& entry = entries_[found->second];
+    std::vector<uint8_t> payload;
+    if (!readEntry(entry, payload, error))
+        return false;
+    out = TpfTextureData{};
+    if (entry.extension == ".bmp") {
+        if (!decodeBmp(payload, out.storage, out.width, out.height, error))
+            return false;
+        out.format = 21;
+        out.levels.push_back({0, static_cast<uint32_t>(out.storage.size()), out.width * 4u});
+        return true;
+    }
+    if (entry.extension != ".dds") {
+        error = "unsupported texture entry";
+        return false;
+    }
+    if (payload.size() >= 128 && std::memcmp(payload.data(), "DDS ", 4) == 0) {
+        const uint32_t height = le32(payload.data() + 12);
+        const uint32_t width = le32(payload.data() + 16);
+        const uint32_t mip_count = std::max(1u, le32(payload.data() + 28));
+        const uint32_t pf_flags = le32(payload.data() + 80);
+        const uint32_t fourcc = le32(payload.data() + 84);
+        const bool compressed =
+            (pf_flags & 0x4u) &&
+            (fourcc == 0x31545844u || fourcc == 0x33545844u || fourcc == 0x35545844u);
+        if (compressed && width && height && width <= 16384 && height <= 16384 && mip_count <= 16) {
+            const uint32_t block_bytes = fourcc == 0x31545844u ? 8u : 16u;
+            std::vector<TpfTextureLevel> levels;
+            levels.reserve(mip_count);
+            size_t offset = 128;
+            uint32_t level_w = width, level_h = height;
+            bool valid = true;
+            for (uint32_t level = 0; level < mip_count; ++level) {
+                const uint32_t row_bytes = std::max(1u, (level_w + 3u) / 4u) * block_bytes;
+                const uint32_t rows = std::max(1u, (level_h + 3u) / 4u);
+                const uint64_t size = uint64_t(row_bytes) * rows;
+                if (offset + size > payload.size()) {
+                    valid = false;
+                    break;
+                }
+                levels.push_back(
+                    {static_cast<uint32_t>(offset), static_cast<uint32_t>(size), row_bytes});
+                offset += static_cast<size_t>(size);
+                level_w = std::max(1u, level_w / 2u);
+                level_h = std::max(1u, level_h / 2u);
+            }
+            if (valid) {
+                out.width = width;
+                out.height = height;
+                out.format = fourcc;
+                out.compressed = true;
+                out.storage = std::move(payload);
+                out.levels = std::move(levels);
+                return true;
+            }
+        }
+    }
+    if (!decodeDds(payload, out.storage, out.width, out.height, error))
+        return false;
+    out.format = 21;
+    out.levels.push_back({0, static_cast<uint32_t>(out.storage.size()), out.width * 4u});
+    return true;
+}
+
 } // namespace nfsu2

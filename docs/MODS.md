@@ -28,7 +28,11 @@ priority = 10
 - `type = texture-tpf`: paquete de texturas TexMod (`.tpf`).
 - `enabled = 0` lo desactiva sin borrar archivos.
 - `priority`: si hay varios mods, el mayor pisa al menor cuando coinciden
-  texturas.
+  texturas u overlays.
+- `overlay` (opcional, por defecto `files`): carpeta del mod con archivos
+  sueltos que siguen la estructura del juego (por ejemplo
+  `files/TRACKS/LOC4DYNTEX.BIN`). Si un archivo existe en el overlay, el
+  cartucho usa el del mod en vez del archivo original.
 
 También se puede configurar `mods_dir` en `nfsu2-player.conf` o
 `NFSU2_MODS_DIR`. Si no se indica, se busca `./mods` y luego `<game_root>/mods`.
@@ -36,8 +40,10 @@ También se puede configurar `mods_dir` en `nfsu2-player.conf` o
 ## Texturas (TexMod `.tpf`)
 
 El runtime lee el `.tpf` local, descifra sus entradas y reemplaza la textura
-cuando coincide el hash de la superficie D3D9. No hace falta TexMod, ReShade
-ni DLLs ASI de Windows; el juego original y sus archivos no se modifican.
+cuando coincide el hash de la superficie D3D9. Los DDS comprimidos DXT1/3/5 se
+suben con su cadena de mipmaps original; los BMP se expanden a BGRA8 con
+mipmaps generados. No hace falta TexMod, ReShade ni DLLs ASI de Windows; el
+juego original y sus archivos no se modifican.
 
 Para **Redux HD Textures**:
 

@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: MIT
 #include "guest_profile.h"
 
+#include "mods.h"
 #include "performance_tuner.h"
 #include "runtime_log.h"
-
-#include <haldx/runtime/game_profile.h>
 
 #include <cctype>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <haldx/runtime/game_profile.h>
 #include <string>
 #include <system_error>
 #include <vector>
@@ -72,6 +72,10 @@ bool mapGuestPath(void*, const std::string& normalized_guest, std::string& mappe
     return false;
 }
 
+bool resolveModHostPath(void*, const std::string& relative_lower, std::string& host_path) {
+    return nfsu2::modsResolveFile(relative_lower, host_path);
+}
+
 bool isDiscCheckSwitch(void*, const std::string& host_path) {
     const auto& profile = haldx::runtime::gameProfile();
     const std::filesystem::path path(host_path);
@@ -91,10 +95,8 @@ bool isExpectedMissingPath(void*, const std::string& relative_lower) {
         std::error_code error;
         return std::filesystem::is_regular_file(root / file, error);
     };
-    const bool european =
-        has("CARS/CORSA/GEOMETRY.BIN") && has("CARS/PEUGOT106/GEOMETRY.BIN");
-    const bool north_american =
-        has("CARS/CIVIC/GEOMETRY.BIN") && has("CARS/RSX/GEOMETRY.BIN");
+    const bool european = has("CARS/CORSA/GEOMETRY.BIN") && has("CARS/PEUGOT106/GEOMETRY.BIN");
+    const bool north_american = has("CARS/CIVIC/GEOMETRY.BIN") && has("CARS/RSX/GEOMETRY.BIN");
     if (european && !north_american) {
         return relative_lower.rfind("cars/civic/", 0) == 0 ||
                relative_lower.rfind("cars/rsx/", 0) == 0;
@@ -120,9 +122,8 @@ void observeFileRead(void*, uint32_t handle, const std::string& probe_path, uint
     if (!enabled || lowerCopy(probe_path).find(".vp6") == std::string::npos) {
         return;
     }
-    NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "NFSU2",
-                    "Movie read %s handle=%08x off=%llu count=%zd", probe_path.c_str(), handle,
-                    static_cast<unsigned long long>(offset), count);
+    NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "NFSU2", "Movie read %s handle=%08x off=%llu count=%zd",
+                    probe_path.c_str(), handle, static_cast<unsigned long long>(offset), count);
 }
 
 void clampRegistryWrite(void*, const std::string& lower_name, std::vector<uint8_t>& bytes) {
@@ -144,7 +145,7 @@ bool persistRegistry(void*, const std::string& lower_name) {
 
 void tuneWorkerThread(void*, bool timer) {
     nfs_perf::tuneThread(timer ? nfs_perf::ThreadRole::BACKGROUND_WORKER
-                                : nfs_perf::ThreadRole::GUEST_AUDIO,
+                               : nfs_perf::ThreadRole::GUEST_AUDIO,
                          "NFSU2-Worker");
 }
 
@@ -168,6 +169,7 @@ void configureNfsu2GameProfile(const std::string& host_game_root) {
     profile.pointer_xor = 0x51c39a71u;
     profile.modules = {{"server.dll", 0x00a00000u, 0x10000000u, 0x00058000u}};
     profile.map_guest_path = mapGuestPath;
+    profile.resolve_host_path = resolveModHostPath;
     profile.is_disc_check_switch = isDiscCheckSwitch;
     profile.is_expected_missing_path = isExpectedMissingPath;
     profile.skip_file = skipFile;

@@ -13,6 +13,7 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #ifdef NFS_D3D9_BACKEND
@@ -22,19 +23,28 @@
 namespace nfsu2 {
 namespace {
 
-struct ModTexturePack {
+struct ModEntry {
     std::string id;
-    std::string path;
     int priority = 0;
+    bool has_archive = false;
     TpfArchive archive;
+    std::vector<std::pair<std::string, std::string>> overlay_files;
 };
 
+#ifdef NFS_D3D9_BACKEND
+struct CachedTexture {
+    TpfTextureData data;
+    std::vector<HaldxD3D9TextureLevel> levels;
+};
+#endif
+
 struct ModState {
-    std::vector<ModTexturePack> packs;
-    std::unordered_map<uint32_t, std::vector<uint8_t>> decoded;
-    std::unordered_map<uint32_t, std::pair<uint32_t, uint32_t>> dimensions;
+    std::vector<ModEntry> mods;
+    std::unordered_map<std::string, std::string> overlay;
+#ifdef NFS_D3D9_BACKEND
+    std::unordered_map<uint32_t, std::unique_ptr<CachedTexture>> cache;
+#endif
     std::mutex mutex;
-    bool initialized = false;
 };
 
 ModState g_state;
@@ -87,7 +97,7 @@ std::filesystem::path resolveModsDir(const std::string& game_root) {
     return {};
 }
 
-bool safeRelativeFile(const std::string& value) {
+bool safeRelativePath(const std::string& value) {
     if (value.empty() || value[0] == '/' || value.find('\\') != std::string::npos ||
         value.find(':') != std::string::npos)
         return false;
@@ -97,6 +107,27 @@ bool safeRelativeFile(const std::string& value) {
             return false;
     }
     return true;
+}
+
+std::vector<std::pair<std::string, std::string>>
+scanOverlay(const std::filesystem::path& directory) {
+    std::vector<std::pair<std::string, std::string>> files;
+    std::error_code error;
+    if (!std::filesystem::is_directory(directory, error))
+        return files;
+    for (std::filesystem::recursive_directory_iterator it(directory, error), end;
+         !error && it != end; it.increment(error)) {
+        if (!it->is_regular_file(error))
+            continue;
+        const auto relative = it->path().lexically_relative(directory);
+        if (relative.empty())
+            continue;
+        std::string key = relative.generic_string();
+        if (!safeRelativePath(key))
+            continue;
+        files.emplace_back(lowerCopy(key), it->path().string());
+    }
+    return files;
 }
 
 #ifdef NFS_D3D9_BACKEND
@@ -110,41 +141,44 @@ int textureOverrideCallback(void* user, const HaldxD3D9TextureUpload* upload,
     if (!hash)
         return 0;
     std::lock_guard<std::mutex> lock(state->mutex);
-    auto cached = state->decoded.find(hash);
-    if (cached != state->decoded.end()) {
-        const auto dims = state->dimensions[hash];
-        replacement->width = dims.first;
-        replacement->height = dims.second;
-        replacement->pixels = cached->second.data();
-        replacement->pitch = replacement->width * 4u;
-        return 1;
-    }
-    for (auto it = state->packs.rbegin(); it != state->packs.rend(); ++it) {
-        if (!it->archive.hasHash(hash))
-            continue;
-        std::vector<uint8_t> bgra;
-        uint32_t width = 0, height = 0;
-        std::string error;
-        if (!it->archive.decodeBgra(hash, bgra, width, height, error)) {
-            NFS_RUNTIME_LOG(ANDROID_LOG_WARN, "NFSU2-Mods", "texture 0x%08x in %s failed: %s", hash,
-                            it->id.c_str(), error.c_str());
+    auto cached = state->cache.find(hash);
+    if (cached == state->cache.end()) {
+        for (auto it = state->mods.rbegin(); it != state->mods.rend(); ++it) {
+            if (!it->has_archive || !it->archive.hasHash(hash))
+                continue;
+            TpfTextureData data;
+            std::string error;
+            if (!it->archive.decodeTexture(hash, data, error)) {
+                NFS_RUNTIME_LOG(ANDROID_LOG_WARN, "NFSU2-Mods", "texture 0x%08x in %s failed: %s",
+                                hash, it->id.c_str(), error.c_str());
+                return 0;
+            }
+            if (state->cache.size() >= 8)
+                state->cache.clear();
+            auto entry = std::make_unique<CachedTexture>();
+            entry->data = std::move(data);
+            entry->levels.reserve(entry->data.levels.size());
+            for (const auto& level : entry->data.levels) {
+                entry->levels.push_back(
+                    {entry->data.storage.data() + level.offset, level.pitch, level.size});
+            }
+            cached = state->cache.emplace(hash, std::move(entry)).first;
+            NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "NFSU2-Mods",
+                            "texture 0x%08x replaced by %s (%ux%u format=%08x levels=%zu)", hash,
+                            it->id.c_str(), cached->second->data.width, cached->second->data.height,
+                            cached->second->data.format, cached->second->levels.size());
+            break;
+        }
+        if (cached == state->cache.end())
             return 0;
-        }
-        if (state->decoded.size() >= 64) {
-            state->decoded.clear();
-            state->dimensions.clear();
-        }
-        state->dimensions[hash] = {width, height};
-        auto inserted = state->decoded.emplace(hash, std::move(bgra));
-        replacement->width = width;
-        replacement->height = height;
-        replacement->pixels = inserted.first->second.data();
-        replacement->pitch = width * 4u;
-        NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "NFSU2-Mods", "texture 0x%08x replaced by %s (%ux%u %s)",
-                        hash, it->id.c_str(), width, height, it->path.c_str());
-        return 1;
     }
-    return 0;
+    const CachedTexture& entry = *cached->second;
+    replacement->width = entry.data.width;
+    replacement->height = entry.data.height;
+    replacement->format = entry.data.format;
+    replacement->level_count = static_cast<uint32_t>(entry.levels.size());
+    replacement->levels = entry.levels.data();
+    return 1;
 }
 #endif
 
@@ -152,10 +186,10 @@ int textureOverrideCallback(void* user, const HaldxD3D9TextureUpload* upload,
 
 void modsInit(const std::string& game_root) {
     modsShutdown();
+    std::vector<ModEntry> mods;
     const std::filesystem::path root = resolveModsDir(game_root);
     std::error_code error;
     if (!root.empty() && std::filesystem::is_directory(root, error)) {
-        std::vector<ModTexturePack> packs;
         for (const auto& entry : std::filesystem::directory_iterator(root, error)) {
             if (!entry.is_directory(error))
                 continue;
@@ -178,48 +212,75 @@ void modsInit(const std::string& game_root) {
                 (enabled_it->second != "0" && lowerCopy(enabled_it->second) != "false");
             if (!enabled)
                 continue;
+            ModEntry mod;
+            mod.id = id;
+            if (const auto priority_it = values.find("priority"); priority_it != values.end())
+                mod.priority = std::atoi(priority_it->second.c_str());
+            std::string overlay_name = "files";
+            if (const auto overlay_it = values.find("overlay"); overlay_it != values.end())
+                overlay_name = overlay_it->second;
+            if (safeRelativePath(overlay_name))
+                mod.overlay_files = scanOverlay(entry.path() / overlay_name);
+            else
+                NFS_RUNTIME_LOG(ANDROID_LOG_WARN, "NFSU2-Mods", "mod %s: invalid overlay path",
+                                id.c_str());
             const auto type_it = values.find("type");
             const std::string type = type_it != values.end() ? lowerCopy(type_it->second) : "";
-            if (type != "texture-tpf") {
+            if (type == "texture-tpf") {
+                const auto file_it = values.find("file");
+                if (file_it == values.end() || !safeRelativePath(file_it->second)) {
+                    NFS_RUNTIME_LOG(ANDROID_LOG_WARN, "NFSU2-Mods", "mod %s: invalid file",
+                                    id.c_str());
+                } else {
+                    const auto archive_path = entry.path() / file_it->second;
+                    std::string open_error;
+                    if (mod.archive.open(archive_path.string(), open_error)) {
+                        mod.has_archive = true;
+                    } else {
+                        NFS_RUNTIME_LOG(ANDROID_LOG_WARN, "NFSU2-Mods", "mod %s: %s", id.c_str(),
+                                        open_error.c_str());
+                    }
+                }
+            } else if (!type.empty() && type != "overlay" && type != "file-overlay") {
                 NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "NFSU2-Mods", "mod %s: type '%s' not handled",
                                 id.c_str(), type.c_str());
                 continue;
             }
-            const auto file_it = values.find("file");
-            if (file_it == values.end() || !safeRelativeFile(file_it->second)) {
-                NFS_RUNTIME_LOG(ANDROID_LOG_WARN, "NFSU2-Mods", "mod %s: invalid file", id.c_str());
+            if (!mod.has_archive && mod.overlay_files.empty()) {
+                NFS_RUNTIME_LOG(ANDROID_LOG_WARN, "NFSU2-Mods", "mod %s: no active files",
+                                id.c_str());
                 continue;
             }
-            const auto archive_path = entry.path() / file_it->second;
-            ModTexturePack pack;
-            pack.id = id;
-            pack.path = archive_path.string();
-            if (const auto priority_it = values.find("priority"); priority_it != values.end())
-                pack.priority = std::atoi(priority_it->second.c_str());
-            std::string open_error;
-            if (!pack.archive.open(archive_path.string(), open_error)) {
-                NFS_RUNTIME_LOG(ANDROID_LOG_WARN, "NFSU2-Mods", "mod %s: %s", id.c_str(),
-                                open_error.c_str());
-                continue;
-            }
-            NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "NFSU2-Mods", "loaded %s (%zu textures, priority %d)",
-                            id.c_str(), pack.archive.entryCount(), pack.priority);
-            packs.push_back(std::move(pack));
+            NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "NFSU2-Mods",
+                            "loaded %s (textures=%zu overlay=%zu priority=%d)", id.c_str(),
+                            mod.has_archive ? mod.archive.entryCount() : size_t(0),
+                            mod.overlay_files.size(), mod.priority);
+            mods.push_back(std::move(mod));
         }
-        std::sort(packs.begin(), packs.end(), [](const ModTexturePack& a, const ModTexturePack& b) {
-            if (a.priority != b.priority)
-                return a.priority < b.priority;
-            return a.id < b.id;
-        });
-        g_state.packs = std::move(packs);
     }
-    if (g_state.packs.empty()) {
-        NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "NFSU2-Mods", "no active texture mods");
-    } else {
-        NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "NFSU2-Mods", "%zu texture mod(s) active",
-                        g_state.packs.size());
+    std::sort(mods.begin(), mods.end(), [](const ModEntry& a, const ModEntry& b) {
+        if (a.priority != b.priority)
+            return a.priority < b.priority;
+        return a.id < b.id;
+    });
+    std::unordered_map<std::string, std::string> overlay;
+    for (const auto& mod : mods) {
+        for (const auto& item : mod.overlay_files)
+            overlay[item.first] = item.second;
     }
-    g_state.initialized = true;
+    {
+        std::lock_guard<std::mutex> lock(g_state.mutex);
+        g_state.mods = std::move(mods);
+        g_state.overlay = std::move(overlay);
+#ifdef NFS_D3D9_BACKEND
+        g_state.cache.clear();
+#endif
+    }
+    if (g_state.mods.empty())
+        NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "NFSU2-Mods", "no active mods");
+    else
+        NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "NFSU2-Mods", "%zu mod(s) active, %zu overlay file(s)",
+                        g_state.mods.size(), g_state.overlay.size());
 #ifdef NFS_D3D9_BACKEND
     setD3D9TextureOverride(&g_state, textureOverrideCallback);
 #endif
@@ -230,10 +291,19 @@ void modsShutdown() {
     setD3D9TextureOverride(nullptr, nullptr);
 #endif
     std::lock_guard<std::mutex> lock(g_state.mutex);
-    g_state.packs.clear();
-    g_state.decoded.clear();
-    g_state.dimensions.clear();
-    g_state.initialized = false;
+    g_state.mods.clear();
+    g_state.overlay.clear();
+#ifdef NFS_D3D9_BACKEND
+    g_state.cache.clear();
+#endif
+}
+
+bool modsResolveFile(const std::string& relative_lower, std::string& host_path) {
+    const auto found = g_state.overlay.find(lowerCopy(relative_lower));
+    if (found == g_state.overlay.end())
+        return false;
+    host_path = found->second;
+    return true;
 }
 
 } // namespace nfsu2

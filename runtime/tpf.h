@@ -23,6 +23,21 @@ struct TpfEntry {
     uint32_t local_offset = 0;
 };
 
+struct TpfTextureLevel {
+    uint32_t offset = 0;
+    uint32_t size = 0;
+    uint32_t pitch = 0;
+};
+
+struct TpfTextureData {
+    uint32_t width = 0;
+    uint32_t height = 0;
+    uint32_t format = 0; // 21 = A8R8G8B8 BGRA8, or D3DFMT_DXT1/3/5
+    bool compressed = false;
+    std::vector<uint8_t> storage;
+    std::vector<TpfTextureLevel> levels;
+};
+
 class TpfArchive {
 public:
     bool open(const std::string& path, std::string& error);
@@ -36,6 +51,7 @@ public:
     bool loadHash(uint32_t hash, std::vector<uint8_t>& out, std::string& error) const;
     bool decodeBgra(uint32_t hash, std::vector<uint8_t>& bgra, uint32_t& width, uint32_t& height,
                     std::string& error) const;
+    bool decodeTexture(uint32_t hash, TpfTextureData& out, std::string& error) const;
 
     static uint32_t texmodCrc(const uint8_t* data, size_t bytes);
     static float texmodBpp(uint32_t format);

@@ -9,5 +9,6 @@ namespace nfsu2 {
 
 void modsInit(const std::string& game_root);
 void modsShutdown();
+bool modsResolveFile(const std::string& relative_lower, std::string& host_path);
 
 } // namespace nfsu2

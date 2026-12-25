@@ -65,7 +65,7 @@ Expected contents include `SPEED2.EXE`, `GLOBAL/`, `CARS/`, `TRACKS/`,
 
 It is compiled into the cartridge (`nfsu2_guest`) and into the Linux player
 whenever the runtime is enabled. It stays local: the lifted code derives from
-the proprietary executable and is never committed (see `README.md`).
+the proprietary executable and is never committed.
 
 ## Future manifest
 

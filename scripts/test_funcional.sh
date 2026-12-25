@@ -32,7 +32,7 @@
 # DXVK_LOG_PATH points at the run directory so DXVK does not leave its log
 # in the repository root. The frontend-overlay gap
 # (M/Esc/Tab actions inside free roam) is a known-gap with no assertion until
-# the screen-system milestone lands.
+# the screen system is wired.
 set -uo pipefail
 
 cd "$(dirname "$0")/.." || exit 1

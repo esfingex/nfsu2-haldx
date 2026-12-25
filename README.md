@@ -14,25 +14,17 @@ charset/format/DInput feedback) y la plataforma D3D9 → DXVK
 conserva el runtime invitado, el `GameProfile` de NFSU2 y sus hooks/parches.
 
 > Estado: **runtime activo**. El cartucho compila el C liftado junto con un
-> runtime de invitado propio (HLE Win32 incluido). Con el player Linux (SDL3 +
-> DXVK Native) el juego arranca: cadena de intros, menús, mundo libre (free
-> roam) y carrera. Sin `gen/` o sin runtime, el cartucho compila como stub.
+> runtime de invitado propio. Con el player Linux (SDL3 + DXVK Native) el juego
+> arranca: cadena de intros, menús, mundo libre (free roam) y carrera. Sin
+> `gen/` o sin runtime, el cartucho compila como stub.
 >
-> Huecos conocidos: la pausa/mapa/mensajes del juego en el mundo libre
-> (Escape/Tab/M) ya muestran pantallas FEng nativas desde el hilo invitado
-> (`UI_PauseOptionsMain`, `UI_InGame_WorldMap`, `UI_SMS_Mailbox`) con action
-> map de menú y listener FEng; las milestones 2026-12-20_1/_2/_4 endurecen el
-> cierre nativo de pausa/mapa/SMS (hide FEng real de la help bar compartida),
-> el shutdown D3D9, la reapertura de SMS y la paridad visual de escritorio
-> (post-proceso original, DXVK con defaults visuales, MSAA real, sin culling
-> de cámara Android). Falta la QA manual de una sola carga y la navegación
-> interna de submenús FEng (ver `docs/ROADMAP.md` y B14). Existe un
-> fallback de pausa del lado del host (solo Escape) aparcado en la rama
-> `respaldo-pausa-host`. Reflejos (B3) y entrada al garaje (B4) sin
-> reverificar. El HLE genérico vive en `haldx` y el cartucho conserva solo
-> las políticas de NFSU2 vía `GameProfile`/`guest_registry.inc`/hooks; ver
-> `docs/ARCHITECTURE.md`. El aspecto 16:9 (B6) ya está
-> corregido.
+> Huecos conocidos: la pausa/mapa/mensajes del juego en el mundo libre ya
+> muestran pantallas FEng nativas desde el hilo invitado
+> (`UI_PauseOptionsMain`, `UI_InGame_WorldMap`, `UI_SMS_Mailbox`), con action
+> map de menú y listener FEng. Queda pendiente la QA manual de cierre/reapertura
+> de overlays y submenús, la paridad visual fina contra el original, reflejos y
+> entrada al garaje. El HLE genérico y la plataforma viven en `haldx`; el
+> cartucho conserva las políticas de NFSU2 vía `GameProfile` y sus hooks.
 
 ## Requisitos
 
@@ -301,7 +293,7 @@ config/             hooks/overrides/exclude del lift y configuración local
 hooks/              parches por juego — futuro
 gen/                C liftado (gitignored)
 work/               artefactos del lift y dependencias locales (gitignored)
-docs/               arquitectura, contrato, roadmap y planificación
+docs/               arquitectura, contrato, roadmap y release
 scripts/            lift_game.sh (juego -> Linux; usa el driver de lift y los
                     parches de ../haldx), play.sh (lanzador local simple),
                     check.sh, qa_static.sh, test_funcional.sh,
@@ -313,16 +305,12 @@ tests/              test DIK, input_mapping (ctest) y escenarios funcionales
 
 1. **Pausa/mapa/mensajes nativos (FEng) + paridad visual**: validar en QA
    manual el cierre limpio de pausa/help bar, la reapertura de SMS/mapa/pausa
-   y la comparación visual contra el original Wine+DXVK;
-   cerrar la navegación interna de submenús FEng. Es el frente activo (ver
-   B14 y `docs/ROADMAP.md`).
-2. **Separar el HLE**: mover memoria/PE/dispatch/kernel32/user32 genéricos a
-   `haldx` y dejar en el cartucho solo los parches de NFSU2 (frontera
-   `GameProfile`). Ver `docs/ARCHITECTURE.md`.
-3. **Cerrar los huecos conocidos**: reflejos (B3) y entrada al garaje (B4).
-4. **Cartucho sin bloquear**: `init` aún arranca el invitado de forma
+   y la comparación visual contra el original Wine+DXVK; cerrar la navegación
+   interna de submenús FEng.
+2. **Cerrar los huecos conocidos**: reflejos y entrada al garaje.
+3. **Cartucho sin bloquear**: `init` aún arranca el invitado de forma
    síncrona; el player ya lo hace en un hilo worker.
-5. **Android/Windows**: backends de plataforma y builds por target.
+4. **Android/Windows**: backends de plataforma y builds por target.
 
 Ver [docs/ROADMAP.md](docs/ROADMAP.md) y [docs/CARTRIDGE.md](docs/CARTRIDGE.md).
 

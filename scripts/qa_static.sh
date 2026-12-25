@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# Static QA gate for repository hygiene ().
+# Static QA gate for repository hygiene.
 # Fast, read-only checks that do not require game assets or a compiler.
 set -uo pipefail
 
@@ -46,7 +46,7 @@ fi
 
 # 3. Isolation directories and root logs must be clean.
 if [[ -d scratch ]] && [[ -n $(find scratch -mindepth 1 -print -quit 2>/dev/null) ]]; then
-    fail "scratch/ is not empty (isolated milestone content must be removed on close)"
+    fail "scratch/ is not empty (remove isolation content before closing)"
 else
     pass "scratch/ is empty or absent"
 fi
@@ -86,15 +86,11 @@ else
     pass "no non-ignored file larger than 1 MiB"
 fi
 
-# 6. Required planning / contract documents exist.
+# 6. Required documentation exists.
 required_docs=(
-    README.md
     README.md
     docs/ARCHITECTURE.md
     docs/CARTRIDGE.md
-    docs/ROADMAP.md
-    docs/ROADMAP.md
-    docs/ARCHITECTURE.md
     docs/ROADMAP.md
 )
 for doc in "${required_docs[@]}"; do

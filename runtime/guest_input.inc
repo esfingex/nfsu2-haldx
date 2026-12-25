@@ -203,7 +203,7 @@ inline int unlinkOverlayNodes(uint32_t name){
 // 0x52CF60(name) reports whether the screen resource exists, and only then
 // 0x5379A0 hides/deactivates it (UI_PC_Help_Bar is closed exactly like this by
 // the native pause controller 0x4A7D60). Calling 0x5379A0 repeatedly on an
-// already-freed shared resource caused the FEng UAF of ;
+// already-freed shared resource caused a FEng UAF;
 // keep the resource guard and unlink any leftover node without freeing twice.
 inline void hideSharedOverlayScreen(uint32_t name){
     if(!overlayNodeExists(name))return;
@@ -1614,7 +1614,7 @@ void inputDispatch(){
                 if(object.pending.size()>=object.bufferSize){object.pending.pop_front();object.overflow=true;}
                 if(loggedActionScan(event.scan)){
                     inputActionLog("data scan=%02x offset=%u data=%02x user=%u size=%u buffer=%u gate=%02x mode=%u flow=%u pumpstate=%02x escst=%08x",event.scan,item.offset,event.data,item.user,object.size,object.bufferSize,*static_cast<uint8_t*>(ptr(0x870768,1)),read32(0x874f7c),read32(0x8654a4),*static_cast<uint8_t*>(ptr(0x870785,1)),read32(0x864788));
-                    if(event.scan==0x01){  // the overlay wall: dump the screen table, the handler-list pointers and the resource registry
+                    if(event.scan==0x01){  // Overlay diagnostics: dump the screen table, handler-list pointers and resource registry
                         std::string vts,mds;
                         for(unsigned i=0;i<8;++i){char b[16];std::snprintf(b,sizeof b,"%s%08x",i?",":"",read32(0x874C40+i*0x370));vts+=b;
                             std::snprintf(b,sizeof b,"%s%u",i?",":"",read32(0x874F7C+i*0x370));mds+=b;}

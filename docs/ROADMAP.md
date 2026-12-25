@@ -1,7 +1,7 @@
 # Roadmap
 
 "Done" below means it runs in the Linux player (SDL3 + DXVK Native) and has a
-recorded gate or evidence in `docs/`; known gaps stay unchecked.
+verification gate or QA evidence; known gaps stay unchecked.
 
 ## v0.1 — Cartridge scaffold (done)
 
@@ -41,9 +41,13 @@ recorded gate or evidence in `docs/`; known gaps stay unchecked.
 - [x] Shared runtime headers (`guest_memory`, `guest_heap`, `frame_pacer`,
       `runtime_log`, `audio_resampler`) owned by `haldx`; cartridge keeps
       compatibility wrappers.
-- [ ] Move generic PE/dispatch/kernel32/user32 HLE to `haldx` (extraction map: `docs/ARCHITECTURE.md`).
-- [ ] Keep NFSU2 patches, widescreen and Extra Options in the cartridge.
-- [ ] Define the `GameProfile` boundary between console and cartridge.
+- [x] Move generic Win32 HLE and runtime helpers to `haldx`
+      (`haldx/runtime/hle/`, `haldx/runtime/`, `haldx/port/`).
+- [x] Keep NFSU2 patches, widescreen and Extra Options in the cartridge.
+- [x] Define the `GameProfile` boundary between console and cartridge
+      (`runtime/guest_profile.cpp`).
+- [ ] Move the remaining generic PE/dispatch bootstrap from the cartridge to
+      `haldx` (optional, larger refactor).
 
 ## v0.3 — Graphics, audio, input
 
@@ -63,9 +67,8 @@ recorded gate or evidence in `docs/`; known gaps stay unchecked.
 - [ ] Native pause/map/SMS (FEng) in free roam: the guest bridge shows the
       game's native pause options, world map and SMS mailbox with the menu
       action map and FEng listener. Native FEng close/submenu cleanup and
-      help-bar native hide await manual QA, and
-      submenu navigation/Escape parity remains open. A host-side pause fallback
-      is parked on branch `respaldo-pausa-host`.
+      help-bar native hide await manual QA, and submenu navigation/Escape
+      parity remains open.
 - [ ] Desktop visual parity: original Bleach Bypass/
       OverBright, DXVK visual defaults, real MSAA, crowd enabled and Android
       camera culling disabled on desktop; A/B visual QA against the Wine+DXVK

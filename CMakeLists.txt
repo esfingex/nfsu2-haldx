@@ -5,13 +5,13 @@ project(nfsu2_haldx VERSION 0.1.0 LANGUAGES C CXX)
 
 # The lifted gen code is tuned for clang (the documented toolchain). A GCC
 # build of the same sources freezes the game in the intro movies: configure
-# with -DCMAKE_{C,CXX}_COMPILER=clang{,++} — see README.md and the build skill.
+# with -DCMAKE_{C,CXX}_COMPILER=clang{,++}.
 if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     message(WARNING
         "nfsu2-haldx: the project is validated with clang; this configure uses "
         "${CMAKE_CXX_COMPILER_ID}. GCC builds of the lifted code freeze in the "
         "intro movies. Configure with -DCMAKE_C_COMPILER=clang "
-        "-DCMAKE_CXX_COMPILER=clang++ (README.md, build skill).")
+        "-DCMAKE_CXX_COMPILER=clang++.")
 endif()
 
 set(CMAKE_CXX_STANDARD 20)
@@ -160,9 +160,8 @@ if(NFSU2_WITH_RUNTIME AND NFSU2_BUILD_PLAYER AND UNIX AND NOT APPLE)
     # The runtime dlopens libgraphics_cache.so (Rust SIMD kernels for the audio
     # mixer and graphics) from the loader path; build/bin is the dev-run
     # LD_LIBRARY_PATH. Restore it on every configure so a wiped build directory
-    # cannot wedge the intro movies again, the
-    # 2026-12-06 hunt: without it the C++ fallback froze the movie audio
-    # cursor and the streamer deadlocked before THX_logo).
+    # cannot wedge the intro movies again: without it the C++ fallback froze
+    # the movie audio cursor and the streamer deadlocked before the intro.
     set(NFSU2_GRAPHICS_CACHE_SRC "${CMAKE_CURRENT_SOURCE_DIR}/work/rust-target/release/libgraphics_cache.so")
     if(EXISTS "${NFSU2_GRAPHICS_CACHE_SRC}")
         file(COPY "${NFSU2_GRAPHICS_CACHE_SRC}" DESTINATION "${CMAKE_BINARY_DIR}/bin")

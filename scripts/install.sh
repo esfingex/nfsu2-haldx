@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Installs the built NFSU2 player as a self-contained desktop game: binaries,
 # bundled libraries, launcher, starter config, desktop entry, optional
-# AntiMicroX and the input-group fix. See docs/ROADMAP.md
+# AntiMicroX and the input-group fix.
 set -euo pipefail
 
 cd "$(dirname "$0")/.." || exit 1

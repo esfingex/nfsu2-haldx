@@ -7,7 +7,7 @@
 # --link (default): gen/ becomes a symlink to the given lift directory.
 #   Zero disk cost, single source of truth — but every edit in gen/ also
 #   lands in the source tree and vice versa. This is how the Android
-#   project borrowed this repo's lift until .
+#   project used to borrow this repo's lift before the lift tools moved.
 # --copy: gen/ becomes a real, byte-identical copy (mtimes preserved, so
 #   incremental builds survive the swap). Edits in either tree stop
 #   leaking to the other. Verified: recomp_*.c count, sha256 of

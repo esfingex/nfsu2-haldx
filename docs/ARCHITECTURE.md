@@ -52,16 +52,14 @@ gitignored in both projects and produced locally from a legally owned copy.
 The cartridge repository owns the *recipe* (scripts, config, hooks), not the
 generated payload.
 
-## Transversal extraction
+## Layer boundaries
 
-The reusable pieces still living in this repo (guest PE/dispatch, Win32 HLE,
-test harness) and the order to move them to `haldx` behind a `GameProfile` seam
-are tracked in `docs/ARCHITECTURE.md`. The generic D3D9 → DXVK
-Native bridge, DXVK window helper and Linux D3D9 platform hooks live in
-`haldx` as `haldx::d3d9`; the generic SDL3 window/event/remap/profile/screenshot
-host lives in `haldx::sdl3_host`; shared runtime headers live in
-`haldx/runtime`. The cartridge injects its game-specific profile values (for
-example the retained depth descriptor address) and input policy callbacks.
+The generic D3D9 → DXVK Native bridge, DXVK window helper and Linux D3D9
+platform hooks live in `haldx` as `haldx::d3d9`; the generic SDL3
+window/event/remap/profile/screenshot host lives in `haldx::sdl3_host`; shared
+runtime headers and generic Win32 HLE modules live in `haldx/runtime`. The
+cartridge owns the NFSU2 `GameProfile`, its runtime bootstrap, registry policy,
+input/FEng overlays, network policy, extra options and widescreen hooks.
 
 
 ## Separación de plataformas

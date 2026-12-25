@@ -1,5 +1,5 @@
 # PENDING Milestone 2 (pause real I): rename to pause.conf when the guest-thread
-# diagnostic emits the pause marker documented in docs/ROADMAP.md.
+# diagnostic emits the pause marker.
 # This scenario is NOT run by default while it is named *.conf.pending.
 #
 # Gate: fast boot into free roam, press Escape, and verify that Escape is

@@ -27,6 +27,11 @@ struct ModEntry {
     std::string id;
     int priority = 0;
     bool has_archive = false;
+    bool has_postfx = false;
+    float contrast = 1.0f;
+    float saturation = 1.0f;
+    float sharpen = 0.0f;
+    float brightness = 0.0f;
     TpfArchive archive;
     std::vector<std::pair<std::string, std::string>> overlay_files;
 };
@@ -241,20 +246,31 @@ void modsInit(const std::string& game_root) {
                                         open_error.c_str());
                     }
                 }
+            } else if (type == "postfx") {
+                mod.has_postfx = true;
+                auto value = [&](const char* key, float fallback) {
+                    const auto it = values.find(key);
+                    return it != values.end() ? static_cast<float>(std::atof(it->second.c_str()))
+                                              : fallback;
+                };
+                mod.contrast = value("contrast", 1.05f);
+                mod.saturation = value("saturation", 1.08f);
+                mod.sharpen = value("sharpen", 0.30f);
+                mod.brightness = value("brightness", 0.0f);
             } else if (!type.empty() && type != "overlay" && type != "file-overlay") {
                 NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "NFSU2-Mods", "mod %s: type '%s' not handled",
                                 id.c_str(), type.c_str());
                 continue;
             }
-            if (!mod.has_archive && mod.overlay_files.empty()) {
+            if (!mod.has_archive && !mod.has_postfx && mod.overlay_files.empty()) {
                 NFS_RUNTIME_LOG(ANDROID_LOG_WARN, "NFSU2-Mods", "mod %s: no active files",
                                 id.c_str());
                 continue;
             }
             NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "NFSU2-Mods",
-                            "loaded %s (textures=%zu overlay=%zu priority=%d)", id.c_str(),
-                            mod.has_archive ? mod.archive.entryCount() : size_t(0),
-                            mod.overlay_files.size(), mod.priority);
+                            "loaded %s (textures=%zu overlay=%zu postfx=%d priority=%d)",
+                            id.c_str(), mod.has_archive ? mod.archive.entryCount() : size_t(0),
+                            mod.overlay_files.size(), int(mod.has_postfx), mod.priority);
             mods.push_back(std::move(mod));
         }
     }
@@ -276,6 +292,28 @@ void modsInit(const std::string& game_root) {
         g_state.cache.clear();
 #endif
     }
+#ifdef NFS_D3D9_BACKEND
+    const ModEntry* postfx = nullptr;
+    for (const auto& mod : g_state.mods)
+        if (mod.has_postfx)
+            postfx = &mod;
+    if (postfx) {
+        HaldxD3D9PostFxSettings settings{};
+        settings.struct_size = sizeof(settings);
+        settings.contrast = postfx->contrast;
+        settings.saturation = postfx->saturation;
+        settings.sharpen = postfx->sharpen;
+        settings.brightness = postfx->brightness;
+        setD3D9PostFx(&settings);
+        NFS_RUNTIME_LOG(
+            ANDROID_LOG_INFO, "NFSU2-Mods",
+            "postfx active: %s contrast=%.2f saturation=%.2f sharpen=%.2f brightness=%.2f",
+            postfx->id.c_str(), settings.contrast, settings.saturation, settings.sharpen,
+            settings.brightness);
+    } else {
+        setD3D9PostFx(nullptr);
+    }
+#endif
     if (g_state.mods.empty())
         NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "NFSU2-Mods", "no active mods");
     else
@@ -289,6 +327,7 @@ void modsInit(const std::string& game_root) {
 void modsShutdown() {
 #ifdef NFS_D3D9_BACKEND
     setD3D9TextureOverride(nullptr, nullptr);
+    setD3D9PostFx(nullptr);
 #endif
     std::lock_guard<std::mutex> lock(g_state.mutex);
     g_state.mods.clear();

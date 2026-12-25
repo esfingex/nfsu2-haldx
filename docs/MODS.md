@@ -26,6 +26,8 @@ priority = 10
 ```
 
 - `type = texture-tpf`: paquete de texturas TexMod (`.tpf`).
+- `type = postfx`: pase nativo de post-procesado con `contrast`, `saturation`,
+  `sharpen` y `brightness` (valores por defecto: 1.05, 1.08, 0.30, 0.0).
 - `enabled = 0` lo desactiva sin borrar archivos.
 - `priority`: si hay varios mods, el mayor pisa al menor cuando coinciden
   texturas u overlays.

@@ -59,6 +59,17 @@ Para **Redux HD Textures**:
 
 Los assets del mod nunca se commitean ni se incluyen en el tarball de release.
 
+## Editor gráfico de guardado
+
+```bash
+cd /home/esfingex/workspace/nfsu2-haldx
+./scripts/save-editor.sh
+```
+
+Abre una ventana con el perfil detectado automáticamente (o podés elegir
+archivo/carpeta), muestra nombre/checksums/autos de mods y permite cambiar
+banco, modo de guardado y limpiar datos de mods. Cada cambio hace backup.
+
 ## Save y limpieza al quitar mods
 
 `tools/save_tool.py` trabaja sobre una copia del perfil y hace backup antes de

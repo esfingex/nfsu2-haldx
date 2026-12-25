@@ -95,7 +95,8 @@ scripts/install.sh --prefix ~/.local/share/nfsu2-haldx \
 
 Instala `haldx`, el cartucho, el manifiesto, el player de compatibilidad y el
 lanzador `bin/nfsu2-player`. El editor gráfico de remapeo es
-`./build/bin/nfsu2-input`.
+`./build/bin/nfsu2-input`. El editor gráfico de guardado es
+`./scripts/save-editor.sh` (ver [docs/MODS.md](docs/MODS.md)).
 
 ### Harness funcional
 

@@ -24,6 +24,6 @@ Runtime invitado portable y HLE propio de NFSU2.
   `../haldx/include/haldx/runtime/hle/` y se incluyen textualmente tras las
   cabeceras globales de haldx.
 
-El C liftado vive en `../gen/` (ignorado). `runtime/` conserva el bootstrap
-del runtime/PE, el `GameProfile`, la política de registro y los hooks
-específicos de NFSU2; los mecanismos genéricos viven en `../haldx`.
+`runtime/` conserva el bootstrap del runtime/PE, el `GameProfile`, la política
+de registro y los hooks específicos de NFSU2; los mecanismos genéricos viven en
+`../haldx`. Los artefactos locales de ejecución no se versionan.

@@ -31,13 +31,13 @@ typedef struct haldx_cartridge_desc {
 
 El mismo descriptor sirve para dos builds:
 
-- **Con runtime** (`NFSU2_WITH_RUNTIME=ON`, cuando existen `gen/` y las
-  cabeceras de `pcrecomp`): `init` valida el `game_root`, busca `SPEED2.EXE` y
-  arranca `connectGuestRuntime()` (memoria invitada, mapa PE, imports al HLE,
+- **Con runtime** (cuando los artefactos locales de ejecución están
+  disponibles): `init` valida el `game_root`, busca `SPEED2.EXE` y arranca
+  `connectGuestRuntime()` (memoria invitada, mapa PE, imports al HLE,
   ejecución del entry point). `tick` registra el estado cada 60 ticks y
   `shutdown` pide detener el runtime.
-- **Stub** (sin `gen/` o sin pcrecomp): `init` solo valida el `game_root` y
-  avisa; `tick` y `shutdown` registran actividad.
+- **Stub** (sin artefactos locales de ejecución): `init` solo valida el
+  `game_root` y avisa; `tick` y `shutdown` registran actividad.
 
 `haldx-console` usa siempre el ciclo headless: corre el CRT, los hilos del
 invitado y el HLE de archivos/registro, y se detiene en el límite D3D9. El
@@ -55,18 +55,11 @@ export NFSU2_GAME_ROOT="/ruta/Need for Speed Underground 2"
 La carpeta debe contener `SPEED2.EXE` y los datos del juego (`GLOBAL/`,
 `CARS/`, `TRACKS/`, `SOUND/`, `MOVIES/`, `SDATA/`, etc.).
 
-## C liftado
+## Artefactos locales
 
-`gen/` contiene la salida de `pcrecomp`:
-
-- `recomp_0000.c` … `recomp_0069.c`
-- `recomp_funcs.h`
-- `recomp_dispatch.c`
-- `recomp_imports.c`
-- `lift_stats.json`
-
-Se compila dentro del cartucho (`nfsu2_guest`) y del player cuando el runtime
-está activo. Queda solo en local porque deriva del ejecutable propietario.
+Los artefactos de ejecución preparados localmente se compilan dentro del
+cartucho (`nfsu2_guest`) y del player cuando el runtime está activo. Quedan
+solo en el entorno local y no se versionan.
 
 ## Manifiesto
 

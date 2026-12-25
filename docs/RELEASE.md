@@ -1,16 +1,15 @@
 # Límites de publicación — nfsu2-haldx
 
-Este repositorio contiene **código fuente original** (MIT) y la receta para
-construir el cartucho con una copia legal del juego. No incluye el juego.
+Este repositorio contiene **código fuente original** (MIT) y la configuración
+para construir el cartucho con una copia legal del juego. No incluye el juego.
 
 ## Nunca publicar
 
-- `gen/`: C liftado desde `SPEED2.EXE`, derivado de código propietario. Se
-  genera localmente.
 - Datos o binarios del juego: `SPEED2.EXE`, `CARS/`, `FRONTEND/`, `GLOBAL/`,
   `LANGUAGES/`, `MOVIES/`, `NIS/`, `SOUND/`, `TRACKS/`, `SDATA/`, `CREDITS/`,
   `SUBTITLES/`, `memcard/`, `speech/`, `pfdata/`, `NFSUG2_DISK*`, `.vp6`,
   `.bun`, `.big`, `.bin`, `.iso`, etc.
+- Artefactos locales de ejecución y archivos preparados fuera de git.
 - Fragmentos locales ignorados: `**/guest_network_local.inc`,
   `**/guest_lobby_patch_local.inc` (redirección online y parche de lobby; el
   modo un jugador no los necesita).
@@ -21,25 +20,25 @@ construir el cartucho con una copia legal del juego. No incluye el juego.
 `scripts/export_release.sh` genera un tarball source-only en `work/release/`
 con los archivos trackeados y sin historia de git. Valida rutas prohibidas y
 assets antes de empaquetar. Para publicar, usar el tarball o un repositorio
-nuevo creado desde él; no publicar un historial que contenga `gen/` o archivos
+nuevo creado desde él; no publicar un historial que contenga archivos
 prohibidos.
 
 La licencia del código propio es **MIT** (`LICENSE`). Ver
 `THIRD_PARTY_NOTICES.md` para dependencias, límites del contenido del juego y
 la marca. Mantener ambos archivos en cualquier redistribución del código.
 
-El código público incluye la **receta** para que cada dueño del juego pueda
-construirlo localmente:
+## Alcance del código público
 
-- `scripts/lift_game.sh`: normaliza `SPEED2.EXE`, escanea seeds, cataloga,
-  levanta a `gen/`, compila e instala.
-- `lift.conf` y `config/{hooks,overrides,exclude}.txt`: parámetros del lift.
-- Los drivers de lift (`normalize_exe.py`, `run_lift.py`, `haldx_lift.py`) y
-  los parches de `pcrecomp` están en `../haldx`.
+El repositorio incluye las fuentes del cartucho, la integración con `haldx`, la
+configuración, los tests y los scripts de build y verificación. Las herramientas
+genéricas de plataforma viven en `haldx`.
+
+- `scripts/play.sh`, `scripts/check.sh`, `scripts/qa_static.sh` y
+  `scripts/install.sh`: build local, gates, lanzamiento e instalación.
+- `config/` contiene configuración y metadata de interoperabilidad, no código
+  del juego.
 - `patches/graphics_cache/`: parche opcional del crate Rust compartido
   `libgraphics_cache.so` (el guard en C++ cubre librerías viejas).
-- `config/` contiene direcciones/metadata de interoperabilidad, no código del
-  juego.
 
 ## Telemetría
 
@@ -49,6 +48,5 @@ la máquina.
 
 ## Límite conocido
 
-`pcrecomp` no modela 3DNow!: el lift deja sitios `RECOMP_UNIMPL("3dnow ...")`.
-CPUID no anuncia 3DNow!, así que el juego usa las rutas MMX/SSE/SSE2. Es una
+El runtime no implementa 3DNow!: el juego usa las rutas MMX/SSE/SSE2. Es una
 deuda futura de compatibilidad, no un requisito de rendimiento.

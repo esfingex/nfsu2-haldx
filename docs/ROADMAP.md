@@ -7,20 +7,20 @@ un gate de verificación o evidencia de QA.
 
 - [x] Biblioteca de cartucho con descriptor C de haldx.
 - [x] Validación de `game_root` y `SPEED2.EXE`.
-- [x] C liftado y artefactos en `gen/`/`work/` (ignorados).
+- [x] Runtime local y artefactos fuera de git.
 - [x] Frontera de build con `find_package(haldx)`.
 - [x] Smoke check con `haldx-console` (`scripts/check.sh`).
 
 ## v0.2 — Slice vertical y separación
 
-- [x] Compilar `gen/` dentro del cartucho (`nfsu2_guest`).
+- [x] Compilar el runtime local dentro del cartucho (`nfsu2_guest`).
 - [x] Arrancar el invitado con `connectGuestRuntime()`.
 - [x] HLE de archivos y registro para los módulos que importa el juego.
 - [x] Puente D3D9 → DXVK en `haldx::d3d9`; el cartucho headless se detiene en
       el límite D3D9 y `haldx` ejecuta el player con ventana.
 - [x] Hilo worker para el invitado y loop SDL3 en el hilo principal.
-- [x] HLE genérico, port kit, host SDL3, headers de runtime y tools de lift en
-      `haldx`; `GameProfile` estándar en `runtime/guest_profile.cpp`.
+- [x] HLE genérico, port kit, host SDL3 y headers de runtime en `haldx`;
+      `GameProfile` estándar en `runtime/guest_profile.cpp`.
 - [ ] Mover el bootstrap PE/dispatch restante a `haldx` (opcional, refactor
       grande).
 - [ ] `init` headless sin bloquear (el player ya usa worker).
@@ -38,9 +38,9 @@ un gate de verificación o evidencia de QA.
 
 - [x] Intros, menús, mundo libre y carrera.
 - [ ] Cierre/reapertura limpia de pausa, mapa y SMS nativos (FEng) y submenús.
-- [ ] Paridad visual contra el original Wine+DXVK (post-proceso, MSAA, crowd).
+- [ ] Paridad visual con la versión original (post-proceso, MSAA, crowd).
 - [ ] Entrada al garaje y reflejos.
-- [ ] Comparativa general con el oráculo Wine/Windows.
+- [ ] Comparativa general con la versión original.
 
 ## v0.5 — Extras de NFSU2
 

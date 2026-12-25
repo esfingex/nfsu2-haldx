@@ -5,12 +5,13 @@
 Este proyecto **no es la consola**. Es el cartucho: el pegamento específico del
 juego y el C liftado desde `SPEED2.EXE`. `haldx` aporta el ABI C, el cargador de
 cartuchos y los servicios base que ya están compartidos (`haldx::port`:
-configuración, mezclador PCM, audio SDL3, remapeo de teclas). El runtime
-invitado y el HLE de Win32 viven todavía en este repositorio; el puente
-D3D9 → DXVK genérico (`haldx::d3d9`), el kit de ventana/eventos SDL3
-(`haldx::sdl3_host`), la tabla DIK y los headers de runtime compartidos
-(`haldx/runtime/`) ya están en `haldx`. El HLE genérico está pendiente de
-separarse hacia `haldx`.
+configuración, mezclador PCM, audio SDL3/watchdog, remapeo de teclas,
+tabla DIK y performance tuner), el loader de cartuchos y el estándar
+`GameProfile` (`haldx/runtime/game_profile.h`). El HLE Win32 genérico
+(kernel/files/audio/threads/window/core/GDI/TAPI/comm/compat/resources/
+charset/format/DInput feedback) y la plataforma D3D9 → DXVK
+(`haldx::d3d9`) + host SDL3 (`haldx::sdl3_host`) están en `haldx`; este repo
+conserva el runtime invitado, el `GameProfile` de NFSU2 y sus hooks/parches.
 
 > Estado: **runtime activo**. El cartucho compila el C liftado junto con un
 > runtime de invitado propio (HLE Win32 incluido). Con el player Linux (SDL3 +
@@ -28,9 +29,10 @@ separarse hacia `haldx`.
 > interna de submenús FEng (ver `docs/ROADMAP.md` y B14). Existe un
 > fallback de pausa del lado del host (solo Escape) aparcado en la rama
 > `respaldo-pausa-host`. Reflejos (B3) y entrada al garaje (B4) sin
-> reverificar. El HLE genérico está pendiente de separarse hacia `haldx`; el
-> camino está en `docs/ARCHITECTURE.md`. El aspecto 16:9 (B6)
-> ya está corregido.
+> reverificar. El HLE genérico vive en `haldx` y el cartucho conserva solo
+> las políticas de NFSU2 vía `GameProfile`/`guest_registry.inc`/hooks; ver
+> `docs/ARCHITECTURE.md`. El aspecto 16:9 (B6) ya está
+> corregido.
 
 ## Requisitos
 
@@ -248,8 +250,10 @@ El player de escritorio redirige el log de DXVK a
 ### Instalación
 
 `scripts/install.sh --prefix <dir> --game-root <ruta> [--with-antimicrox]`
-instala el player como un juego de escritorio autosuficiente. El editor
-gráfico de remapeo es `./build/bin/nfsu2-input`.
+instala el cartucho, `haldx` y el player como un juego de escritorio
+autosuficiente: el lanzador `bin/nfsu2-player` ejecuta `libexec/haldx` con el
+`haldx.cartridge` instalado (o con `SPEED2.EXE` vía `HALDX_CARTRIDGE_PATH`).
+El editor gráfico de remapeo es `./build/bin/nfsu2-input`.
 
 ## Contenido generado (no se commitea)
 

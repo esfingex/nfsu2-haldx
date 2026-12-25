@@ -4,7 +4,7 @@
 #   1. $NFSU2_CONFIG
 #   2. ./nfsu2-player.conf
 #   3. <directory of the player binary>/nfsu2-player.conf
-#   4. $XDG_CONFIG_HOME/nfsu2-haldx/player.conf
+#   4. $XDG_CONFIG_HOME/nfsu2-haldx/nfsu2-player.conf
 #
 # Real environment variables always win over this file.
 

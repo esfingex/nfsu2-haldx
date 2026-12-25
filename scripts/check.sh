@@ -9,7 +9,16 @@ scripts/qa_static.sh
 scripts/lint.sh
 
 haldx_prefix="${HALD_X_PREFIX:-../haldx-install}"
-haldx_console="${HALD_X_CONSOLE:-../haldx/build/release/bin/haldx-console}"
+haldx_console="${HALD_X_CONSOLE:-}"
+if [[ -z $haldx_console ]]; then
+    if [[ -x "$haldx_prefix/bin/haldx-console" ]]; then
+        haldx_console="$haldx_prefix/bin/haldx-console"
+    elif [[ -x "$haldx_prefix/bin/haldx" ]]; then
+        haldx_console="$haldx_prefix/bin/haldx"
+    else
+        haldx_console="../haldx/build/release/bin/haldx-console"
+    fi
+fi
 
 cmake -S . -B build -DCMAKE_PREFIX_PATH="$haldx_prefix"
 cmake --build build --parallel
@@ -30,6 +39,11 @@ if [[ ! -f "$cartridge_bin" ]]; then
     exit 1
 fi
 
-"$haldx_console" --project "$PWD" --ticks 3
+if [[ "$(basename "$haldx_console")" == "haldx" ]]; then
+    # Installed main console: use its explicit headless sibling when present.
+    "$(dirname "$haldx_console")/haldx-console" --project "$PWD" --ticks 3
+else
+    "$haldx_console" --project "$PWD" --ticks 3
+fi
 
 echo "check: cartridge built, tests passed and loaded/ticked by haldx-console"

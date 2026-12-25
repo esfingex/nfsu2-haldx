@@ -243,6 +243,8 @@ check_tools() {
         pkg-config --exists sdl3 || die "SDL3 development package not found (pkg-config sdl3)"
         [[ -f "$haldx_prefix/lib/libhaldx.so.0" || -f "$haldx_prefix/lib/libhaldx.so" ]] ||
             die "haldx not installed at '$haldx_prefix'; install haldx and pass --haldx-prefix DIR"
+        [[ -x "$haldx_prefix/bin/haldx" ]] ||
+            die "haldx executable not installed at '$haldx_prefix/bin/haldx'"
         [[ -f "$work_dir/dxvk-native/usr/lib/libdxvk_d3d9.so" ]] || {
             if [[ -n $dxvk_tarball ]]; then
                 [[ -f $dxvk_tarball ]] || die "DXVK tarball not found: $dxvk_tarball"
@@ -285,7 +287,7 @@ build_player() {
         -DNFSU2_PCRECOMP="$pcrecomp_dir" \
         -DNFSU2_GEN_DIR="$gen_abs" \
         -DDXVK_NATIVE_ROOT="$work_abs/dxvk-native"
-    cmake --build build --target nfsu2-player nfsu2-input --parallel "$jobs"
+    cmake --build build --target nfsu2_cartridge nfsu2-player nfsu2-input --parallel "$jobs"
 }
 
 install_player() {

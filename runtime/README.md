@@ -28,6 +28,7 @@ reference implementation (MIT) and adapted to build headless on Linux.
 - `guest_registry.inc`: HLE de registro específico de NFSU2 (claves, defaults
   y persistencia), separado de `guest_kernel.inc` genérico.
 
-The lifted C itself lives in `../gen/` (gitignored). This directory is the
-runtime source that will be split into a generic `haldx` runtime and an
-NFSU2-specific profile in the HLE-separation milestone.
+The lifted C itself lives in `../gen/` (gitignored). `runtime/` keeps the
+guest runtime/PE bootstrap, NFSU2 `GameProfile`, registry policy and the
+game-specific FEng/input/network/extra-options/widescreen hooks; generic
+HLE and platform mechanisms live in `../haldx`.

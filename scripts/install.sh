@@ -97,11 +97,16 @@ fi
 player_bin="build/bin/nfsu2-player"
 input_bin="build/bin/nfsu2-input"
 graphics_lib="build/bin/libgraphics_cache.so"
+cartridge_bin="build/bin/libnfsu2_cartridge.so"
 [[ -f $player_bin ]] || die "player not built at $player_bin (run: cmake -S . -B build -DCMAKE_PREFIX_PATH=../haldx-install && cmake --build build)"
+[[ -f $cartridge_bin ]] || die "cartridge not built at $cartridge_bin (build the nfsu2_cartridge target too)"
 
 haldx_prefix="${HALD_X_PREFIX:-../haldx-install}"
 haldx_lib="$haldx_prefix/lib/libhaldx.so.0"
+haldx_bin="$haldx_prefix/bin/haldx"
 [[ -f $haldx_lib ]] || die "haldx port kit not found at $haldx_lib
+       install it first: cmake --install ../haldx/build/release --prefix $haldx_prefix"
+[[ -x $haldx_bin ]] || die "haldx console executable not found at $haldx_bin
        install it first: cmake --install ../haldx/build/release --prefix $haldx_prefix"
 
 dxvk_root="${NFSU2_DXVK_ROOT:-work/dxvk-native}"
@@ -136,6 +141,10 @@ fi
 
 mkdir -p "$prefix/bin" "$prefix/libexec" "$prefix/lib" "$prefix/share/nfsu2-haldx"
 install -m 755 "$player_bin" "$prefix/libexec/nfsu2-player"
+install -m 755 "$haldx_bin" "$prefix/libexec/haldx"
+install -m 755 "$cartridge_bin" "$prefix/share/nfsu2-haldx/libnfsu2_cartridge.so"
+sed 's|^library[[:space:]]*=.*|library = libnfsu2_cartridge.so|' haldx.cartridge \
+    > "$prefix/share/nfsu2-haldx/haldx.cartridge"
 [[ -f $input_bin ]] && install -m 755 "$input_bin" "$prefix/bin/nfsu2-input"
 if [[ -f $graphics_lib ]]; then
     install -m 755 "$graphics_lib" "$prefix/lib/libgraphics_cache.so"
@@ -152,7 +161,11 @@ cat >"$prefix/bin/nfsu2-player" <<LAUNCHER
 set -euo pipefail
 here="\$(cd "\$(dirname "\$(readlink -f "\$0")")/.." && pwd)"
 export LD_LIBRARY_PATH="\$here/lib\${LD_LIBRARY_PATH:+:\$LD_LIBRARY_PATH}"
-exec "\$here/libexec/nfsu2-player" "\$@"
+if [[ \${1:-} != "" && -f \${1} ]]; then
+    export HALDX_CARTRIDGE_PATH="\$here/share/nfsu2-haldx\${HALDX_CARTRIDGE_PATH:+:\$HALDX_CARTRIDGE_PATH}"
+    exec "\$here/libexec/haldx" "\$1"
+fi
+exec "\$here/libexec/haldx" "\$here/share/nfsu2-haldx/haldx.cartridge" "\$@"
 LAUNCHER
 chmod 755 "$prefix/bin/nfsu2-player"
 cp -f nfsu2-player.conf.example "$prefix/share/nfsu2-haldx/nfsu2-player.conf.example"

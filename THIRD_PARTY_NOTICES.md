@@ -23,7 +23,7 @@ conservan sus propias licencias:
 | Proyecto | Uso | Licencia |
 |---|---|---|
 | [`haldx`](../haldx) | consola, ABI C y `haldx::port` (dependencia de build) | MIT |
-| [`pcrecomp`](https://github.com/sp00nznet/pcrecomp) | lifter estático (los parches están en `patches/pcrecomp/`) | MIT |
+| [`pcrecomp`](https://github.com/sp00nznet/pcrecomp) | lifter estático (los parches están en `../haldx/patches/pcrecomp/`) | MIT |
 | `libgraphics_cache` (Rust) | kernels opcionales; el parche está en `patches/graphics_cache/` | según el proyecto de origen |
 | SDL3 | ventana, input y audio del player Linux | zlib |
 | DXVK Native | backend D3D9 → Vulkan (instalado aparte) | ver su distribución |

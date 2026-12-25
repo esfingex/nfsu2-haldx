@@ -1,19 +1,18 @@
-# Android platform sources
+# Fuentes Android
 
-These files are the Android-specific half of the port. They are kept isolated
-from the Linux build and from the portable `runtime/` core:
+Esta carpeta contiene la mitad Android del port, aislada del build Linux y del
+núcleo portable `runtime/`:
 
-- `platform/guest_*_platform.inc`: HLE fragments included by the shared
-  `runtime/guest_*.inc` through the platform include directory.
-- `platform/runtime_log_platform.h`: Android `__android_log_print` adapter.
-- `platform/d3d9_platform.cpp`: Android D3D9 hooks (ANativeWindow frame rate,
-  hardware contrast gamma ramp, DXVK Android tuner environment, mobile MSAA
-  clamp to `NONE`).
-- `platform/overrides_android.c`: Android-only guest override for `0x005C68D0`
-  (Bleach Bypass gamma approximation used on TBDR mobile GPUs).
-- `platform/platform_headers.h`: NDK-only system headers used by the fragments.
+- `platform/guest_*_platform.inc`: fragmentos HLE incluidos por el runtime
+  compartido a través del directorio de plataforma.
+- `platform/runtime_log_platform.h`: adaptador Android de logs.
+- `platform/d3d9_platform.cpp`: hooks D3D9 de Android (ANativeWindow, contraste,
+  tuner DXVK y MSAA móvil).
+- `platform/overrides_android.c`: override Android para `0x005C68D0`
+  (aproximación de gamma para GPUs TBDR).
+- `platform/platform_headers.h`: cabeceras NDK usadas por los fragmentos.
 
-The current CMake build only wires `NFSU2_PLATFORM=linux`; when the Android port
-is resumed it should select this directory instead of `linux/` and define
-`NFS_D3D9_BACKEND` for the player target. Android UI for input mapping belongs
-under `android/input_mapper/` and must reuse `runtime/input_mapping.{h,cpp}`.
+El build CMake actual solo cablea `NFSU2_PLATFORM=linux`. Cuando se retome
+Android, se debe seleccionar esta carpeta, definir `NFS_D3D9_BACKEND`, adaptar
+los includes de D3D9 a las cabeceras de `haldx/player/` y reutilizar
+`runtime/input_mapping.{h,cpp}` para el mapeo de entrada.

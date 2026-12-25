@@ -1,83 +1,68 @@
-# Architecture
+# Arquitectura
 
-`nfsu2-haldx` is a **cartridge**, not a console.
+`nfsu2-haldx` es un **cartucho** de la consola `haldx`; no es la consola.
 
 ```
-haldx (console)                      nfsu2-haldx (this repo)
+haldx (consola)                      nfsu2-haldx (este repo)
 ─────────────────                    ───────────────────────
-libhaldx + C ABI        <── link ──  libnfsu2_cartridge.so
-generic platform                     init / tick / shutdown + haldx_cartridge_run
-D3D9 → DXVK (haldx::d3d9)            NFSU2 runtime / HLE / hooks + config
-SDL3 host kit (haldx::sdl3_host)     gen/  (lifted C, gitignored)
-                                     work/ (lift artifacts, gitignored)
+libhaldx + ABI C        <── enlace ─ libnfsu2_cartridge.so
+plataforma genérica                  init / tick / shutdown + haldx_cartridge_run
+D3D9 → DXVK (haldx::d3d9)            runtime NFSU2 / GameProfile / hooks
+SDL3 host (haldx::sdl3_host)         gen/  (C liftado, gitignored)
+                                     work/ (lift, gitignored)
 ```
 
-## What belongs here
+## Qué va en este repositorio
 
-- `src/cartridge.cpp` — the haldx cartridge ABI (headless descriptor plus the
-  optional `haldx_cartridge_run` interactive entry point).
-- `linux/sdl3_host.cpp` — only NFSU2 policy (overlay/engage hotkeys,
-  fast-start, scripted key probes, telemetry) on top of `haldx::sdl3_host`.
-- `runtime/guest_memory.h`, `guest_heap.h`, `frame_pacer.h`, `runtime_log.h`,
-  `audio_resampler.h` — compatibility wrappers to `haldx/runtime` and
-  `haldx/port`.
-- `gen/` — C lifted from `SPEED2.EXE` by `pcrecomp` (27.742 functions,
-  ~9M lines). Local only, never committed.
-- `work/` — analysis EXE, catalog, seeds and lift logs. Local only.
-- `hooks/` — per-game patches (widescreen, HUD, regional cars, input). Future.
-- `config/` — offsets, paths and game options. Future.
+- `src/cartridge.cpp`: ABI de cartucho (descriptor headless e
+  `haldx_cartridge_run` interactivo).
+- `runtime/guest_profile.{h,cpp}`: `GameProfile` de NFSU2 (rutas, ejecutable,
+  módulos, aliases, probes, clamps y tuning de hilos).
+- `runtime/guest_runtime.cpp`: bootstrap del invitado (memoria, carga PE,
+  imports, dispatch, tests de arranque).
+- `runtime/guest_registry.inc`: HLE de registro específico de NFSU2.
+- `runtime/guest_input.inc`, `guest_network.inc`, `guest_extra_options.inc`,
+  `widescreen.c`: overlays FEng/input, red/lobby, opciones extra y hooks de
+  pantalla de NFSU2.
+- `runtime/guest_hle_generated.inc`: reglas HLE generadas para NFSU2.
+- `linux/sdl3_host.cpp`: política NFSU2 sobre `haldx::sdl3_host` (fast-start,
+  hotkeys de overlay/engage, probes y telemetría).
+- `gen/` y `work/`: locales, ignorados por git; nunca se versionan.
 
-## What does not belong here
+## Qué NO va aquí
 
-- The console, platform backends, HLE, DXVK integration or Android app. Those
-  live in `haldx`.
-- Game assets, `SPEED2.EXE`, textures, audio or movies.
-- A second implementation of a haldx module.
+- La consola, el HLE genérico, el puente D3D9/DXVK, el host SDL3 o el port kit.
+  Todo eso vive en `haldx`.
+- Assets del juego, `SPEED2.EXE`, texturas, audios o videos.
+- Una segunda implementación de un módulo de haldx.
 
-## Build boundary
+## Frontera de build
 
-This project consumes `haldx` as an installed CMake package:
+El proyecto consume `haldx` como paquete CMake instalado:
 
 ```cmake
 find_package(haldx 0.1 REQUIRED)
-target_link_libraries(nfsu2_cartridge PRIVATE haldx::haldx)
+target_link_libraries(nfsu2_cartridge PRIVATE haldx::haldx haldx::d3d9 haldx::sdl3_host)
 ```
 
-That keeps the dependency one-way: `nfsu2-haldx` → `haldx`, never the reverse.
+La dependencia es en un solo sentido: `nfsu2-haldx` → `haldx`.
 
-## Why the lifted C is separate
+## Por qué el C liftado queda aparte
 
-The generated C is a derivative of the proprietary executable. It is
-gitignored in both projects and produced locally from a legally owned copy.
-The cartridge repository owns the *recipe* (scripts, config, hooks), not the
-generated payload.
+El C de `gen/` deriva del ejecutable propietario. Se genera localmente desde la
+copia legal del usuario, está ignorado por git en ambos proyectos y nunca se
+publica. El repositorio guarda la receta (scripts, configuración, parches),
+no el payload generado.
 
-## Layer boundaries
+## Capas
 
-The generic D3D9 → DXVK Native bridge, DXVK window helper and Linux D3D9
-platform hooks live in `haldx` as `haldx::d3d9`; the generic SDL3
-window/event/remap/profile/screenshot host lives in `haldx::sdl3_host`; shared
-runtime headers and generic Win32 HLE modules live in `haldx/runtime`. The
-cartridge owns the NFSU2 `GameProfile`, its runtime bootstrap, registry policy,
-input/FEng overlays, network policy, extra options and widescreen hooks.
+- **haldx**: ABI, loader, `GameProfile`, HLE genérico, D3D9/DXVK, host SDL3,
+  audio/input/config y herramientas de lift.
+- **Cartucho**: `GameProfile` de NFSU2, bootstrap del runtime, registro,
+  input/FEng, red, opciones extra y widescreen.
+- **Plataforma**: `linux/` es el build activo; `android/` queda aislado para
+  el port futuro. El núcleo portable no contiene ramas de plataforma.
 
-
-## Separación de plataformas
-
-El núcleo portable (`src/` + `runtime/`) no contiene lógica exclusiva de una
-plataforma ni macros `__ANDROID__`. Las fuentes de plataforma viven en dos
-árboles independientes que corren sobre el mismo `haldx`:
-
-- `linux/`: player SDL3 + DXVK Native, audio SDL3, overrides de escritorio y
-  `input_mapper` SDL3; el `dxvk.conf` de la raíz es el perfil Linux.
-- `android/`: `ANativeWindow`, AAudio, JNI, GLES/Vulkan nativo, tuner/contraste
-  Android, overrides Android y la UI Android de mapeo cuando se retome.
-
-`CMakeLists.txt` selecciona la plataforma con `NFSU2_PLATFORM=linux` (el único
-build cableado en esta pass; Android queda aislado en `android/` y no se compila
-en Linux). Los fragmentos HLE acoplados al runtime se incluyen desde
-`linux/platform/*.inc` o `android/platform/*.inc` según la plataforma; los
-hooks D3D9 se declaran en `include/haldx/player/d3d9_platform.h` dentro de
-`haldx` (`haldx::d3d9`). El modelo de remapeo de input
-(`runtime/input_mapping.{h,cpp}`) es común y testeable; las interfaces
-gráficas son específicas de cada plataforma.
+Los wrappers de cabeceras en `runtime/` (`guest_memory.h`, `guest_heap.h`,
+`frame_pacer.h`, `runtime_log.h`, `guest_bridge_arena.h`, `thunk_code_guard.h`,
+`audio_resampler.h`) apuntan a `../haldx/include/haldx/`.

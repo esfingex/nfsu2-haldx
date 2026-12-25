@@ -1,4 +1,4 @@
-# Configuration
+# Configuración
 
-Local NFSU2 options: offsets, game root paths, widescreen/HUD settings and
-input mappings. A future `nfsu2.ini` lives here. No secrets or game assets.
+Opciones locales de NFSU2: offsets, rutas del juego, ajustes de widescreen/HUD
+y mapeos de entrada. No debe contener secretos ni assets del juego.

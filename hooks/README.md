@@ -1,4 +1,4 @@
 # Hooks
 
-Per-game patches: widescreen, HUD layout, regional cars, input fixes.
-They belong here, never in the haldx console.
+Parches propios del juego: widescreen, HUD, coches regionales y arreglos de
+input. Viven aquí, nunca en la consola `haldx`.

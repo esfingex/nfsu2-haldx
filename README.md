@@ -174,15 +174,21 @@ camino gráfico es `haldx` (o el wrapper compatible `nfsu2-player`).
 
 ```bash
 cp nfsu2-player.conf.example nfsu2-player.conf
-# Camino principal: haldx (interactivo si el cartucho exporta haldx_cartridge_run)
-LD_LIBRARY_PATH="$PWD/build/bin" ../haldx-install/bin/haldx build/bin/libnfsu2_cartridge.so
-# o con el ejecutable del juego:
-HALDX_CARTRIDGE_PATH="$PWD" LD_LIBRARY_PATH="$PWD/build/bin" \
+
+# Forma simple: ajusta LD_LIBRARY_PATH y lanza haldx con el cartucho.
+./scripts/play.sh
+# o pasando el ejecutable del juego:
+./scripts/play.sh "/ruta/al/juego/SPEED2.EXE"
+
+# Equivalente manual con haldx:
+LD_LIBRARY_PATH="$PWD/build/bin:$PWD/work/dxvk-native/usr/lib" \
+  ../haldx-install/bin/haldx --project .
+HALDX_CARTRIDGE_PATH="$PWD" \
+LD_LIBRARY_PATH="$PWD/build/bin:$PWD/work/dxvk-native/usr/lib" \
   ../haldx-install/bin/haldx "/ruta/al/juego/SPEED2.EXE"
 
-# Wrapper compatible que sigue usando el mismo player embebido:
+# Wrapper compatible (mismo player embebido):
 LD_LIBRARY_PATH="$PWD/build/bin" ./build/bin/nfsu2-player
-./build/bin/nfsu2-player "/ruta/al/juego/SPEED2.EXE"
 
 # Si lo instalaste con scripts/lift_game.sh / install.sh:
 ~/.local/share/nfsu2-haldx/bin/nfsu2-player
@@ -297,9 +303,9 @@ gen/                C liftado (gitignored)
 work/               artefactos del lift y dependencias locales (gitignored)
 docs/               arquitectura, contrato, roadmap y planificación
 scripts/            lift_game.sh (juego -> Linux; usa el driver de lift y los
-                    parches de ../haldx), check.sh, qa_static.sh,
-                    test_funcional.sh, prepare_gen.sh, prepare_dxvk.sh,
-                    install.sh
+                    parches de ../haldx), play.sh (lanzador local simple),
+                    check.sh, qa_static.sh, test_funcional.sh,
+                    prepare_gen.sh, prepare_dxvk.sh, install.sh
 tests/              test DIK, input_mapping (ctest) y escenarios funcionales
 ```
 

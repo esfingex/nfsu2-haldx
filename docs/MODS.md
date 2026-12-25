@@ -28,6 +28,9 @@ priority = 10
 - `type = texture-tpf`: paquete de texturas TexMod (`.tpf`).
 - `type = postfx`: pase nativo de post-procesado con `contrast`, `saturation`,
   `sharpen` y `brightness` (valores por defecto: 1.05, 1.08, 0.30, 0.0).
+- `type = native`: mod nativo compilado en el cartucho. Por ahora:
+  - `feature = no2_regen`: recarga gradual de nitro; `rate` en porcentaje por
+    segundo (por defecto 2.5).
 - `enabled = 0` lo desactiva sin borrar archivos.
 - `priority`: si hay varios mods, el mayor pisa al menor cuando coinciden
   texturas u overlays.
@@ -67,6 +70,9 @@ tools/save_tool.py inspect "/ruta/NFS Underground 2/MiPerfil"
 
 # Resellar checksums y quitar autos de tipos que no existen en el juego base
 tools/save_tool.py repair "/ruta/NFS Underground 2/MiPerfil" --strip-mod-cars
+
+# Editar banco y modo de guardado
+tools/save_tool.py repair "/ruta/NFS Underground 2/MiPerfil" --set-bank 500000 --set-save-mode prompt
 
 # Además borrar sidecars de mods (MODPARTS.DAT, MODPARTS.NEW, BF/)
 tools/save_tool.py repair "/ruta/NFS Underground 2/MiPerfil" --strip-mod-cars --clean-sidecars

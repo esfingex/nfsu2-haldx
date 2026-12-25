@@ -375,6 +375,15 @@ inline void write16(uint32_t va, uint16_t v) { std::memcpy(ptr(va,2),&v,2); }
 [[maybe_unused]] inline uint8_t read8(uint32_t va) { uint8_t v; std::memcpy(&v, ptr(va,1),1); return v; }
 inline void write8(uint32_t va, uint8_t v) { std::memcpy(ptr(va,1),&v,1); }
 uint32_t arg(uint32_t index) { return read32(g_esp + 4 + index*4); }
+void guestNativeModsTick(){if(!memory)return;static auto last=std::chrono::steady_clock::now();const auto now=std::chrono::steady_clock::now();double dt=std::chrono::duration<double>(now-last).count();last=now;if(dt<0.0)dt=0.0;if(dt>0.25)dt=0.25;
+    if(nfsu2::modsNo2RegenEnabled()){
+        if(!memory->readable(0x008900ACu,4))return;const uint32_t player=read32(0x008900ACu);if(!player||!memory->readable(player+4u,4))return;
+        const uint32_t car=read32(player+4u);if(!car)return;const uint32_t base=car+0x454u;if(!memory->readable(base,16)||!memory->writable(base,16))return;
+        const uint32_t full=read32(base),left=read32(base+8u);if(!full||full==0x7fffffffu||left==0x7fffffffu||left>=full)return;
+        static double accumulated=0.0;accumulated+=double(full)*(double(nfsu2::modsNo2RegenRate())/100.0)*dt;
+        if(accumulated>=1.0){const uint32_t add=static_cast<uint32_t>(accumulated);accumulated-=double(add);uint32_t updated=left+add;if(updated>full||updated<left)updated=full;write32(base+8u,updated);}
+    }
+}
 void ret(uint32_t value, uint32_t argc) { g_eax=value; g_esp+=4+argc*4; }
 std::string guestString(uint32_t address) {
     if(!address) return {};
@@ -504,6 +513,7 @@ void d3dDispatch(){
         }
         s_last_token_ns = now_token_ns;
         updateDumbAIState();
+        guestNativeModsTick();
         serviceGuestSound();
         lastPresentMs=steadyMs();
         // The boot watchdog only covers CRT bring-up. Once a frame is

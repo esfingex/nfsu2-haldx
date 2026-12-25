@@ -63,12 +63,20 @@ def test_cli_repair_backup() -> None:
         base = save_tool.PAYLOAD_START
         struct.pack_into("<I", data, base + 22596 + 28, 0x1234ABCD)
         profile.write_bytes(data)
-        assert save_tool.main(["repair", str(folder), "--strip-mod-cars"]) == 0
+        repairs = save_tool.main(["repair", str(folder), "--strip-mod-cars"])
+        assert repairs == 0
         repaired = profile.read_bytes()
         assert save_tool.sealed_right(repaired)
         assert save_tool.count_mod_cars_in_profile(repaired) == 0
         backups = list(folder.glob("TestPlayer.bak-*"))
         assert len(backups) == 1
+        # Bank and save-mode edits reseal the profile too.
+        assert save_tool.main(["repair", str(profile), "--set-bank", "999999",
+                               "--set-save-mode", "prompt"]) == 0
+        edited = profile.read_bytes()
+        assert save_tool.sealed_right(edited)
+        assert save_tool.u32(edited, save_tool.MONEY) == 999999
+        assert save_tool.save_mode(edited) == "prompt"
 
 
 if __name__ == "__main__":

@@ -28,6 +28,8 @@ struct ModEntry {
     int priority = 0;
     bool has_archive = false;
     bool has_postfx = false;
+    bool has_no2_regen = false;
+    float no2_regen_rate = 2.5f;
     float contrast = 1.0f;
     float saturation = 1.0f;
     float sharpen = 0.0f;
@@ -46,6 +48,8 @@ struct CachedTexture {
 struct ModState {
     std::vector<ModEntry> mods;
     std::unordered_map<std::string, std::string> overlay;
+    bool no2_regen = false;
+    float no2_regen_rate = 2.5f;
 #ifdef NFS_D3D9_BACKEND
     std::unordered_map<uint32_t, std::unique_ptr<CachedTexture>> cache;
 #endif
@@ -257,20 +261,36 @@ void modsInit(const std::string& game_root) {
                 mod.saturation = value("saturation", 1.08f);
                 mod.sharpen = value("sharpen", 0.30f);
                 mod.brightness = value("brightness", 0.0f);
+            } else if (type == "native") {
+                const auto feature_it = values.find("feature");
+                const std::string feature =
+                    feature_it != values.end() ? lowerCopy(feature_it->second) : "";
+                if (feature == "no2_regen") {
+                    mod.has_no2_regen = true;
+                    if (const auto rate_it = values.find("rate"); rate_it != values.end())
+                        mod.no2_regen_rate = static_cast<float>(std::atof(rate_it->second.c_str()));
+                } else {
+                    NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "NFSU2-Mods",
+                                    "mod %s: native feature '%s' not handled", id.c_str(),
+                                    feature.c_str());
+                    continue;
+                }
             } else if (!type.empty() && type != "overlay" && type != "file-overlay") {
                 NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "NFSU2-Mods", "mod %s: type '%s' not handled",
                                 id.c_str(), type.c_str());
                 continue;
             }
-            if (!mod.has_archive && !mod.has_postfx && mod.overlay_files.empty()) {
+            if (!mod.has_archive && !mod.has_postfx && !mod.has_no2_regen &&
+                mod.overlay_files.empty()) {
                 NFS_RUNTIME_LOG(ANDROID_LOG_WARN, "NFSU2-Mods", "mod %s: no active files",
                                 id.c_str());
                 continue;
             }
             NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "NFSU2-Mods",
-                            "loaded %s (textures=%zu overlay=%zu postfx=%d priority=%d)",
+                            "loaded %s (textures=%zu overlay=%zu postfx=%d native=%d priority=%d)",
                             id.c_str(), mod.has_archive ? mod.archive.entryCount() : size_t(0),
-                            mod.overlay_files.size(), int(mod.has_postfx), mod.priority);
+                            mod.overlay_files.size(), int(mod.has_postfx), int(mod.has_no2_regen),
+                            mod.priority);
             mods.push_back(std::move(mod));
         }
     }
@@ -286,6 +306,14 @@ void modsInit(const std::string& game_root) {
     }
     {
         std::lock_guard<std::mutex> lock(g_state.mutex);
+        g_state.no2_regen = false;
+        g_state.no2_regen_rate = 2.5f;
+        for (const auto& mod : mods) {
+            if (mod.has_no2_regen) {
+                g_state.no2_regen = true;
+                g_state.no2_regen_rate = mod.no2_regen_rate;
+            }
+        }
         g_state.mods = std::move(mods);
         g_state.overlay = std::move(overlay);
 #ifdef NFS_D3D9_BACKEND
@@ -332,6 +360,7 @@ void modsShutdown() {
     std::lock_guard<std::mutex> lock(g_state.mutex);
     g_state.mods.clear();
     g_state.overlay.clear();
+    g_state.no2_regen = false;
 #ifdef NFS_D3D9_BACKEND
     g_state.cache.clear();
 #endif
@@ -343,6 +372,14 @@ bool modsResolveFile(const std::string& relative_lower, std::string& host_path) 
         return false;
     host_path = found->second;
     return true;
+}
+
+bool modsNo2RegenEnabled() {
+    return g_state.no2_regen;
+}
+
+float modsNo2RegenRate() {
+    return g_state.no2_regen_rate;
 }
 
 } // namespace nfsu2

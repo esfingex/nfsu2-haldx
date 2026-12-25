@@ -266,6 +266,20 @@ def cmd_repair(args: argparse.Namespace) -> int:
                 shutil.rmtree(bf)
                 print(f"removed {bf}/")
 
+    if args.set_bank is not None:
+        if args.set_bank < 0:
+            print("save: --set-bank cannot be negative", file=sys.stderr)
+            return 1
+        put_u32(data, MONEY, args.set_bank)
+        changed = True
+        print(f"profile: bank set to {args.set_bank}")
+    if args.set_save_mode is not None:
+        autosave = 1 if args.set_save_mode == "autosave" else 0
+        prompt = 1 if args.set_save_mode in ("autosave", "prompt") else 0
+        data[AUTOSAVE] = autosave
+        data[PROMPT] = prompt
+        changed = True
+        print(f"profile: save mode set to {args.set_save_mode}")
     if not sealed_right(data):
         seal(data)
         changed = True
@@ -295,6 +309,10 @@ def main(argv: list[str] | None = None) -> int:
                         help="remove cars whose type is not in the stock game")
     repair.add_argument("--clean-sidecars", action="store_true",
                         help="remove mod sidecar files (MODPARTS.DAT, MODPARTS.NEW, BF/)")
+    repair.add_argument("--set-bank", type=int, default=None,
+                        help="set career bank/cash")
+    repair.add_argument("--set-save-mode", choices=("autosave", "prompt", "off"), default=None,
+                        help="set the game's Save option")
     repair.add_argument("--dry-run", action="store_true")
     repair.set_defaults(func=cmd_repair)
     args = parser.parse_args(argv)

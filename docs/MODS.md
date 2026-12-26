@@ -68,7 +68,16 @@ cd /home/esfingex/workspace/nfsu2-haldx
 
 Abre una ventana con el perfil detectado automáticamente (o podés elegir
 archivo/carpeta), muestra nombre/checksums/autos de mods y permite cambiar
-banco, modo de guardado y limpiar datos de mods. Cada cambio hace backup.
+banco, modo de guardado, limpiar datos de mods y **maximizar prestaciones en
+todos los autos propios**. Cada cambio hace backup.
+
+El botón **Maximizar prestaciones (autos propios)** aplica el equivalente a
+tener instaladas las piezas de rendimiento de nivel 3 en todas las categorías
+(motor, turbo, ECU, transmisión, suspensión, neumáticos, frenos, peso, nitro y
+partes especiales) en cada auto de carrera con `owned = 1` y desbloqueado. No
+toca autos bloqueados, presets, partes visuales, tuning del dyno ni el resto
+del perfil; los hashes de piezas se toman de la tabla real de `GLOBALB.BUN` y
+se resella el checksum.
 
 ## Save y limpieza al quitar mods
 
@@ -85,9 +94,17 @@ tools/save_tool.py repair "/ruta/NFS Underground 2/MiPerfil" --strip-mod-cars
 # Editar banco y modo de guardado
 tools/save_tool.py repair "/ruta/NFS Underground 2/MiPerfil" --set-bank 500000 --set-save-mode prompt
 
+# Maximizar prestaciones en todos los autos propios (owned=1, sin bloqueo)
+tools/save_tool.py repair "/ruta/NFS Underground 2/MiPerfil" --max-performance
+
+# Probar sin escribir archivos
+tools/save_tool.py repair "/ruta/NFS Underground 2/MiPerfil" --max-performance --dry-run
+
 # Además borrar sidecars de mods (MODPARTS.DAT, MODPARTS.NEW, BF/)
 tools/save_tool.py repair "/ruta/NFS Underground 2/MiPerfil" --strip-mod-cars --clean-sidecars
 ```
 
 El perfil debe ser el archivo `20CM` de 54,966 bytes (o la carpeta que lo
-contiene). `--dry-run` muestra qué cambiaría sin tocar nada.
+contiene). `--dry-run` muestra qué cambiaría sin tocar nada. Si existe
+`GARAGE.DAT`, también se maximizan sus autos propios y se actualiza la huella
+del perfil para que el juego siga cargando esos slots.

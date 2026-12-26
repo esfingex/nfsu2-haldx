@@ -99,6 +99,8 @@ class SaveEditor(QWidget):
 
         apply_button = QPushButton("Aplicar cambios (hace backup)")
         layout.addWidget(apply_button)
+        max_perf_button = QPushButton("Maximizar prestaciones (autos propios)")
+        layout.addWidget(max_perf_button)
         self.output = QTextEdit()
         self.output.setReadOnly(True)
         layout.addWidget(self.output, 1)
@@ -107,6 +109,7 @@ class SaveEditor(QWidget):
         browse_dir.clicked.connect(self.pick_dir)
         refresh.clicked.connect(self.refresh)
         apply_button.clicked.connect(self.apply)
+        max_perf_button.clicked.connect(self.maximize_performance)
         self.path_edit.returnPressed.connect(self.refresh)
         self.refresh()
 
@@ -160,7 +163,14 @@ class SaveEditor(QWidget):
         lines = []
         for car in save_tool.profile_cars(data):
             state = "bloqueado" if car["locked"] else ("propio" if car["owned"] else "no propio")
-            lines.append(f"{car['section']}[{car['index']}]: {car['name']} ({car['parts']} partes, {state})")
+            line = f"{car['section']}[{car['index']}]: {car['name']} ({car['parts']} partes, {state}"
+            if car["section"] == "career":
+                if car["perf_maxed"]:
+                    line += ", rendimiento al máximo"
+                else:
+                    line += f", rendimiento {car['perf_installed']} piezas"
+                    line += f", niveles {list(car['perf_levels'])}"
+            lines.append(line + ")")
         self.cars_edit.setPlainText("\n".join(lines) if lines else "Sin autos guardados en este perfil.")
         self.output.setPlainText(f"Perfil: {path}\nSeleccioná los cambios y presioná Aplicar.")
 
@@ -183,6 +193,26 @@ class SaveEditor(QWidget):
             QMessageBox.warning(self, "Save Editor", text or "No se pudo aplicar el cambio.")
         else:
             QMessageBox.information(self, "Save Editor", "Cambios aplicados. Se creó un backup.")
+        self.refresh()
+
+    def maximize_performance(self) -> None:
+        raw = self.current_path()
+        if not raw:
+            QMessageBox.warning(self, "Save Editor", "Elegí un perfil primero.")
+            return
+        result = subprocess.run(
+            [sys.executable, str(CLI), "repair", raw, "--max-performance"],
+            text=True, capture_output=True,
+        )
+        text = (result.stdout + result.stderr).strip()
+        self.output.setPlainText(text)
+        if result.returncode != 0:
+            QMessageBox.warning(self, "Save Editor", text or "No se pudo maximizar el rendimiento.")
+        else:
+            QMessageBox.information(
+                self, "Save Editor",
+                "Prestaciones maximizadas en los autos propios. Se creó un backup.",
+            )
         self.refresh()
 
 

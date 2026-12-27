@@ -971,6 +971,46 @@ def backup_stamp(path: Path) -> str | None:
     return name.split(".bak-", 1)[1]
 
 
+def base_backup_stamp(stamp: str) -> str:
+    parts = stamp.split("-")
+    if len(parts) >= 3 and parts[2].isdigit():
+        return f"{parts[0]}-{parts[1]}"
+    return stamp
+
+
+def backup_pair(path: Path, stamp: str | None = None) -> tuple[Path, Path | None]:
+    """Copy the active profile and GARAGE.DAT with one shared timestamp."""
+    garage = path.parent / "GARAGE.DAT"
+    base = stamp or time.strftime("%Y%m%d-%H%M%S")
+    candidate = base
+    index = 1
+    while (path.with_name(f"{path.name}.bak-{candidate}").exists() or
+           (garage.is_file() and garage.with_name(f"GARAGE.DAT.bak-{candidate}").exists())):
+        candidate = f"{base}-{index}"
+        index += 1
+    profile_backup = backup(path, candidate)
+    garage_backup = backup(garage, candidate) if garage.is_file() else None
+    return profile_backup, garage_backup
+
+
+def ensure_game_backup(path: Path) -> tuple[Path | None, Path | None]:
+    """Create a backup only when the active game files differ from the latest."""
+    latest = latest_backup(path)
+    garage = path.parent / "GARAGE.DAT"
+    if latest is not None:
+        try:
+            same = path.read_bytes() == latest.read_bytes()
+            if same and garage.is_file():
+                stamp = base_backup_stamp(backup_stamp(latest) or "")
+                gbak = garage.with_name(f"GARAGE.DAT.bak-{stamp}")
+                same = gbak.is_file() and garage.read_bytes() == gbak.read_bytes()
+            if same:
+                return None, None
+        except OSError:
+            pass
+    return backup_pair(path)
+
+
 def _backup_key(path: Path) -> tuple[int, str]:
     stamp = backup_stamp(path)
     if stamp:
@@ -999,10 +1039,8 @@ def restore_latest_backup(path: Path) -> tuple[Path | None, Path | None]:
     src = latest_backup(path)
     if src is None:
         return None, None
-    stamp = backup_stamp(src) or ""
-    if len(stamp) > 15 and stamp[15:16] == "-":
-        stamp = stamp[:15]
-    backup(path)
+    stamp = base_backup_stamp(backup_stamp(src) or "")
+    backup_pair(path)
     shutil.copy2(src, path)
     garage_restored = None
     garage = path.parent / "GARAGE.DAT"
@@ -1064,13 +1102,13 @@ def write_profile_and_garage(
         pass
     if dry_run:
         return None, None
-    stamp = time.strftime("%Y%m%d-%H%M%S")
-    profile_backup = backup(path, stamp)
-    path.write_bytes(data)
-    garage_backup = None
     if garage is not None:
-        garage_backup = backup(garage_path, stamp)
+        profile_backup, garage_backup = backup_pair(path)
+        path.write_bytes(data)
         garage_path.write_bytes(garage)
+        return profile_backup, garage_backup
+    profile_backup, garage_backup = backup_pair(path)
+    path.write_bytes(data)
     return profile_backup, garage_backup
 
 
@@ -1259,6 +1297,15 @@ def cmd_repair(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_backup(args: argparse.Namespace) -> int:
+    path = resolve_profile(Path(args.profile))
+    profile_backup, garage_backup = backup_pair(path)
+    print(f"backup: {profile_backup}")
+    if garage_backup is not None:
+        print(f"backup: {garage_backup}")
+    return 0
+
+
 def cmd_restore(args: argparse.Namespace) -> int:
     path = resolve_profile(Path(args.profile))
     src, gsrc = restore_latest_backup(path)
@@ -1298,6 +1345,9 @@ def main(argv: list[str] | None = None) -> int:
                         help="set the game's Save option")
     repair.add_argument("--dry-run", action="store_true")
     repair.set_defaults(func=cmd_repair)
+    backup_cmd = sub.add_parser("backup", help="create a manual backup of profile and garage")
+    backup_cmd.add_argument("profile")
+    backup_cmd.set_defaults(func=cmd_backup)
     restore = sub.add_parser("restore", help="restore the latest automatic backup")
     restore.add_argument("profile")
     restore.set_defaults(func=cmd_restore)

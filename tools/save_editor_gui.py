@@ -208,6 +208,7 @@ class SaveEditor(QWidget):
         self.resize(900, 760)
         self.catalog: save_tool.PerformanceCatalog | None = None
         self.car_tabs: list[CarTab] = []
+        self._suppress_auto_backup = False
         self.original_bank = 0
         self.original_mode = "prompt"
         layout = QVBoxLayout(self)
@@ -253,6 +254,8 @@ class SaveEditor(QWidget):
 
         action_row = QHBoxLayout()
         self.apply_button = QPushButton("Aplicar cambios (hace backup)")
+        self.backup_button = QPushButton("Crear backup ahora")
+        self.backup_button.setToolTip("Copia el perfil activo y GARAGE.DAT con fecha/hora actual.")
         self.restore_button = QPushButton("Restaurar backup anterior")
         self.restore_button.setToolTip(
             "Reemplaza el perfil activo por la copia de seguridad más reciente. "
@@ -260,6 +263,7 @@ class SaveEditor(QWidget):
             "ver el archivo activo."
         )
         action_row.addWidget(self.apply_button)
+        action_row.addWidget(self.backup_button)
         action_row.addWidget(self.restore_button)
         layout.addLayout(action_row)
 
@@ -272,6 +276,7 @@ class SaveEditor(QWidget):
         browse_dir.clicked.connect(self.pick_dir)
         refresh.clicked.connect(self.refresh)
         self.apply_button.clicked.connect(self.apply)
+        self.backup_button.clicked.connect(self.create_backup)
         self.restore_button.clicked.connect(self.restore_backup)
         self.path_edit.returnPressed.connect(self.refresh)
         self.refresh()
@@ -307,6 +312,10 @@ class SaveEditor(QWidget):
             return
         try:
             path = save_tool.resolve_profile(Path(raw))
+            created_backup = None
+            if not self._suppress_auto_backup:
+                created_backup = save_tool.ensure_game_backup(path)
+            self._suppress_auto_backup = False
             data, garage_path, garage_data = save_tool.load_profile_and_garage(path)
         except (SystemExit, OSError) as error:
             self.output.setPlainText(str(error))
@@ -337,8 +346,11 @@ class SaveEditor(QWidget):
                 "física y la edición de categorías necesitan los datos del juego."
             )
         else:
+            backup_note = ""
+            if created_backup is not None and created_backup[0] is not None:
+                backup_note = f"\nBackup automático: {created_backup[0]}"
             self.output.setPlainText(
-                f"Perfil: {path}\nDatos de física: {self.catalog.path}\n"
+                f"Perfil: {path}\nDatos de física: {self.catalog.path}{backup_note}\n"
                 "Elegí un auto, ajustá solo categorías compradas y presioná Aplicar."
             )
 
@@ -371,7 +383,25 @@ class SaveEditor(QWidget):
                 QMessageBox.information(self, "Save Editor", "No había cambios para aplicar.")
             else:
                 QMessageBox.information(self, "Save Editor", "Cambios aplicados. Se creó un backup.")
+        self._suppress_auto_backup = True
         self.refresh()
+
+    def create_backup(self) -> None:
+        raw = self.current_path()
+        if not raw:
+            QMessageBox.warning(self, "Save Editor", "Elegí un perfil primero.")
+            return
+        try:
+            path = save_tool.resolve_profile(Path(raw))
+            profile_backup, garage_backup = save_tool.backup_pair(path)
+        except (SystemExit, OSError) as error:
+            QMessageBox.warning(self, "Save Editor", str(error))
+            return
+        text = f"Backup creado: {profile_backup}"
+        if garage_backup is not None:
+            text += f"\nBackup creado: {garage_backup}"
+        self.output.setPlainText(text)
+        QMessageBox.information(self, "Save Editor", text)
 
     def restore_backup(self) -> None:
         raw = self.current_path()
@@ -405,6 +435,7 @@ class SaveEditor(QWidget):
             text += f"\nRestaurado: GARAGE.DAT <- {gsrc}"
         self.output.setPlainText(text)
         QMessageBox.information(self, "Save Editor", "Backup restaurado.")
+        self._suppress_auto_backup = True
         self.refresh()
 
 

@@ -177,6 +177,30 @@ def test_latest_backup_uses_timestamp_name() -> None:
         assert save_tool.u32(profile.read_bytes(), save_tool.MONEY) == 30
 
 
+def test_auto_and_manual_backup() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        profile = folder / "sfx"
+        profile.write_bytes(make_profile(bank=40))
+        pbackup, gbackup = save_tool.ensure_game_backup(profile)
+        assert pbackup is not None and gbackup is None
+        assert len(list(folder.glob("sfx.bak-*"))) == 1
+        # Same content: no duplicate automatic backup.
+        assert save_tool.ensure_game_backup(profile) == (None, None)
+        assert len(list(folder.glob("sfx.bak-*"))) == 1
+        # New game save: automatic backup captures the new content.
+        profile.write_bytes(make_profile(bank=50))
+        pbackup2, _ = save_tool.ensure_game_backup(profile)
+        assert pbackup2 is not None
+        assert len(list(folder.glob("sfx.bak-*"))) == 2
+        # Manual backup always creates a fresh copy, even if unchanged.
+        manual, _ = save_tool.backup_pair(profile)
+        assert manual.is_file()
+        assert len(list(folder.glob("sfx.bak-*"))) == 3
+        assert save_tool.main(["backup", str(profile)]) == 0
+        assert len(list(folder.glob("sfx.bak-*"))) == 4
+
+
 def test_catalog_levels_and_locked_edits(tmp_path: Path) -> None:
     root = tmp_path
     (root / "GLOBAL").mkdir()
@@ -305,4 +329,5 @@ if __name__ == "__main__":
     test_strip_mod_cars()
     test_cli_repair_backup_restore()
     test_latest_backup_uses_timestamp_name()
+    test_auto_and_manual_backup()
     print("save_tool tests: ok")

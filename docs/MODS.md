@@ -89,10 +89,16 @@ En cada pestaña de auto:
   cada setup guardado sin modificar los cinco setups de 41 bytes.
 
 La pestaña **Perfil** mantiene el banco, el modo de guardado y las opciones de
-limpieza de mods. **Aplicar cambios** crea un backup con fecha/hora antes de
-escribir y actualiza los checksums; si existe `GARAGE.DAT`, actualiza su huella
-del perfil. **Restaurar último backup** recupera la copia más reciente del
-perfil (y su `GARAGE.DAT` emparejado si existe).
+limpieza de mods. Al abrir el editor (y al pulsar **Refrescar** si el juego
+guardó datos nuevos) se crea automáticamente un backup del perfil activo y de
+`GARAGE.DAT` si cambió respecto al último backup. El botón **Crear backup
+ahora** fuerza una copia manual en cualquier momento.
+
+**Aplicar cambios** crea un backup con fecha/hora antes de escribir y actualiza
+los checksums; si existe `GARAGE.DAT`, actualiza su huella del perfil.
+**Restaurar backup anterior** recupera la copia más reciente del perfil (y su
+`GARAGE.DAT` emparejado si existe) y guarda antes una copia del estado actual;
+la fecha/hora del archivo activo se muestra en **Archivo modificado**.
 
 ## Save y limpieza al quitar mods
 
@@ -117,6 +123,9 @@ tools/save_tool.py repair "/ruta/NFS Underground 2/sfx/sfx" --improve-existing
 
 # Probar sin escribir archivos
 tools/save_tool.py repair "/ruta/NFS Underground 2/sfx/sfx" --set-level career:1:3=2 --dry-run
+
+# Crear un backup manual del perfil y GARAGE.DAT
+tools/save_tool.py backup "/ruta/NFS Underground 2/sfx/sfx"
 
 # Restaurar el último backup automático
 tools/save_tool.py restore "/ruta/NFS Underground 2/sfx/sfx"

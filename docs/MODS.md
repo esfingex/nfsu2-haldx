@@ -76,17 +76,25 @@ En cada pestaña de auto:
 - Solo las categorías que el auto **ya posee** se pueden editar. Las categorías
   faltantes quedan bloqueadas y no se pueden agregar desde el editor; hay que
   desbloquearlas en el juego.
-- El botón **Mejorar categorías existentes (nivel 3)** sube únicamente las
-  categorías ya presentes en ese auto (equivale a la opción «mejorar según lo
-  actual»). Nunca agrega categorías ausentes ni toca partes visuales, tuning
-  del dyno, flags de piezas únicas ni otros datos del auto.
+- Los niveles de las categorías ya compradas se pueden ajustar manualmente;
+  las categorías faltantes siguen bloqueadas. El editor **no sube** piezas
+  automáticamente (unas piezas de nivel 1 siguen siendo nivel 1).
+- El botón **Optimizar ajuste fino (mantener piezas actuales)** calcula
+  automáticamente los cinco reglajes de dyno del auto (URL, Calle X, Derrape,
+  Aceleración y Circuito) usando únicamente las piezas y niveles que el auto
+  ya tiene. Ajusta muelles, amortiguadores, barras estabilizadoras, altura,
+  inclinación, agarre, frenos, carga aerodinámica, N2O, relación final/marchas
+  y las curvas de par de ECU/turbo según el modo de conducción. No cambia
+  niveles, paquetes de rendimiento, partes visuales, flags de piezas únicas ni
+  otros datos del auto.
 - Se muestra una vista previa de las métricas de física del juego para el auto
   actual y para los cambios sin aplicar: potencia (hp/kW), par (Nm), masa (kg),
   velocidad máxima (km/h), rating y clase. Se calculan con las tablas reales de
   `GLOBAL/GLOBALB.BUN` (CarTypeInfo + tabla de paquetes de rendimiento), los
-  paquetes instalados del auto y la curva guardada del modo de dyno elegido.
-- El selector de modo de dyno es solo de lectura: permite ver las métricas con
-  cada setup guardado sin modificar los cinco setups de 41 bytes.
+  paquetes instalados del auto y la curva guardada del modo elegido.
+- El selector de modo (URL, Calle X, Derrape, Aceleración, Circuito) permite
+  ver las métricas de cada uno de los cinco setups guardados y del ajuste
+  optimizado antes de aplicar.
 
 La pestaña **Perfil** mantiene el banco, el modo de guardado y las opciones de
 limpieza de mods. Al abrir el editor (y al pulsar **Refrescar** si el juego
@@ -118,7 +126,14 @@ tools/save_tool.py repair "/ruta/NFS Underground 2/sfx/sfx" --set-bank 500000 --
 # Editar una categoría ya comprada (auto/índice/categoría=nivel)
 tools/save_tool.py repair "/ruta/NFS Underground 2/sfx/sfx" --set-level career:1:3=2
 
-# Mejorar según lo actual: solo categorías ya presentes, sin agregar faltantes
+# Optimizar automáticamente el ajuste fino de todos los autos propios
+# (mantiene los niveles de rendimiento actuales; no sube piezas)
+tools/save_tool.py repair "/ruta/NFS Underground 2/sfx/sfx" --optimize-tuning
+
+# Optimizar el ajuste fino de un auto puntual (repetible)
+tools/save_tool.py repair "/ruta/NFS Underground 2/sfx/sfx" --optimize-tuning-car career:1
+
+# Opcional heredado: subir a nivel 3 solo categorías ya presentes
 tools/save_tool.py repair "/ruta/NFS Underground 2/sfx/sfx" --improve-existing
 
 # Probar sin escribir archivos
@@ -137,7 +152,9 @@ tools/save_tool.py repair "/ruta/NFS Underground 2/sfx/sfx" --strip-mod-cars --c
 El perfil debe ser el archivo `20CM` de 54,966 bytes (o la carpeta que lo
 contiene). Si `GLOBAL/GLOBALB.BUN` no se detecta desde la ruta del perfil, se
 puede indicar `--game-root "/ruta/Need for Speed Underground 2"` o exportar
-`NFSU2_GAME_ROOT` para habilitar métricas y edición de categorías. Los autos de
-`GARAGE.DAT` se listan como `garage:N` y se editan con las mismas reglas. El
-editor nunca modifica partes visuales, tuning del dyno ni otros bytes ajenos a
-la categoría elegida.
+`NFSU2_GAME_ROOT` para habilitar métricas, edición de categorías y ajuste fino
+automático. Los autos de `GARAGE.DAT` se listan como `garage:N` y se editan con
+las mismas reglas. El editor nunca modifica partes visuales ni otros bytes
+ajenos a la categoría o al reglaje elegido; el ajuste fino solo cambia los
+cinco bloques de reglaje del auto seleccionado y conserva sus niveles de
+piezas actuales.

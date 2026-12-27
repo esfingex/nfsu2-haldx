@@ -13,7 +13,9 @@ game's own performance-package table and CarTypeInfo physics block from
 `GLOBAL/GLOBALB.BUN` so category changes use the same package conflict rules
 and the editor can show physics-based metrics (power, torque, mass, top
 speed and rating) instead of package labels.  Missing categories remain
-blocked; only categories already owned by a car can be edited.
+blocked; only categories already owned by a car can be edited.  Automatic
+fine-tuning optimization changes only the car's five 41-byte dyno setups and
+keeps every performance category/package level as-is.
 """
 from __future__ import annotations
 
@@ -58,7 +60,8 @@ GARAGE_RECORD_COUNT = 5
 #               +0   10 float32 category levels
 #               +40  10 dwords unique-part tuning flags (leave untouched)
 #               +80  68 installed performance-package bytes
-#   860..1064 5 dyno tuning setups of 41 bytes each (leave untouched)
+#   860..1064 5 dyno fine-tuning setups of 41 bytes each (only the automatic
+#             fine-tuning optimizer changes them; category edits preserve them)
 #   1072       locked flag; 1073 owned flag
 PERF_OFFSET = 712
 PERF_LEVEL_SIZE = 40
@@ -86,8 +89,82 @@ PERF_CATEGORY_NAMES = (
 )
 # Number of effect channels the game averages for each category.
 PERF_CHANNELS = (1, 3, 1, 1, 1, 3, 1, 1, 1, 2)
-TUNING_MODE_NAMES = ("Circuito/Sprint", "Drag", "Drift", "Modo 4", "Modo 5")
+# The game stores five dyno fine-tuning sets in this order (mode labels from
+# the game's tuning menu).  Slots 0..4 are URL, Street X, Drift, Drag and
+# Circuit respectively.
+TUNING_MODE_NAMES = ("URL", "Calle X", "Derrape", "Aceleración", "Circuito")
+TUNING_MODE_KEYS = ("url", "street_x", "drift", "drag", "circuit")
+# Raw 41-byte setup: 23 signed slider bytes (0x64 = neutral, range 0..200),
+# followed by two 9-point torque curves (ECU and turbo, also 0x64 = neutral).
+TUNING_PARAM_NAMES = (
+    "Muelles delanteros",
+    "Muelles traseros",
+    "Amortiguadores delanteros",
+    "Amortiguadores traseros",
+    "Barra estabilizadora delantera",
+    "Barra estabilizadora trasera",
+    "Inclinación de ruedas delanteras",
+    "Altura delantera",
+    "Altura trasera",
+    "Relación final",
+    "1ª marcha",
+    "2ª marcha",
+    "3ª marcha",
+    "4ª marcha",
+    "5ª marcha",
+    "6ª marcha",
+    "Duración del N2O",
+    "Par del N2O",
+    "Desviación de frenos",
+    "Agarre delantero",
+    "Agarre trasero",
+    "Carga aerodinámica delantera",
+    "Carga aerodinámica trasera",
+)
+TUNING_ECU_CURVE_OFFSET = 23
+TUNING_TURBO_CURVE_OFFSET = 32
 DEFAULT_TUNING_SETUP = bytes([0x64]) * TUNING_SLOT_SIZE
+
+# Conservative, mode-specific performance targets for the 23 slider bytes.
+# Values are in the game's 0..200 byte range (100 = stock neutral).  They only
+# tune the existing setup; performance part levels/packages are never changed.
+TUNING_MODE_TARGETS = {
+    "url": {
+        "springs": (138, 134), "shocks": (132, 130), "sway": (136, 130),
+        "camber": 108, "lowering": (70, 70), "final_drive": 100,
+        "gears": (100, 100, 100, 100, 100, 100),
+        "nos": (140, 115), "brakes": 100, "grips": (185, 185),
+        "downforce": (140, 130), "rpm_bias": (0.78, 1.28),
+    },
+    "street_x": {
+        "springs": (152, 146), "shocks": (146, 142), "sway": (150, 142),
+        "camber": 110, "lowering": (60, 60), "final_drive": 120,
+        "gears": (100, 100, 100, 100, 100, 100),
+        "nos": (105, 145), "brakes": 105, "grips": (200, 200),
+        "downforce": (170, 160), "rpm_bias": (0.92, 1.10),
+    },
+    "drift": {
+        "springs": (72, 68), "shocks": (76, 72), "sway": (66, 60),
+        "camber": 110, "lowering": (65, 65), "final_drive": 112,
+        "gears": (100, 100, 100, 100, 100, 100),
+        "nos": (130, 125), "brakes": 108, "grips": (155, 55),
+        "downforce": (120, 105), "rpm_bias": (0.85, 1.08),
+    },
+    "drag": {
+        "springs": (90, 155), "shocks": (85, 60), "sway": (95, 150),
+        "camber": 100, "lowering": (70, 70), "final_drive": 140,
+        "gears": (105, 105, 105, 105, 105, 100),
+        "nos": (70, 170), "brakes": 100, "grips": (180, 200),
+        "downforce": (105, 110), "rpm_bias": (0.98, 1.16),
+    },
+    "circuit": {
+        "springs": (150, 144), "shocks": (144, 140), "sway": (148, 140),
+        "camber": 108, "lowering": (60, 60), "final_drive": 112,
+        "gears": (100, 100, 100, 100, 100, 100),
+        "nos": (135, 120), "brakes": 102, "grips": (195, 195),
+        "downforce": (165, 155), "rpm_bias": (0.90, 1.12),
+    },
+}
 
 CARTYPE_CHUNK = 0x34600
 CARTYPE_RECORD_SIZE = 0x890
@@ -575,13 +652,121 @@ class PerformanceCatalog:
         if setup is None or len(setup) != TUNING_SLOT_SIZE or setup == DEFAULT_TUNING_SETUP:
             return [1.0] * 9
         # The last two 9-byte blocks are the dyno's 9-point engine/boost
-        # trims (100 = neutral).  Use their mean as the torque multiplier.
+        # curves (100 = neutral).  Use their mean as the torque multiplier.
         trims: list[float] = []
         for i in range(9):
-            a = setup[0x17 + i] / 100.0
-            b = setup[0x20 + i] / 100.0
+            a = setup[TUNING_ECU_CURVE_OFFSET + i] / 100.0
+            b = setup[TUNING_TURBO_CURVE_OFFSET + i] / 100.0
             trims.append(max(0.05, (a + b) * 0.5))
         return trims
+
+    @staticmethod
+    def _normalize_curve(vals: list[int], total: int = 900,
+                         low: int = 25, high: int = 190) -> list[int]:
+        """Clamp a 9-point curve while preserving its total torque budget."""
+        result = [max(low, min(high, int(round(v)))) for v in vals]
+        for _ in range(64):
+            delta = total - sum(result)
+            if delta == 0:
+                break
+            step = 1 if delta > 0 else -1
+            candidates = [
+                i for i, value in enumerate(result)
+                if (step > 0 and value < high) or (step < 0 and value > low)
+            ]
+            if not candidates:
+                break
+            # Spread corrections over the middle points first to keep the
+            # curve smooth and avoid pinning a single RPM point.
+            order = sorted(candidates, key=lambda i: abs(i - 4))
+            for i in order[:abs(delta)]:
+                result[i] += step
+        return result
+
+    def optimize_tuning_curves(self, car_hash: int, flags: bytes | bytearray,
+                               setup: bytes, mode_index: int,
+                               owns_turbo: bool = True) -> tuple[bytes, bytes]:
+        """Return optimized 9-point ECU and turbo curves for one driving mode.
+
+        The game's dyno curves are redistribution trims (100 = neutral).  We
+        preserve each curve's neutral total (average ~100) and bias torque
+        toward the engine's useful RPM band for the selected driving mode.
+        """
+        mode_key = TUNING_MODE_KEYS[mode_index % len(TUNING_MODE_KEYS)]
+        target = TUNING_MODE_TARGETS[mode_key]
+        try:
+            dest, _ct, _levels = self._build_physics(car_hash, flags)
+            torque = [max(1e-6, float(struct.unpack_from("<f", dest, 0x200 + 4 * i)[0]))
+                      for i in range(9)]
+        except (ValueError, IndexError, struct.error):
+            torque = [1.0] * 9
+        shape_mean = sum(torque) / len(torque)
+        start_bias, end_bias = target["rpm_bias"]
+        weights: list[float] = []
+        for i in range(9):
+            rpm_weight = start_bias + (end_bias - start_bias) * (i / 8.0)
+            # Amplify the engine's existing torque shape slightly; long flat
+            # curves fall back to the RPM-mode bias.
+            shape = max(0.5, min(1.6, torque[i] / shape_mean))
+            weights.append(max(0.05, rpm_weight * (0.65 + 0.35 * shape)))
+        total = 900.0
+        weight_sum = sum(weights) or 1.0
+        combined = self._normalize_curve(
+            [w * total / weight_sum for w in weights], total=900
+        )
+        deviations = [value - 100 for value in combined]
+        if owns_turbo:
+            # Share the redistribution between both curves so the ECU and
+            # turbo trims stay balanced instead of double-counting one curve.
+            ecu = self._normalize_curve(
+                [100 + 0.6 * d for d in deviations], total=900
+            )
+            turbo = self._normalize_curve(
+                [100 + 0.4 * d for d in deviations], total=900
+            )
+        else:
+            ecu = self._normalize_curve(combined, total=900)
+            turbo = [100] * 9
+        return bytes(ecu), bytes(turbo)
+
+    def optimize_tuning_setup(self, car_hash: int, flags: bytes | bytearray,
+                              setup: bytes, mode_index: int) -> bytes:
+        """Build a complete automatic fine-tuning setup for one mode.
+
+        Only the 41-byte dyno setup changes.  Performance categories,
+        installed packages, visual parts and unique-part flags are untouched.
+        """
+        if not 0 <= mode_index < len(TUNING_MODE_NAMES):
+            raise ValueError(f"modo de ajuste inválido: {mode_index}")
+        mode_key = TUNING_MODE_KEYS[mode_index]
+        target = TUNING_MODE_TARGETS[mode_key]
+        flags_bytes = bytes(flags)
+        levels = self.effect_levels(flags)
+        owns_nos = levels[2] > 1e-6 or any(
+            flags_bytes[i] for i in self.category_ids[2]
+        )
+        owns_turbo = levels[4] > 1e-6 or any(
+            flags_bytes[i] for i in self.category_ids[4]
+        )
+        result = bytearray(DEFAULT_TUNING_SETUP)
+        result[0:2] = bytes(target["springs"])
+        result[2:4] = bytes(target["shocks"])
+        result[4:6] = bytes(target["sway"])
+        result[6] = target["camber"]
+        result[7:9] = bytes(target["lowering"])
+        result[9] = target["final_drive"]
+        result[10:16] = bytes(target["gears"])
+        if owns_nos:
+            result[16:18] = bytes(target["nos"])
+        result[18] = target["brakes"]
+        result[19:21] = bytes(target["grips"])
+        result[21:23] = bytes(target["downforce"])
+        ecu, turbo = self.optimize_tuning_curves(
+            car_hash, flags, bytes(setup), mode_index, owns_turbo=owns_turbo
+        )
+        result[TUNING_ECU_CURVE_OFFSET:TUNING_ECU_CURVE_OFFSET + 9] = ecu
+        result[TUNING_TURBO_CURVE_OFFSET:TUNING_TURBO_CURVE_OFFSET + 9] = turbo
+        return bytes(result)
 
     def car_metrics(self, car_hash: int, flags: bytes | bytearray,
                     tuning_setup: bytes | None = None) -> dict[str, object]:
@@ -893,6 +1078,58 @@ def improve_existing_categories(
         if car_edits:
             edits[str(car["car_id"])] = car_edits
     return apply_car_edits(data, garage, catalog, edits)
+
+
+def optimize_fine_tuning(
+    data: bytearray,
+    garage: bytearray | None,
+    catalog: PerformanceCatalog,
+    car_ids: list[str] | None = None,
+    modes: list[int] | None = None,
+) -> list[str]:
+    """Automatically optimize the five dyno fine-tuning setups per owned car.
+
+    Performance category levels, installed packages, visual parts, unique-part
+    flags and all other record fields stay untouched.  Existing parts are
+    assumed; nothing is upgraded.
+    """
+    selected_modes = list(range(len(TUNING_MODE_NAMES))) if modes is None else list(modes)
+    for mode in selected_modes:
+        if not 0 <= mode < len(TUNING_MODE_NAMES):
+            raise ValueError(f"modo de ajuste inválido: {mode}")
+    wanted = set(car_ids) if car_ids is not None else None
+    available = {str(car["car_id"]) for car in owned_cars(data, garage)}
+    if wanted is not None:
+        unknown = sorted(wanted - available)
+        if unknown:
+            raise ValueError(f"auto inexistente o no editable: {', '.join(unknown)}")
+    changed: list[str] = []
+    for car in owned_cars(data, garage):
+        car_id = str(car["car_id"])
+        if wanted is not None and car_id not in wanted:
+            continue
+        buffer, record = _ensure_editable_car(data, garage, car_id)
+        car_hash = u32(buffer, record + 28)
+        flags = bytes(buffer[record + PERF_PARTS_OFFSET:record + PERF_PARTS_OFFSET + PERF_PARTS_SIZE])
+        old_setups = parse_tuning_setups(buffer, record)
+        new_setups = list(old_setups)
+        for mode in selected_modes:
+            new_setups[mode] = catalog.optimize_tuning_setup(
+                car_hash, flags, old_setups[mode], mode
+            )
+        if new_setups == old_setups:
+            continue
+        base = record + TUNING_OFFSET
+        for mode, setup in enumerate(new_setups):
+            buffer[base + mode * TUNING_SLOT_SIZE:base + (mode + 1) * TUNING_SLOT_SIZE] = setup
+        name = CAR_TYPE_NAMES.get(car_hash, "desconocido")
+        modes_text = ", ".join(TUNING_MODE_NAMES[m] for m in selected_modes)
+        changed.append(
+            f"{name} ({car_id}): ajuste fino optimizado sin cambiar piezas ({modes_text})"
+        )
+    if changed:
+        seal_profile_buffer(data)
+    return changed
 
 
 def seal_profile_buffer(data: bytearray) -> None:
@@ -1242,7 +1479,11 @@ def cmd_repair(args: argparse.Namespace) -> int:
             changed = True
             print(f"profile: save mode set to {args.set_save_mode}")
 
-    if args.set_level or args.improve_existing:
+    needs_catalog = bool(
+        args.set_level or args.improve_existing or args.optimize_tuning
+        or args.optimize_tuning_car
+    )
+    if needs_catalog:
         catalog = PerformanceCatalog.find_for_profile(path, args.game_root)
         if catalog is None:
             print(
@@ -1268,6 +1509,15 @@ def cmd_repair(args: argparse.Namespace) -> int:
                         print(line)
                 else:
                     print("performance: no owned categories needed improvement")
+            if args.optimize_tuning or args.optimize_tuning_car:
+                target_ids = None if args.optimize_tuning else list(args.optimize_tuning_car)
+                lines = optimize_fine_tuning(data, garage_data, catalog, target_ids)
+                if lines:
+                    changed = True
+                    for line in lines:
+                        print(line)
+                else:
+                    print("tuning: setups were already optimized")
         except ValueError as error:
             print(f"save: {error}", file=sys.stderr)
             return 1
@@ -1284,7 +1534,13 @@ def cmd_repair(args: argparse.Namespace) -> int:
         return 0
     if changed:
         profile_backup, garage_backup = write_profile_and_garage(
-            path, garage_path, data, garage_data if (garage_changed or args.set_level or args.improve_existing) else None
+            path,
+            garage_path,
+            data,
+            garage_data
+            if (garage_changed or args.set_level or args.improve_existing
+                or args.optimize_tuning or args.optimize_tuning_car)
+            else None,
         )
         if profile_backup:
             print(f"backup: {profile_backup}")
@@ -1342,6 +1598,12 @@ def main(argv: list[str] | None = None) -> int:
                         help="edit an existing performance category (repeatable)")
     repair.add_argument("--improve-existing", action="store_true",
                         help="raise only already-owned categories to level 3 (never adds categories)")
+    repair.add_argument("--optimize-tuning", action="store_true",
+                        help="optimize the five fine-tuning setups for every owned car "
+                             "without changing performance category levels")
+    repair.add_argument("--optimize-tuning-car", action="append", default=None,
+                        metavar="CAR",
+                        help="optimize fine-tuning only for this owned car id (repeatable, e.g. career:1)")
     repair.add_argument("--game-root", default=None,
                         help="game folder containing GLOBAL/GLOBALB.BUN")
     repair.add_argument("--set-bank", type=int, default=None,

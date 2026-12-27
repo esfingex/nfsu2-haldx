@@ -326,6 +326,131 @@ def test_catalog_levels_and_locked_edits(tmp_path: Path) -> None:
     assert save_tool.resolve_profile(folder) == profile
 
 
+def test_optimize_fine_tuning(tmp_path: Path) -> None:
+    root = tmp_path
+    (root / "GLOBAL").mkdir()
+    bun_path = root / "GLOBAL" / "GLOBALB.BUN"
+    bun_path.write_bytes(make_bun())
+    catalog = save_tool.PerformanceCatalog(bun_path)
+    data = make_profile(bank=555)
+
+    # Car 1: level 1 NOS/engine/turbo/suspension.  Car 2: engine + suspension only.
+    flags1 = bytearray(save_tool.PERF_PARTS_SIZE)
+    for category in (2, 3, 4, 5):
+        flags1[category * 3 + 0] = 1
+    rec1 = set_career_car(data, catalog, 0, "PEUGOT106", flags1)
+    flags2 = bytearray(save_tool.PERF_PARTS_SIZE)
+    for category in (3, 5):
+        flags2[category * 3 + 0] = 1
+    rec2 = set_career_car(data, catalog, 1, "SUPRA", flags2)
+    struct.pack_into("<I", data, rec1 + 32, 0xCAFEBABE)
+    struct.pack_into("<I", data, rec1 + save_tool.PERF_FLAGS_OFFSET, 0x0BADF00D)
+    data[rec1 + 1074:rec1 + 1080] = b"tail00"
+    for mode in range(5):
+        off = rec1 + save_tool.TUNING_OFFSET + mode * save_tool.TUNING_SLOT_SIZE
+        data[off:off + save_tool.TUNING_SLOT_SIZE] = bytes([0x64]) * save_tool.TUNING_SLOT_SIZE
+    before1 = bytes(data[rec1:rec1 + save_tool.CAREER_SZ])
+    before2 = bytes(data[rec2:rec2 + save_tool.CAREER_SZ])
+
+    lines = save_tool.optimize_fine_tuning(data, None, catalog)
+    assert len(lines) == 2 and all("ajuste fino optimizado" in line for line in lines), lines
+    assert save_tool.sealed_right(data)
+
+    # Only the 5x41 tuning block of each selected car changes.
+    after1 = bytes(data[rec1:rec1 + save_tool.CAREER_SZ])
+    after2 = bytes(data[rec2:rec2 + save_tool.CAREER_SZ])
+    tune_start = save_tool.TUNING_OFFSET
+    tune_end = tune_start + save_tool.TUNING_SIZE
+    assert after1[:tune_start] == before1[:tune_start]
+    assert after1[tune_end:] == before1[tune_end:]
+    assert after2[:tune_start] == before2[:tune_start]
+    assert after2[tune_end:] == before2[tune_end:]
+    # Performance levels/packages were not upgraded to level 3.
+    after_flags1 = bytes(data[rec1 + save_tool.PERF_PARTS_OFFSET:
+                               rec1 + save_tool.PERF_PARTS_OFFSET + save_tool.PERF_PARTS_SIZE])
+    assert after_flags1 == bytes(flags1)
+    after_levels1 = struct.unpack_from("<10f", data, rec1 + save_tool.PERF_OFFSET)
+    assert abs(after_levels1[3] - 1.0) < 1e-5 and abs(after_levels1[5] - 1.0) < 1e-5
+    assert not save_tool._car_from_record("career", 1, data, rec1)["perf_maxed"]
+
+    cars = {str(car["car_id"]): car for car in save_tool.owned_cars(data)}
+    car1 = cars["career:1"]
+    car2 = cars["career:2"]
+    for car in (car1, car2):
+        setups = car["tuning_setups"]
+        assert len(set(setups)) == 5, "each driving mode should have its own setup"
+        for setup in setups:
+            assert len(setup) == save_tool.TUNING_SLOT_SIZE
+            assert all(0 <= value <= 200 for value in setup)
+            assert sum(setup[23:32]) == 900
+            assert sum(setup[32:41]) == 900
+        assert setups[0][23:32] != setups[4][23:32]
+    # Drag setup is tuned for launch: rear shocks softer, final drive shorter.
+    drag = car1["tuning_setups"][3]
+    circuit = car1["tuning_setups"][4]
+    assert drag[3] < circuit[3]
+    assert drag[9] > circuit[9]
+    assert drag[17] > circuit[17]
+    # Car 1 owns NOS/turbo; car 2 does not, so its NOS/turbo bytes stay neutral.
+    assert car1["tuning_setups"][0][16:18] != bytes([100, 100])
+    assert car1["tuning_setups"][0][32:41] != bytes([100] * 9)
+    assert car2["tuning_setups"][0][16:18] == bytes([100, 100])
+    assert car2["tuning_setups"][0][32:41] == bytes([100] * 9)
+
+    # Metrics should not regress versus the old/neutral setup for any mode.
+    for car in (car1, car2):
+        for mode, setup in enumerate(car["tuning_setups"]):
+            old_setup = bytes([0x64]) * save_tool.TUNING_SLOT_SIZE
+            old_m = catalog.car_metrics(int(car["hash"]), bytes(car["perf_flags"]), old_setup)
+            new_m = catalog.car_metrics(int(car["hash"]), bytes(car["perf_flags"]), setup)
+            assert new_m["rating"] >= old_m["rating"] - 1e-6, (car["car_id"], mode)
+            assert new_m["top_speed_kmh"] >= old_m["top_speed_kmh"] - 1e-6, (car["car_id"], mode)
+
+    # CLI --optimize-tuning-car updates only the requested car and Garage fingerprint.
+    data[rec1 + tune_start:rec1 + tune_end] = before1[tune_start:tune_end]
+    save_tool.seal(data)
+    folder = root / "NFS Underground 2" / "sfx"
+    folder.mkdir(parents=True)
+    profile = folder / "sfx"
+    profile.write_bytes(data)
+    garage = folder / "GARAGE.DAT"
+    gdata = bytearray(save_tool.GARAGE_SIZE)
+    struct.pack_into("<8I", gdata, 0, save_tool.GARAGE_MAGIC, 1,
+                     save_tool.garage_fingerprint(data) & 0xFFFFFFFF,
+                     save_tool.garage_fingerprint(data) >> 32, 0, 0, 0, 0)
+    for slot in range(5):
+        off = 32 + slot * save_tool.CAREER_SZ
+        gdata[off + save_tool.LOCKED_OFFSET] = 1
+    gdata[32:32 + save_tool.CAREER_SZ] = data[rec1:rec1 + save_tool.CAREER_SZ]
+    garage.write_bytes(gdata)
+    old_fp = (save_tool.u32(gdata, 8), save_tool.u32(gdata, 12))
+    rec2_before = bytes(data[rec2:rec2 + save_tool.CAREER_SZ])
+    assert save_tool.main([
+        "repair", str(profile), "--game-root", str(root),
+        "--optimize-tuning-car", "career:1",
+        "--optimize-tuning-car", "garage:1",
+    ]) == 0
+    after_profile = profile.read_bytes()
+    assert save_tool.sealed_right(after_profile)
+    assert bytes(after_profile[rec2:rec2 + save_tool.CAREER_SZ]) == rec2_before
+    assert bytes(after_profile[rec1 + tune_start:rec1 + tune_end]) != bytes(data[rec1 + tune_start:rec1 + tune_end])
+    gafter = garage.read_bytes()
+    assert save_tool.garage_shape_ok(gafter)
+    new_fp = (save_tool.u32(gafter, 8), save_tool.u32(gafter, 12))
+    expected = save_tool.garage_fingerprint(after_profile)
+    assert new_fp == (expected & 0xFFFFFFFF, expected >> 32) and new_fp != old_fp
+    assert bytes(gafter[32 + tune_start:32 + tune_end]) != bytes(gdata[32 + tune_start:32 + tune_end])
+    assert len(list(folder.glob("sfx.bak-*"))) == 1
+    assert len(list(folder.glob("GARAGE.DAT.bak-*"))) == 1
+
+    # Dry-run does not write files.
+    assert save_tool.main([
+        "repair", str(profile), "--game-root", str(root),
+        "--optimize-tuning", "--dry-run",
+    ]) == 0
+    assert profile.read_bytes() == after_profile
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         test_catalog_levels_and_locked_edits(Path(tmp))
@@ -334,4 +459,6 @@ if __name__ == "__main__":
     test_cli_repair_backup_restore()
     test_latest_backup_uses_timestamp_name()
     test_auto_and_manual_backup()
+    with tempfile.TemporaryDirectory() as tmp2:
+        test_optimize_fine_tuning(Path(tmp2))
     print("save_tool tests: ok")

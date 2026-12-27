@@ -4,9 +4,10 @@
 
 Only owned, unlocked career/garage cars are listed, one tab per car.  Each
 tab exposes the performance categories the car already owns (missing
-categories stay locked), edits levels through the game's package table,
-previews physics metrics and offers the optional "improve existing" action
-that never adds missing categories.
+categories stay locked), can preview physics metrics and offers an automatic
+fine-tuning optimizer that adjusts the car's five dyno setups (suspension,
+grip, brakes, aero, NOS, ECU/turbo curves) for the parts it already has.
+Performance category levels are never upgraded automatically.
 """
 from __future__ import annotations
 
@@ -87,6 +88,8 @@ class CarTab(QWidget):
         self.combos: dict[int, QComboBox] = {}
         self.initial: dict[int, int] = {}
         self.owned_categories: set[int] = set()
+        self.pending_tuning: list[bytes] | None = None
+        self.original_setups: list[bytes] = list(car["tuning_setups"])
 
         layout = QVBoxLayout(self)
         title = QLabel(
@@ -95,7 +98,7 @@ class CarTab(QWidget):
         layout.addWidget(title)
 
         tuning_row = QHBoxLayout()
-        tuning_row.addWidget(QLabel("Tuning de dyno (solo lectura):"))
+        tuning_row.addWidget(QLabel("Ajuste fino por modo:"))
         self.mode_combo = QComboBox()
         for index, setup in enumerate(car["tuning_setups"]):
             changed = save_tool.tuning_custom_count(setup)
@@ -141,13 +144,15 @@ class CarTab(QWidget):
         layout.addWidget(box)
 
         buttons = QHBoxLayout()
-        improve = QPushButton("Mejorar categorías existentes (nivel 3)")
-        improve.setToolTip(
-            "Sube solo las categorías que este auto ya posee; nunca agrega "
-            "categorías faltantes ni toca el tuning/partes visuales."
+        optimize = QPushButton("Optimizar ajuste fino (mantener piezas actuales)")
+        optimize.setToolTip(
+            "Ajusta automáticamente los cinco setups de dyno (muelles, "
+            "amortiguadores, barras, altura, agarre, frenos, aerodinámica, "
+            "N2O, relación final/marchas y curvas ECU/turbo) para cada modo. "
+            "No sube ni agrega categorías de rendimiento ni toca partes visuales."
         )
-        improve.clicked.connect(self.improve_existing)
-        buttons.addWidget(improve)
+        optimize.clicked.connect(self.optimize_tuning)
+        buttons.addWidget(optimize)
         layout.addLayout(buttons)
         layout.addStretch(1)
 
@@ -174,25 +179,58 @@ class CarTab(QWidget):
                 result[category] = combo.currentIndex()
         return result
 
-    def improve_existing(self) -> None:
-        for category in sorted(self.owned_categories):
-            self.combos[category].setCurrentIndex(3)
+    def optimize_tuning(self) -> None:
+        if self.catalog is None:
+            QMessageBox.warning(
+                self, "Save Editor",
+                "Falta GLOBAL/GLOBALB.BUN: no se pueden calcular los ajustes finos."
+            )
+            return
+        flags = bytes(self.flags_after_edits())
+        try:
+            self.pending_tuning = [
+                self.catalog.optimize_tuning_setup(
+                    int(self.car["hash"]), flags, setup, mode
+                )
+                for mode, setup in enumerate(self.original_setups)
+            ]
+        except ValueError as error:
+            QMessageBox.warning(self, "Save Editor", str(error))
+            return
+        for index, setup in enumerate(self.pending_tuning):
+            changed = save_tool.tuning_custom_count(setup)
+            state = "por defecto" if changed == 0 else f"{changed} cambios"
+            self.mode_combo.setItemText(
+                index, f"{save_tool.TUNING_MODE_NAMES[index]} ({state}, optimizado)"
+            )
         self.update_preview()
+
+    def tuning_changed(self) -> bool:
+        return (self.pending_tuning is not None
+                and self.pending_tuning != self.original_setups)
 
     def update_preview(self) -> None:
         mode = max(0, self.mode_combo.currentIndex())
-        setup = self.car["tuning_setups"][mode]
+        if self.pending_tuning is not None:
+            setup = self.pending_tuning[mode]
+        else:
+            setup = self.car["tuning_setups"][mode]
         current_flags = self.car["perf_flags"]
         new_flags = self.flags_after_edits()
         if self.catalog is None:
             self.metrics_label.setText(format_metrics(None))
             return
         try:
-            current = self.catalog.car_metrics(int(self.car["hash"]), current_flags, setup)
-            if new_flags == current_flags:
+            current_setup = self.car["tuning_setups"][mode]
+            current = self.catalog.car_metrics(
+                int(self.car["hash"]), current_flags, current_setup
+            )
+            if new_flags == current_flags and setup == current_setup:
                 self.metrics_label.setText("Física actual: " + format_metrics(current))
             else:
-                preview = self.catalog.car_metrics(int(self.car["hash"]), new_flags, setup)
+                preview = self.catalog.car_metrics(
+                    int(self.car["hash"]), new_flags, setup
+                )
                 self.metrics_label.setText(
                     "Física actual: " + format_metrics(current) +
                     "\n<br><b>Previsto:</b> " + format_metrics(preview)
@@ -373,6 +411,8 @@ class SaveEditor(QWidget):
             car_id = str(tab.car["car_id"])
             for category, level in tab.edits().items():
                 args.extend(["--set-level", f"{car_id}:{category}={level}"])
+            if tab.tuning_changed():
+                args.extend(["--optimize-tuning-car", car_id])
         result = subprocess.run(args, text=True, capture_output=True)
         text = (result.stdout + result.stderr).strip()
         self.output.setPlainText(text)

@@ -539,12 +539,12 @@ int main() {
                 nfsu2::modsInit("");
                 const auto& fx = g_lastPostFx;
                 const float eps = 0.0001f;
-                if (std::abs(fx.contrast - 1.12f) > eps ||
-                    std::abs(fx.saturation - 1.05f) > eps ||
+                if (std::abs(fx.contrast - 1.06f) > eps ||
+                    std::abs(fx.saturation - 1.06f) > eps ||
                     std::abs(fx.sharpen - 0.25f) > eps ||
-                    std::abs(fx.brightness) > eps || fx.lut_width != 4 || fx.lut_height != 2 ||
-                    fx.lut_size != 2 || std::abs(fx.lut_strength - 0.75f) > eps ||
-                    g_lastLut.size() != 32) {
+                    std::abs(fx.brightness - 0.03f) > eps || fx.lut_width != 4 ||
+                    fx.lut_height != 2 || fx.lut_size != 2 ||
+                    std::abs(fx.lut_strength - 0.75f) > eps || g_lastLut.size() != 32) {
                     status = 33;
                 }
                 nfsu2::modsShutdown();

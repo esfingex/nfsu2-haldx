@@ -344,9 +344,10 @@ void modsInit(const std::string& game_root) {
                     saturation = 1.18f;
                     sharpen = 0.35f;
                 } else if (preset == "cinematic") {
-                    contrast = 1.12f;
-                    saturation = 1.05f;
+                    contrast = 1.06f;
+                    saturation = 1.06f;
                     sharpen = 0.25f;
+                    brightness = 0.03f;
                 } else if (preset == "sharp") {
                     contrast = 1.03f;
                     saturation = 1.05f;

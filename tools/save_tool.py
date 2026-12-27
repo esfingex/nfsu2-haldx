@@ -443,7 +443,10 @@ class PerformanceCatalog:
         levels: list[float] = []
         for cat in range(10):
             total = f32(sum(sums[cat]))
-            levels.append(f32(3.0 * total / PERF_CHANNELS[cat]))
+            # Match the game's x87 scale: multiply by 3, store float32, then
+            # divide by the channel count.
+            scaled = f32(total * 3.0)
+            levels.append(f32(scaled / PERF_CHANNELS[cat]))
         return levels
 
     def canonical_category_flags(self, flags: bytes | bytearray, category: int, level: int) -> bytearray:
@@ -495,7 +498,7 @@ class PerformanceCatalog:
 
         # Category 1: transmission (handler 0x5A6BD0).  The game uses the
         # second channel sum to pick the gear-ratio table and the first/third
-        # channels to blend final drive / related fields.
+        # channels to blend related drivetrain fields.
         lev = levels[1]
         if lev != 0.0:
             sums = self.category_channel_sums(flags)[1]
@@ -594,7 +597,9 @@ class PerformanceCatalog:
         governor_mph = float(struct.unpack_from("<f", dest, 0x290)[0])
         nitrous_kNm = float(struct.unpack_from("<f", dest, 0x2AC)[0])
         efficiency = float(struct.unpack_from("<f", dest, 0x1B0)[0]) or 1.0
-        final_drive = float(struct.unpack_from("<f", dest, 0x1CC)[0]) or 1.0
+        # Final drive comes from the selected gear-ratio table (0x1B8/0x1BC).
+        # 0x1CC is a separate blended coefficient and must not be used here.
+        final_drive = float(struct.unpack_from("<f", dest, 0x1B8)[0]) or 1.0
         wheel_radius = float(struct.unpack_from("<f", dest, 0x20)[0]) or 0.3
         gear_count = max(1, min(8, struct.unpack_from("<i", dest, 0x1C8)[0]))
         ratios = []

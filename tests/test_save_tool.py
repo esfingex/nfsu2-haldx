@@ -36,10 +36,12 @@ def make_bun() -> bytes:
         for i in range(9):
             struct.pack_into("<f", rec, 0x110 + 0x200 + i * 4, 0.12)
         struct.pack_into("<f", rec, 0x110 + 0x260, 0.000375)  # drag
-        struct.pack_into("<f", rec, 0x110 + 0x290, 125.0)     # governor mph
+        struct.pack_into("<f", rec, 0x110 + 0x290, 0.0)        # no governor
         struct.pack_into("<f", rec, 0x110 + 0x1B0, 0.8)       # efficiency
+        struct.pack_into("<f", rec, 0x110 + 0x1B8, 4.0)       # final drive
+        struct.pack_into("<f", rec, 0x110 + 0x1BC, 4.0)       # final drive
+        struct.pack_into("<f", rec, 0x110 + 0x1CC, 99.0)      # unrelated coefficient
         struct.pack_into("<i", rec, 0x110 + 0x1C8, 5)         # gear count
-        struct.pack_into("<f", rec, 0x110 + 0x1CC, 4.0)       # final drive
         struct.pack_into("<f", rec, 0x110 + 0x20, 0.3)        # wheel radius
         for gear in range(5):
             struct.pack_into("<f", rec, 0x110 + 0x1D0 + 4 * (2 + gear), 3.0 - 0.4 * gear)
@@ -286,6 +288,8 @@ def test_catalog_levels_and_locked_edits(tmp_path: Path) -> None:
     for key in ("power_kw", "power_hp", "torque_nm", "mass_kg", "top_speed_kmh", "rating", "class"):
         assert key in default_metrics
     assert default_metrics["power_hp"] > 0 and default_metrics["top_speed_kmh"] > 0
+    # 0x1CC is not the final drive; a bogus value there must not collapse speed.
+    assert default_metrics["top_speed_kmh"] > 80.0
     assert default_metrics["rating"] > 0 and default_metrics["class"] in (0, 1, 2, 3)
     assert tuned_metrics["torque_nm"] > default_metrics["torque_nm"]
 

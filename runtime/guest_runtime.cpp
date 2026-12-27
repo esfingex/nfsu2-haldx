@@ -1372,6 +1372,10 @@ extern "C" int nfs_guest_resolution(){
     // later queries use the slot the game/player actually selected.
     if(firstGameResolution){
         if(guestActiveResolutionSlot<guestRenderModes.size())write32(0x870d1c,guestActiveResolutionSlot);
+        // The game rebuilds its supported-mode table by enumerating D3D9
+        // adapter modes, which may lack the custom 16:9 rows. Keep every row
+        // selectable so the saved selector slot is not clamped back to default.
+        for(uint32_t i=0;i<guestRenderModes.size();++i)write32(0x86e880+i*4,1);
         firstGameResolution=false;
     }
     uint32_t index=read32(0x870d1c);if(index>=guestRenderModes.size())index=guestActiveResolutionSlot;

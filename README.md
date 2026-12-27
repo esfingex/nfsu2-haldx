@@ -14,32 +14,76 @@ plataforma D3D9 → DXVK y el host SDL3.
 
 ## Requisitos
 
-- `haldx` compilado e instalado en un prefijo (por ejemplo `../haldx-install`).
+- Linux (el player usa SDL3 + DXVK Native; es Linux-first).
 - Una copia legal del juego en una carpeta propia (no se incluye aquí).
-- CMake ≥ 3.22 y clang (un build con GCC congela las intros).
-- SDL3 de desarrollo (`pkg-config sdl3`) y DXVK Native
-  (`dxvk-native-3.1.1-steamrt-sniper.tar.gz`).
-- Xvfb solo para el harness funcional.
+- Conexión a internet la primera vez si el script debe instalar paquetes o
+  clonar/levantar el juego.
+- Un tarball de DXVK Native (`dxvk-native-3.1.1-steamrt-sniper.tar.gz`); el
+  bootstrap lo extrae automáticamente en `work/dxvk-native`.
+- `haldx` como checkout vecino (`../haldx`); el bootstrap también lo compila e
+  instala. Si ya lo tenés instalado, podés usar `--skip-haldx --haldx-prefix`.
 
 Los artefactos locales de ejecución no se distribuyen con el repositorio y
 quedan fuera de git.
 
-## Compilar
+## Compilación e instalación rápida
+
+Con el repositorio `haldx` clonado al lado de `nfsu2-haldx`:
 
 ```bash
-# 1. Instalar haldx con DXVK (una vez)
-cmake -S ../haldx -B ../haldx/build/release \
-  -DCMAKE_BUILD_TYPE=Release \
-  -DHALD_X_DXVK_INCLUDE_DIR="$PWD/work/dxvk-native/usr/include/dxvk"
-cmake --build ../haldx/build/release --parallel
-cmake --install ../haldx/build/release --prefix ../haldx-install
+cd /ruta/a/nfsu2-haldx
+./scripts/bootstrap.sh \
+  --game-root "/ruta/Need for Speed Underground 2" \
+  --dxvk-tarball ~/Descargas/dxvk-native-3.1.1-steamrt-sniper.tar.gz
+```
 
-# 2. Compilar cartucho, player y editor de input
-cmake -S . -B build -DCMAKE_PREFIX_PATH=../haldx-install \
-  -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
-cmake --build build --parallel 2
+El script:
 
-# 3. Gates: análisis estático, build, ctest y carga headless del cartucho
+1. Detecta el sistema operativo/gestor de paquetes e instala las librerías de
+   compilación (clang, cmake, ninja, git, python3, zlib, SDL3, Vulkan loader,
+   etc.) y los módulos Python `capstone`/`pefile`.
+2. Compila e instala `haldx` (Release) en `../haldx-install`.
+3. Extrae DXVK Native en `work/dxvk-native`.
+4. Levanta `SPEED2.EXE` (si falta `gen/`) con `scripts/lift_game.sh`, compila el
+   cartucho/player y lo instala en `~/.local/share/nfsu2-haldx` como juego de
+   escritorio.
+
+Para lanzar el juego al terminar, agregá `--run`. Si solo querés recompilar
+cambios de código ya con todo instalado:
+
+```bash
+./scripts/bootstrap.sh --skip-deps --skip-haldx --skip-lift
+```
+
+Opciones principales: `--prefix DIR` (instalación del juego), `--haldx-prefix
+DIR`, `--haldx-source DIR`, `--pcrecomp DIR`, `--jobs N`, `--force`
+(regenerar `gen/`), `--no-install`, `--skip-deps`, `--skip-haldx`,
+`--skip-lift`, `--run`. Ver `scripts/bootstrap.sh --help`.
+
+> En distribuciones sin paquete SDL3 reciente (por ejemplo Debian/Ubuntu
+> antiguos) instalá SDL3 3.2+ y las herramientas de compilación manualmente y
+> ejecutá de nuevo el script con `--skip-deps`.
+
+### Pasos manuales equivalentes
+
+```bash
+# 1. Dependencias (ejemplo Arch/CachyOS; usá el gestor de tu distro)
+sudo pacman -S --needed base-devel clang cmake ninja git pkgconf python python-pip \
+  zlib sdl3 vulkan-icd-loader
+
+# 2. haldx (si no usás scripts/bootstrap.sh del vecino)
+../haldx/scripts/bootstrap.sh \
+  --prefix ../haldx-install \
+  --dxvk-include "$PWD/work/dxvk-native/usr/include/dxvk"
+
+# 3. DXVK Native
+scripts/prepare_dxvk.sh ~/Descargas/dxvk-native-3.1.1-steamrt-sniper.tar.gz
+
+# 4. Levantar, compilar e instalar NFSU2
+scripts/lift_game.sh --game-root "/ruta/Need for Speed Underground 2" \
+  --haldx-prefix ../haldx-install
+
+# Gates: análisis estático, build, ctest y carga headless del cartucho
 scripts/check.sh
 ```
 

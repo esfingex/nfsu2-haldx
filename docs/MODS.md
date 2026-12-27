@@ -31,6 +31,10 @@ priority = 10
 - `type = native`: mod nativo compilado en el cartucho. Por ahora:
   - `feature = no2_regen`: recarga gradual de nitro; `rate` en porcentaje por
     segundo (por defecto 2.5).
+  - `feature = rubberband`: controla el rubber-banding de la IA en carreras de
+    carrera. `mode = off` quita el catch-up por completo (la IA no espera ni
+    acelera según la distancia); `mode = noboost` solo quita el impulso cuando
+    la IA va detrás; `mode = original` lo deja como el juego.
 - `enabled = 0` lo desactiva sin borrar archivos.
 - `priority`: si hay varios mods, el mayor pisa al menor cuando coinciden
   texturas u overlays.

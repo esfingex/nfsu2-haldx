@@ -175,6 +175,19 @@ bool writeManifest(const std::filesystem::path& path, uint32_t hash, ManifestMod
     return static_cast<bool>(out);
 }
 
+bool writeRubberbandManifest(const std::filesystem::path& path, const char* mode) {
+    std::ofstream out(path, std::ios::trunc);
+    if (!out)
+        return false;
+    out << "id = test-ai\n"
+        << "type = native\n"
+        << "feature = rubberband\n"
+        << "enabled = 1\n";
+    if (mode)
+        out << "mode = " << mode << "\n";
+    return static_cast<bool>(out);
+}
+
 int runOverride(const std::vector<uint8_t>& pixels,
                 HaldxD3D9TextureReplacement* output = nullptr) {
     HaldxD3D9TextureUpload upload{};
@@ -275,6 +288,39 @@ int main() {
                 status = 11; // hidden texture must resolve to a transparent replacement
             }
             nfsu2::modsShutdown();
+        }
+    }
+    if (status == 0) {
+        const std::filesystem::path ai_dir = root / "test-ai";
+        const std::filesystem::path ai_ini = ai_dir / "mod.ini";
+        std::filesystem::create_directories(ai_dir, ec);
+        if (ec || !writeRubberbandManifest(ai_ini, "off")) {
+            status = 12;
+        } else {
+            nfsu2::modsInit("");
+            if (nfs_mods_rubberband_mode() != 2)
+                status = 13;
+            nfsu2::modsShutdown();
+        }
+        if (status == 0) {
+            if (!writeRubberbandManifest(ai_ini, "noboost")) {
+                status = 14;
+            } else {
+                nfsu2::modsInit("");
+                if (nfs_mods_rubberband_mode() != 1)
+                    status = 15;
+                nfsu2::modsShutdown();
+            }
+        }
+        if (status == 0) {
+            if (!writeRubberbandManifest(ai_ini, "original")) {
+                status = 16;
+            } else {
+                nfsu2::modsInit("");
+                if (nfs_mods_rubberband_mode() != 0)
+                    status = 17;
+                nfsu2::modsShutdown();
+            }
         }
     }
 #ifndef _WIN32

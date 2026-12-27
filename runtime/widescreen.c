@@ -229,9 +229,12 @@ void nfs_widescreen_apply_frame_rate(void) {
 
 static void set_esp_float(uint32_t offset, float value) { wrf(g_esp + offset, value); }
 
+void nfs_native_hook(uint32_t va);
+
 void recomp_hook(uint32_t va) {
     int site = 0;
     while (site < SITE_COUNT && k_sites[site] != va) ++site;
+    if (site == SITE_COUNT) { nfs_native_hook(va); return; }
     if (!s_enabled && site != FRAME_TIME) return;
     { static int trace = -1; static uint32_t seen[SITE_COUNT]; static int count;
       if (trace < 0) trace = getenv("NFSU2_WS_TRACE") != NULL;   /* first hit of each site */

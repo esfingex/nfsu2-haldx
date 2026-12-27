@@ -32,6 +32,8 @@ struct ModEntry {
     bool has_postfx = false;
     bool has_no2_regen = false;
     float no2_regen_rate = 2.5f;
+    bool has_rubberband = false;
+    int rubberband_mode = 2;
     float contrast = 1.0f;
     float saturation = 1.0f;
     float sharpen = 0.0f;
@@ -54,6 +56,7 @@ struct ModState {
     std::unordered_map<std::string, std::string> overlay;
     bool no2_regen = false;
     float no2_regen_rate = 2.5f;
+    int rubberband_mode = 0;
 #ifdef NFS_D3D9_BACKEND
     std::unordered_map<uint32_t, std::unique_ptr<CachedTexture>> cache;
 #endif
@@ -333,6 +336,23 @@ void modsInit(const std::string& game_root) {
                     mod.has_no2_regen = true;
                     if (const auto rate_it = values.find("rate"); rate_it != values.end())
                         mod.no2_regen_rate = static_cast<float>(std::atof(rate_it->second.c_str()));
+                } else if (feature == "rubberband") {
+                    mod.has_rubberband = true;
+                    mod.rubberband_mode = 2;
+                    if (const auto mode_it = values.find("mode"); mode_it != values.end()) {
+                        const std::string mode = lowerCopy(mode_it->second);
+                        if (mode == "noboost") {
+                            mod.rubberband_mode = 1;
+                        } else if (mode == "off" || mode.empty()) {
+                            mod.rubberband_mode = 2;
+                        } else if (mode == "original" || mode == "on" || mode == "default") {
+                            mod.rubberband_mode = 0;
+                        } else {
+                            NFS_RUNTIME_LOG(ANDROID_LOG_WARN, "NFSU2-Mods",
+                                            "mod %s: invalid rubberband mode '%s'", id.c_str(),
+                                            mode_it->second.c_str());
+                        }
+                    }
                 } else {
                     NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "NFSU2-Mods",
                                     "mod %s: native feature '%s' not handled", id.c_str(),
@@ -344,7 +364,7 @@ void modsInit(const std::string& game_root) {
                                 id.c_str(), type.c_str());
                 continue;
             }
-            if (!mod.has_archive && !mod.has_postfx && !mod.has_no2_regen &&
+            if (!mod.has_archive && !mod.has_postfx && !mod.has_no2_regen && !mod.has_rubberband &&
                 mod.overlay_files.empty() && mod.hidden_textures.empty()) {
                 NFS_RUNTIME_LOG(ANDROID_LOG_WARN, "NFSU2-Mods", "mod %s: no active files",
                                 id.c_str());
@@ -382,11 +402,18 @@ void modsInit(const std::string& game_root) {
         std::lock_guard<std::mutex> lock(g_state.mutex);
         g_state.no2_regen = false;
         g_state.no2_regen_rate = 2.5f;
+        g_state.rubberband_mode = 0;
         for (const auto& mod : mods) {
             if (mod.has_no2_regen) {
                 g_state.no2_regen = true;
                 g_state.no2_regen_rate = mod.no2_regen_rate;
             }
+            if (mod.has_rubberband)
+                g_state.rubberband_mode = mod.rubberband_mode;
+        }
+        if (g_state.rubberband_mode != 0) {
+            NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "NFSU2-Mods", "rubberband mode=%s",
+                            g_state.rubberband_mode == 1 ? "noboost" : "off");
         }
         g_state.mods = std::move(mods);
         g_state.overlay = std::move(overlay);
@@ -435,6 +462,7 @@ void modsShutdown() {
     g_state.mods.clear();
     g_state.overlay.clear();
     g_state.no2_regen = false;
+    g_state.rubberband_mode = 0;
 #ifdef NFS_D3D9_BACKEND
     g_state.cache.clear();
 #endif
@@ -456,4 +484,12 @@ float modsNo2RegenRate() {
     return g_state.no2_regen_rate;
 }
 
+int modsRubberbandMode() {
+    return g_state.rubberband_mode;
+}
+
 } // namespace nfsu2
+
+extern "C" int nfs_mods_rubberband_mode(void) {
+    return nfsu2::modsRubberbandMode();
+}

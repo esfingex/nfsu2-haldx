@@ -131,6 +131,7 @@ if(NFSU2_WITH_RUNTIME)
         runtime/tpf.cpp
         runtime/overrides.c
         runtime/widescreen.c
+        runtime/native_hooks.c
         "${NFSU2_PLATFORM_DIR}/headless_stubs.cpp"
         "${NFSU2_PLATFORM_DIR}/platform/overrides_linux.c"
     )
@@ -210,6 +211,7 @@ if(NFSU2_WITH_RUNTIME AND NFSU2_BUILD_PLAYER AND UNIX AND NOT APPLE)
             "${NFSU2_PLATFORM_DIR}/headless_stubs.cpp"
             "${NFSU2_PLATFORM_DIR}/adpf_stub.cpp"
             runtime/widescreen.c
+            runtime/native_hooks.c
         )
         target_include_directories(nfsu2_player_core PRIVATE
             "${CMAKE_CURRENT_SOURCE_DIR}/runtime"

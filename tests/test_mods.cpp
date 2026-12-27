@@ -1,0 +1,270 @@
+// SPDX-License-Identifier: MIT
+// Standalone tests for mod manifests and per-texture TPF exclusions.
+#include "mods.h"
+#include "tpf.h"
+
+#include <haldx/player/d3d9_bridge.h>
+
+#include <chrono>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <system_error>
+#include <vector>
+
+namespace {
+
+constexpr uint8_t kPassword[42] = {
+    0x73, 0x2A, 0x63, 0x7D, 0x5F, 0x0A, 0xA6, 0xBD, 0x7D, 0x65, 0x7E, 0x67, 0x61, 0x2A,
+    0x7F, 0x7F, 0x74, 0x61, 0x67, 0x5B, 0x60, 0x70, 0x45, 0x74, 0x5C, 0x22, 0x74, 0x5D,
+    0x6E, 0x6A, 0x73, 0x41, 0x77, 0x6E, 0x46, 0x47, 0x77, 0x49, 0x0C, 0x4B, 0x46, 0x6F,
+};
+
+void* g_overrideUser = nullptr;
+HaldxD3D9TextureOverrideFn g_overrideCallback = nullptr;
+
+uint32_t crcTable(uint32_t i) {
+    uint32_t v = i;
+    for (int b = 0; b < 8; ++b)
+        v = (v & 1u) ? (0xEDB88320u ^ (v >> 1)) : (v >> 1);
+    return v;
+}
+
+uint32_t zipCrc(const uint8_t* data, size_t n) {
+    uint32_t c = 0xFFFFFFFFu;
+    for (size_t i = 0; i < n; ++i)
+        c = crcTable((c ^ data[i]) & 0xFFu) ^ (c >> 8);
+    return c ^ 0xFFFFFFFFu;
+}
+
+void append16(std::vector<uint8_t>& v, uint16_t x) {
+    v.push_back(uint8_t(x));
+    v.push_back(uint8_t(x >> 8));
+}
+
+void append32(std::vector<uint8_t>& v, uint32_t x) {
+    for (int i = 0; i < 4; ++i)
+        v.push_back(uint8_t(x >> (8 * i)));
+}
+
+std::vector<uint8_t> encrypted(const std::vector<uint8_t>& plain, uint8_t check) {
+    uint32_t k0 = 0x12345678u, k1 = 0x23456789u, k2 = 0x34567890u;
+    auto update = [&](uint8_t b) {
+        k0 = crcTable((k0 ^ b) & 0xFFu) ^ (k0 >> 8);
+        k1 = (k1 + (k0 & 0xFFu)) * 134775813u + 1u;
+        k2 = crcTable((k2 ^ (k1 >> 24)) & 0xFFu) ^ (k2 >> 8);
+    };
+    for (uint8_t b : kPassword)
+        update(b);
+    std::vector<uint8_t> body;
+    auto push = [&](uint8_t p) {
+        const uint16_t t = uint16_t((k2 | 2u) & 0xFFFFu);
+        body.push_back(p ^ uint8_t((t * (t ^ 1u)) >> 8));
+        update(p);
+    };
+    for (int i = 0; i < 11; ++i)
+        push(0);
+    push(check);
+    for (uint8_t b : plain)
+        push(b);
+    return body;
+}
+
+std::vector<uint8_t> masked(std::vector<uint8_t> bytes) {
+    const uint8_t mask[4] = {0xA4, 0x3F, 0xA4, 0x3F};
+    for (size_t i = 0; i < bytes.size(); ++i)
+        bytes[i] ^= mask[i & 3u];
+    return bytes;
+}
+
+bool buildTpf(const std::string& path, uint32_t hash) {
+    char name[64];
+    std::snprintf(name, sizeof(name), "SPEED2.EXE_0x%08X.bmp", hash);
+    // 2x2 24-bit BMP (stride 8).
+    std::vector<uint8_t> bmp(54 + 16, 0);
+    bmp[0] = 'B';
+    bmp[1] = 'M';
+    uint32_t file_size = uint32_t(bmp.size()), data_off = 54, dib = 40;
+    std::memcpy(bmp.data() + 2, &file_size, 4);
+    std::memcpy(bmp.data() + 10, &data_off, 4);
+    std::memcpy(bmp.data() + 14, &dib, 4);
+    int32_t w = 2, h = 2;
+    uint16_t planes = 1, bpp = 24;
+    std::memcpy(bmp.data() + 18, &w, 4);
+    std::memcpy(bmp.data() + 22, &h, 4);
+    std::memcpy(bmp.data() + 26, &planes, 2);
+    std::memcpy(bmp.data() + 28, &bpp, 2);
+    const uint8_t rows[16] = {0, 0, 255, 0, 255, 0, 0, 0, 255, 0, 0, 255, 255, 255, 0, 0};
+    std::memcpy(bmp.data() + 54, rows, sizeof(rows));
+    const uint32_t crc = zipCrc(bmp.data(), bmp.size());
+    const std::vector<uint8_t> body = encrypted(bmp, uint8_t(crc >> 24));
+
+    std::vector<uint8_t> zip;
+    const uint32_t local = 0;
+    append32(zip, 0x04034B50u);
+    append16(zip, 20);
+    append16(zip, 1);
+    append16(zip, 0);
+    append16(zip, 0);
+    append16(zip, 0);
+    append32(zip, crc);
+    append32(zip, uint32_t(body.size()));
+    append32(zip, uint32_t(bmp.size()));
+    append16(zip, uint16_t(std::strlen(name)));
+    append16(zip, 0);
+    zip.insert(zip.end(), name, name + std::strlen(name));
+    zip.insert(zip.end(), body.begin(), body.end());
+    const uint32_t cd = uint32_t(zip.size());
+    append32(zip, 0x02014B50u);
+    append16(zip, 20);
+    append16(zip, 20);
+    append16(zip, 1);
+    append16(zip, 0);
+    append16(zip, 0);
+    append16(zip, 0);
+    append32(zip, crc);
+    append32(zip, uint32_t(body.size()));
+    append32(zip, uint32_t(bmp.size()));
+    append16(zip, uint16_t(std::strlen(name)));
+    append16(zip, 0);
+    append16(zip, 0);
+    append16(zip, 0);
+    append16(zip, 0);
+    append32(zip, 0);
+    append32(zip, local);
+    zip.insert(zip.end(), name, name + std::strlen(name));
+    const uint32_t cd_size = uint32_t(zip.size()) - cd;
+    append32(zip, 0x06054B50u);
+    append16(zip, 0);
+    append16(zip, 0);
+    append16(zip, 1);
+    append16(zip, 1);
+    append32(zip, cd_size);
+    append32(zip, cd);
+    append16(zip, 0);
+    const std::vector<uint8_t> out = masked(zip);
+    FILE* f = std::fopen(path.c_str(), "wb");
+    if (!f)
+        return false;
+    const bool ok = std::fwrite(out.data(), 1, out.size(), f) == out.size();
+    std::fclose(f);
+    return ok;
+}
+
+bool writeManifest(const std::filesystem::path& path, uint32_t hash, bool exclude) {
+    std::ofstream out(path, std::ios::trunc);
+    if (!out)
+        return false;
+    out << "id = test-tpf\n"
+        << "type = texture-tpf\n"
+        << "file = test.tpf\n"
+        << "enabled = 1\n"
+        << "priority = 10\n";
+    if (exclude) {
+        char line[128];
+        std::snprintf(line, sizeof(line), "exclude_texture = 0x%08X, 0xDEADBEEF\n", hash);
+        out << line;
+    }
+    return static_cast<bool>(out);
+}
+
+int runOverride(const std::vector<uint8_t>& pixels) {
+    HaldxD3D9TextureUpload upload{};
+    upload.width = 2;
+    upload.height = 2;
+    upload.levels = 1;
+    upload.format = 21; // A8R8G8B8 (4 bytes/pixel)
+    upload.pixels = pixels.data();
+    upload.pitch = 8;
+    upload.size = pixels.size();
+    HaldxD3D9TextureReplacement replacement{};
+    if (!g_overrideCallback)
+        return -100;
+    return g_overrideCallback(g_overrideUser, &upload, &replacement);
+}
+
+} // namespace
+
+void setD3D9TextureOverride(void* user, HaldxD3D9TextureOverrideFn callback) {
+    g_overrideUser = user;
+    g_overrideCallback = callback;
+}
+
+void setD3D9PostFx(const HaldxD3D9PostFxSettings*) {}
+
+int main() {
+    std::vector<uint8_t> pixels(16);
+    for (size_t i = 0; i < pixels.size(); ++i)
+        pixels[i] = uint8_t(0x30 + i);
+    const uint32_t hash = nfsu2::TpfArchive::texmodTextureHash(pixels.data(), pixels.size(), 2, 2,
+                                                               21);
+    if (!hash)
+        return 1;
+
+    const auto unique = std::chrono::steady_clock::now().time_since_epoch().count();
+    const std::filesystem::path root =
+        std::filesystem::temp_directory_path() / ("nfsu2_mods_test_" + std::to_string(unique));
+    const std::filesystem::path mod_dir = root / "test-tpf";
+    const std::filesystem::path tpf_path = mod_dir / "test.tpf";
+    const std::filesystem::path ini_path = mod_dir / "mod.ini";
+    std::error_code ec;
+    std::filesystem::create_directories(mod_dir, ec);
+    if (ec || !buildTpf(tpf_path.string(), hash)) {
+        std::filesystem::remove_all(root, ec);
+        return 2;
+    }
+
+#ifdef _WIN32
+    _putenv_s("NFSU2_MODS_DIR", root.string().c_str());
+#else
+    setenv("NFSU2_MODS_DIR", root.c_str(), 1);
+#endif
+
+    int status = 0;
+    if (!writeManifest(ini_path, hash, true)) {
+        status = 3;
+    } else {
+        nfsu2::modsInit("");
+        if (!g_overrideCallback) {
+            status = 4;
+        } else if (runOverride(pixels) != 0) {
+            status = 5; // excluded texture must leave the original game texture in place
+        }
+        nfsu2::modsShutdown();
+    }
+    if (status == 0) {
+        if (!writeManifest(ini_path, hash, false)) {
+            status = 6;
+        } else {
+            nfsu2::modsInit("");
+            if (!g_overrideCallback) {
+                status = 7;
+            } else {
+                HaldxD3D9TextureUpload upload{};
+                upload.width = 2;
+                upload.height = 2;
+                upload.levels = 1;
+                upload.format = 21;
+                upload.pixels = pixels.data();
+                upload.pitch = 8;
+                upload.size = pixels.size();
+                HaldxD3D9TextureReplacement replacement{};
+                if (g_overrideCallback(g_overrideUser, &upload, &replacement) != 1 ||
+                    replacement.width != 2 || replacement.height != 2 ||
+                    replacement.level_count != 1 || !replacement.levels) {
+                    status = 8; // without the exclusion the TPF entry still applies
+                }
+            }
+            nfsu2::modsShutdown();
+        }
+    }
+#ifndef _WIN32
+    unsetenv("NFSU2_MODS_DIR");
+#endif
+    std::filesystem::remove_all(root, ec);
+    return status;
+}

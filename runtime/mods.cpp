@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -13,6 +14,7 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -34,6 +36,7 @@ struct ModEntry {
     float saturation = 1.0f;
     float sharpen = 0.0f;
     float brightness = 0.0f;
+    std::unordered_set<uint32_t> excluded_textures;
     TpfArchive archive;
     std::vector<std::pair<std::string, std::string>> overlay_files;
 };
@@ -87,9 +90,44 @@ std::unordered_map<std::string, std::string> readIni(const std::filesystem::path
         const size_t equals = trimmed.find('=');
         if (equals == std::string::npos)
             continue;
-        values[lowerCopy(trim(trimmed.substr(0, equals)))] = trim(trimmed.substr(equals + 1));
+        const std::string key = lowerCopy(trim(trimmed.substr(0, equals)));
+        const std::string value = trim(trimmed.substr(equals + 1));
+        auto existing = values.find(key);
+        if (existing == values.end())
+            values.emplace(key, value);
+        else if (key == "exclude_texture")
+            existing->second += "," + value;
+        else
+            existing->second = value;
     }
     return values;
+}
+
+std::unordered_set<uint32_t> parseTextureHashList(const std::string& value) {
+    std::unordered_set<uint32_t> hashes;
+    std::string token;
+    auto flush = [&]() {
+        if (token.empty())
+            return;
+        errno = 0;
+        char* end = nullptr;
+        const unsigned long parsed = std::strtoul(token.c_str(), &end, 0);
+        if (errno == 0 && end && *end == '\0' && parsed <= 0xfffffffful) {
+            hashes.insert(static_cast<uint32_t>(parsed));
+        } else {
+            NFS_RUNTIME_LOG(ANDROID_LOG_WARN, "NFSU2-Mods", "invalid exclude_texture '%s'",
+                            token.c_str());
+        }
+        token.clear();
+    };
+    for (const char c : value) {
+        if (std::isspace(static_cast<unsigned char>(c)) || c == ',' || c == ';')
+            flush();
+        else
+            token.push_back(c);
+    }
+    flush();
+    return hashes;
 }
 
 std::filesystem::path resolveModsDir(const std::string& game_root) {
@@ -153,7 +191,8 @@ int textureOverrideCallback(void* user, const HaldxD3D9TextureUpload* upload,
     auto cached = state->cache.find(hash);
     if (cached == state->cache.end()) {
         for (auto it = state->mods.rbegin(); it != state->mods.rend(); ++it) {
-            if (!it->has_archive || !it->archive.hasHash(hash))
+            if (!it->has_archive || it->excluded_textures.count(hash) != 0 ||
+                !it->archive.hasHash(hash))
                 continue;
             TpfTextureData data;
             std::string error;
@@ -233,6 +272,9 @@ void modsInit(const std::string& game_root) {
             else
                 NFS_RUNTIME_LOG(ANDROID_LOG_WARN, "NFSU2-Mods", "mod %s: invalid overlay path",
                                 id.c_str());
+            if (const auto excluded_it = values.find("exclude_texture");
+                excluded_it != values.end())
+                mod.excluded_textures = parseTextureHashList(excluded_it->second);
             const auto type_it = values.find("type");
             const std::string type = type_it != values.end() ? lowerCopy(type_it->second) : "";
             if (type == "texture-tpf") {
@@ -286,11 +328,16 @@ void modsInit(const std::string& game_root) {
                                 id.c_str());
                 continue;
             }
-            NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "NFSU2-Mods",
-                            "loaded %s (textures=%zu overlay=%zu postfx=%d native=%d priority=%d)",
-                            id.c_str(), mod.has_archive ? mod.archive.entryCount() : size_t(0),
-                            mod.overlay_files.size(), int(mod.has_postfx), int(mod.has_no2_regen),
-                            mod.priority);
+            for (const uint32_t excluded : mod.excluded_textures) {
+                NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "NFSU2-Mods", "mod %s excludes texture 0x%08x",
+                                id.c_str(), excluded);
+            }
+            NFS_RUNTIME_LOG(
+                ANDROID_LOG_INFO, "NFSU2-Mods",
+                "loaded %s (textures=%zu excluded=%zu overlay=%zu postfx=%d native=%d priority=%d)",
+                id.c_str(), mod.has_archive ? mod.archive.entryCount() : size_t(0),
+                mod.excluded_textures.size(), mod.overlay_files.size(), int(mod.has_postfx),
+                int(mod.has_no2_regen), mod.priority);
             mods.push_back(std::move(mod));
         }
     }

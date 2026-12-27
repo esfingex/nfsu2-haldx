@@ -59,6 +59,22 @@ else()
 endif()
 add_test(NAME nfsu2.tpf COMMAND test_tpf)
 
+add_executable(test_mods test_mods.cpp
+    "${CMAKE_CURRENT_SOURCE_DIR}/../runtime/mods.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../runtime/tpf.cpp"
+)
+target_include_directories(test_mods PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/../runtime"
+)
+target_compile_definitions(test_mods PRIVATE NFS_D3D9_BACKEND=1)
+target_link_libraries(test_mods PRIVATE haldx::haldx ZLIB::ZLIB)
+if(MSVC)
+    target_compile_options(test_mods PRIVATE /W4 /WX)
+else()
+    target_compile_options(test_mods PRIVATE -Wall -Wextra -Werror)
+endif()
+add_test(NAME nfsu2.mods COMMAND test_mods)
+
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
     add_test(NAME nfsu2.save_tool

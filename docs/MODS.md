@@ -38,6 +38,11 @@ priority = 10
   sueltos que siguen la estructura del juego (por ejemplo
   `files/TRACKS/LOC4DYNTEX.BIN`). Si un archivo existe en el overlay, el
   cartucho usa el del mod en vez del archivo original.
+- `exclude_texture` (opcional, solo `texture-tpf`): hashes TexMod de texturas
+  que ese mod no debe reemplazar, separados por comas o espacios (por ejemplo
+  `exclude_texture = 0x1234ABCD, 0x5678EF01`). La clave se puede repetir. Para
+  esas texturas se conserva la textura original del juego (o la del mod de
+  menor prioridad si existe); el resto del paquete sigue activo.
 
 También se puede configurar `mods_dir` en `nfsu2-player.conf` o
 `NFSU2_MODS_DIR`. Si no se indica, se busca `./mods` y luego `<game_root>/mods`.

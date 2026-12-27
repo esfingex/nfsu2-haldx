@@ -9,9 +9,8 @@ plataforma D3D9 → DXVK y el host SDL3.
 
 > Estado: el juego arranca, muestra intros, menús, mundo libre y carrera con el
 > player Linux (SDL3 + DXVK Native). Sin los artefactos locales de ejecución,
-> el cartucho compila como stub. Queda QA manual fina de overlays FEng
-> (pausa/mapa/SMS), submenús, paridad visual con la versión original, reflejos
-> y entrada al garaje.
+> el cartucho compila como stub. QA manual general satisfactoria; quedan
+> mejoras opcionales de paridad visual, reflejos/garaje y plataformas.
 
 ## Requisitos
 

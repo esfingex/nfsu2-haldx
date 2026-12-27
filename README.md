@@ -8,9 +8,12 @@ juego. haldx aporta el ABI C, el cargador de cartuchos, el HLE genérico, la
 plataforma D3D9 → DXVK y el host SDL3.
 
 > Estado: el juego arranca, muestra intros, menús, mundo libre y carrera con el
-> player Linux (SDL3 + DXVK Native). Sin los artefactos locales de ejecución,
-> el cartucho compila como stub. QA manual general satisfactoria; quedan
-> mejoras opcionales de paridad visual, reflejos/garaje y plataformas.
+> player Linux (SDL3 + DXVK Native). Incluye mods locales opcionales (texturas
+> `.tpf`, overlays, PostFX con presets/LUT y mods nativos), editor gráfico de
+> guardado con métricas de física y backups, y scripts de compilación/instalación
+> asistidos por sistema operativo. Sin los artefactos locales de ejecución, el
+> cartucho compila como stub. QA manual general satisfactoria; quedan mejoras
+> opcionales de paridad visual, reflejos/garaje y plataformas.
 
 ## Requisitos
 
@@ -69,15 +72,15 @@ DIR`, `--haldx-source DIR`, `--pcrecomp DIR`, `--jobs N`, `--force`
 ```bash
 # 1. Dependencias (ejemplo Arch/CachyOS; usá el gestor de tu distro)
 sudo pacman -S --needed base-devel clang cmake ninja git pkgconf python python-pip \
-  zlib sdl3 vulkan-icd-loader
+  zlib sdl3 vulkan-icd-loader rust
 
-# 2. haldx (si no usás scripts/bootstrap.sh del vecino)
-../haldx/scripts/bootstrap.sh \
+# 2. DXVK Native
+scripts/prepare_dxvk.sh ~/Descargas/dxvk-native-3.1.1-steamrt-sniper.tar.gz
+
+# 3. haldx (si no usás scripts/bootstrap.sh del vecino)
+../haldx/scripts/bootstrap.sh --skip-deps \
   --prefix ../haldx-install \
   --dxvk-include "$PWD/work/dxvk-native/usr/include/dxvk"
-
-# 3. DXVK Native
-scripts/prepare_dxvk.sh ~/Descargas/dxvk-native-3.1.1-steamrt-sniper.tar.gz
 
 # 4. Levantar, compilar e instalar NFSU2
 scripts/lift_game.sh --game-root "/ruta/Need for Speed Underground 2" \
@@ -128,6 +131,25 @@ disponible. Los mods locales (por ejemplo texturas `.tpf`) se colocan en
 ../haldx-install/bin/haldx-console --project . --ticks 3 \
   --game-root "/ruta/Need for Speed Underground 2"
 ```
+
+## Mods y herramientas locales
+
+- **Mods locales** en `mods/` (nunca en git): paquetes de texturas TexMod
+  (`.tpf`), overlays de archivos, PostFX con presets y LUT de color, y mods
+  nativos (`no2_regen`, `fe_lights`, `unique_visuals`, `rubberband` y
+  `drag_steering`). Ver formato, ejemplos y claves en
+  [docs/MODS.md](docs/MODS.md).
+- **Preservar el juego original:** todos los mods son opt-in. En la
+  configuración local recomendada `no-rubberband` y `drag-steering` quedan
+  desactivados (`enabled = 0`) para no alterar la IA ni la conducción original;
+  Redux HD y los assets de PostFX/LUT se consiguen aparte.
+- **Editor de guardado:** `./scripts/save-editor.sh` abre la interfaz gráfica
+  (pestañas por auto, categorías bloqueadas/editables, métricas de física,
+  optimización de reglaje con piezas actuales, backups y restauración). El CLI
+  `tools/save_tool.py` ofrece las mismas operaciones y limpieza de perfiles.
+- **Publicación:** `scripts/export_release.sh` genera el tarball source-only en
+  `work/release/` sin assets ni historia de git; ver
+  [docs/RELEASE.md](docs/RELEASE.md).
 
 ### Instalación como juego de escritorio
 
@@ -185,6 +207,20 @@ tests/              tests CTest y escenarios funcionales
 2. Paridad visual con la versión original.
 3. Verificar reflejos y entrada al garaje.
 4. Backends Android/Windows.
+
+## Documentación
+
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): capas, runtime y separación
+  respecto de `haldx`.
+- [docs/CARTRIDGE.md](docs/CARTRIDGE.md): contrato del cartucho, `game_root`,
+  manifiesto y compilación/instalación.
+- [docs/MODS.md](docs/MODS.md): mods de texturas, overlays, PostFX/LUT, mods
+  nativos, editor de guardado y `save_tool.py`.
+- [docs/ROADMAP.md](docs/ROADMAP.md): estado y próximos pasos.
+- [docs/RELEASE.md](docs/RELEASE.md): límites de publicación y tarball
+  source-only.
+- [`../haldx/docs/GRAPHICS.md`](../haldx/docs/GRAPHICS.md): puente D3D9 → DXVK
+  y hooks genéricos de texturas/post-procesado que consume el cartucho.
 
 Ver [docs/ROADMAP.md](docs/ROADMAP.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) y [docs/MODS.md](docs/MODS.md).
 

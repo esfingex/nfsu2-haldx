@@ -61,6 +61,30 @@ Los artefactos de ejecución preparados localmente se compilan dentro del
 cartucho (`nfsu2_guest`) y del player cuando el runtime está activo. Quedan
 solo en el entorno local y no se versionan.
 
+## Compilación e instalación
+
+El camino recomendado es un solo comando:
+
+```bash
+scripts/bootstrap.sh \
+  --game-root "/ruta/Need for Speed Underground 2" \
+  --dxvk-tarball ~/Descargas/dxvk-native-3.1.1-steamrt-sniper.tar.gz
+```
+
+El script instala las dependencias del sistema según la distribución, compila
+e instala `haldx`, extrae DXVK Native en `work/dxvk-native`, ejecuta
+`scripts/lift_game.sh` (si falta `gen/`) y deja el juego instalado con
+`scripts/install.sh`. Ver el detalle y las opciones en el
+[`README.md`](../README.md#compilación-e-instalación-rápida).
+
+Para recompilar cambios de código o correr los gates con los artefactos ya
+preparados:
+
+```bash
+scripts/bootstrap.sh --skip-deps --skip-haldx --skip-lift
+scripts/check.sh
+```
+
 ## Manifiesto
 
 El proyecto incluye `haldx.cartridge`:

@@ -1,12 +1,25 @@
-# Mods
+# Mods y herramientas locales
 
-Los mods son locales: se colocan en `mods/` (ignorado por git) y el cartucho
-los descubre al arrancar. La consola `haldx` solo presta las costuras genéricas
-de D3D9; el catálogo, el formato y las políticas viven en `nfsu2-haldx`.
+Los mods son **locales y opcionales**: se colocan en `mods/` (ignorado por
+git) y el cartucho los descubre al arrancar. La consola `haldx` solo presta las
+costuras genéricas de D3D9 (reemplazo de texturas y post-procesado); el
+catálogo, el formato, los presets y las políticas viven en `nfsu2-haldx`.
 
-## Estructura
+Sin mods activos el juego usa sus reglas originales. Ningún mod modifica los
+archivos del juego ni los guardados: los reemplazos se resuelven en memoria y
+los assets de los mods (texturas, overlays, LUT) nunca se commitean ni se
+incluyen en el tarball de release.
 
-Cada mod es una carpeta dentro de `mods/` con un manifiesto `mod.ini`:
+## Descubrimiento y manifiesto
+
+El directorio de mods se busca en este orden:
+
+1. `NFSU2_MODS_DIR` (variable de entorno).
+2. `mods_dir` en `nfsu2-player.conf`.
+3. `./mods` si existe.
+4. `<game_root>/mods` si existe.
+
+Cada mod es una carpeta con un manifiesto `mod.ini` (o `mod.conf`):
 
 ```text
 mods/
@@ -25,39 +38,20 @@ enabled = 1
 priority = 10
 ```
 
-- `type = texture-tpf`: paquete de texturas TexMod (`.tpf`).
-- `type = postfx`: pase nativo de post-procesado. Acepta `preset = subtle`,
-  `vivid`, `cinematic`, `sharp` o `neutral`, que fija valores base de
-  `contrast`, `saturation`, `sharpen` y `brightness` (por defecto 1.05, 1.08,
-  0.30 y 0.0); las claves individuales sobrescriben al preset. También acepta
-  `lut = ruta.png` y `lut_strength = 0..1` para aplicar una LUT de color
-  opcional: PNG 8-bit RGB/RGBA no entrelazado de `N*N` por `N` píxeles (N
-  entre 2 y 64), con las slices de azul a lo largo de U, rojo dentro de cada
-  slice y verde en V. El archivo LUT es un asset local del mod.
-- `type = native`: mod nativo compilado en el cartucho. Por ahora:
-  - `feature = no2_regen`: recarga gradual de nitro; `rate` en porcentaje por
-    segundo (por defecto 2.5).
-  - `feature = rubberband`: controla el rubber-banding de la IA en carreras de
-    carrera. `mode = off` quita el catch-up por completo (la IA no espera ni
-    acelera según la distancia); `mode = noboost` solo quita el impulso cuando
-    la IA va detrás; `mode = original` lo deja como el juego.
-  - `feature = unique_visuals`: tras vencer a Caleb, habilita todas las piezas
-    visuales únicas (nivel 4) en las tiendas de cualquier auto de carrera, como
-    ya hacía el modo Customize del juego.
-  - `feature = fe_lights`: mantiene encendidas las luces de los autos en los
-    menús/turntables del frontend (menú principal, garaje y tiendas), sin
-    cambiar el comportamiento de luces en el mundo.
-  - `feature = drag_steering`: en carreras de drag mantiene el controlador de
-    conducción normal (dirección libre) en vez del controlador de carriles del
-    juego. Es opcional y viene desactivado localmente para conservar la
-    mecánica original.
-- `enabled = 0` lo desactiva sin borrar archivos.
-- `priority`: si hay varios mods, el mayor pisa al menor cuando coinciden
-  texturas u overlays.
+Claves comunes:
+
+- `id` (opcional): identificador del mod; si falta usa el nombre de la carpeta.
+- `enabled`: activado por defecto (`1`). `enabled = 0` o `false` lo desactiva
+  sin borrar archivos.
+- `priority`: los mods se ordenan de menor a mayor prioridad (empate por `id`);
+  el mayor pisa al menor cuando coinciden texturas, overlays o post-procesado.
+- `type`: `texture-tpf`, `postfx`, `native`, `overlay`/`file-overlay`; si se
+  omite y hay `overlay`, funciona como overlay.
 - `overlay` (opcional, por defecto `files`): carpeta del mod con archivos
   sueltos que siguen la estructura del juego (por ejemplo
   `files/TRACKS/LOC4DYNTEX.BIN`). Si un archivo existe en el overlay, el
-  cartucho usa el del mod en vez del archivo original.
+  cartucho usa el del mod en vez del archivo original. La búsqueda del host no
+  distingue mayúsculas/minúsculas y el path debe ser relativo y seguro.
 - `exclude_texture` (opcional): hashes TexMod de texturas que ese mod no debe
   reemplazar, separados por comas o espacios (por ejemplo
   `exclude_texture = 0x1234ABCD, 0x5678EF01`). La clave se puede repetir. Para
@@ -69,16 +63,31 @@ priority = 10
   prioridad sobre el reemplazo del paquete. Sirve para quitar un logo o una
   textura puntual sin modificar los archivos del juego ni apagar el mod.
 
-También se puede configurar `mods_dir` en `nfsu2-player.conf` o
-`NFSU2_MODS_DIR`. Si no se indica, se busca `./mods` y luego `<game_root>/mods`.
+Un mod sin archivos activos (ni texturas, ni overlay, ni postfx, ni feature
+nativo, ni texturas ocultas) se descarta con un aviso en el log.
 
 ## Texturas (TexMod `.tpf`)
+
+`type = texture-tpf` con `file = ruta.tpf` (relativa a la carpeta del mod).
 
 El runtime lee el `.tpf` local, descifra sus entradas y reemplaza la textura
 cuando coincide el hash de la superficie D3D9. Los DDS comprimidos DXT1/3/5 se
 suben con su cadena de mipmaps original; los BMP se expanden a BGRA8 con
 mipmaps generados. No hace falta TexMod, ReShade ni DLLs ASI de Windows; el
 juego original y sus archivos no se modifican.
+
+`exclude_texture` y `hide_texture` permiten afinar un paquete sin editarlo.
+Por ejemplo, para usar Redux HD pero conservar una textura puntual del juego:
+
+```ini
+id = redux-hd
+type = texture-tpf
+file = NFSU2Redux.tpf
+enabled = 1
+priority = 10
+exclude_texture = 0x1234ABCD
+hide_texture = 0x5678EF01
+```
 
 Para **Redux HD Textures**:
 
@@ -95,10 +104,165 @@ Agradecimiento especial a **Awesome Mods** (`epicawesomemods`) por
 redistribuye aquí: cada usuario lo descarga desde su página original y respeta
 sus condiciones.
 
+## Overlays de archivos
+
+`type = overlay` (o `file-overlay`) reemplaza archivos completos del juego por
+otros colocados en la carpeta `overlay` del mod (por defecto `files/`):
+
+```text
+mods/mi-overlay/
+  mod.ini
+  files/
+    TRACKS/LOC4DYNTEX.BIN
+```
+
+```ini
+id = mi-overlay
+type = overlay
+overlay = files
+enabled = 1
+priority = 20
+```
+
+Los archivos se resuelven por ruta relativa normalizada (sin distinguir
+mayúsculas/minúsculas) mediante el hook `resolve_host_path` de `GameProfile`;
+el resto del árbol del juego sigue saliendo de `game_root`.
+
+## PostFX y LUT de color
+
+`type = postfx` activa el pase nativo de post-procesado de `haldx::d3d9`
+(contraste, saturación, nitidez y brillo, opcionalmente con una LUT de color).
+Solo se aplica el mod `postfx` de mayor prioridad.
+
+Presets disponibles (valores base; las claves individuales los sobrescriben):
+
+| `preset` | `contrast` | `saturation` | `sharpen` | `brightness` |
+|---|---:|---:|---:|---:|
+| `default` (u omitido) | 1.05 | 1.08 | 0.30 | 0.00 |
+| `subtle` | 1.03 | 1.04 | 0.15 | 0.00 |
+| `vivid` | 1.08 | 1.18 | 0.35 | 0.00 |
+| `cinematic` | 1.06 | 1.06 | 0.25 | 0.03 |
+| `sharp` | 1.03 | 1.05 | 0.55 | 0.00 |
+| `none` / `neutral` | 1.00 | 1.00 | 0.00 | 0.00 |
+
+Claves:
+
+- `preset`: uno de los presets de la tabla; un preset desconocido avisa y usa
+  los valores por defecto.
+- `contrast`, `saturation`, `sharpen`, `brightness`: valores escalares
+  opcionales que sobrescriben al preset.
+- `lut = ruta.png`: LUT de color opcional, relativa a la carpeta del mod.
+  Debe ser un PNG de 8 bits RGB/RGBA sin entrelazado, de `N*N` píxeles de ancho
+  por `N` de alto (`2 <= N <= 64`), con las slices de azul a lo largo de U,
+  rojo dentro de cada slice y verde en V. El archivo LUT es un asset local del
+  mod.
+- `lut_strength = 0..1`: mezcla de la LUT (por defecto 1). `0` desactiva la
+  LUT. Si el PNG falta, es inválido o tiene dimensiones incorrectas, el mod
+  avisa y se usa solo el PostFX escalar.
+
+Ejemplo con preset y LUT locales:
+
+```ini
+id = postfx-lut
+type = postfx
+preset = cinematic
+lut = luts/warm.png
+lut_strength = 0.65
+brightness = 0.035
+enabled = 1
+priority = 21
+```
+
+Los rangos efectivos los acota `haldx::d3d9`: contraste `0.25..2.5`,
+saturación `0..2.5`, nitidez `0..2.5`, brillo `-0.5..0.5` y
+`lut_strength` `0..1`.
+
+## Mods nativos
+
+`type = native` activa una feature compilada en el cartucho (`feature = ...`).
+Los hooks trabajan sobre la memoria del invitado y el runtime en cada frame;
+no reescriben assets ni guardados. Si hay varias entradas de una feature con
+parámetro, gana la de mayor prioridad; las booleanas quedan activas si
+cualquiera lo está.
+
+- `feature = no2_regen`: recarga gradual de nitro durante la carrera. `rate`
+  es el porcentaje de nitro recuperado por segundo (por defecto `2.5`).
+
+  ```ini
+  id = no2-regen
+  type = native
+  feature = no2_regen
+  rate = 2.5
+  enabled = 1
+  ```
+
+- `feature = rubberband`: controla el rubber-banding de la IA en carreras de
+  circuito. `mode = off` (valor por defecto si se omite) quita el catch-up por
+  completo: la IA no frena cuando va adelante ni recibe impulso cuando va
+  detrás; `mode = noboost` solo quita el impulso cuando la IA va detrás;
+  `mode = original` (también `on` o `default`) deja el comportamiento original
+  del juego. Es opcional y se recomienda dejarlo desactivado para conservar el
+  balance original de la IA.
+
+  ```ini
+  id = no-rubberband
+  type = native
+  feature = rubberband
+  mode = off
+  enabled = 0
+  ```
+
+- `feature = unique_visuals`: tras vencer a Caleb, habilita todas las piezas
+  visuales únicas (nivel 4) en las tiendas de cualquier auto de carrera, como
+  ya hacía el modo Customize del juego.
+
+  ```ini
+  id = unique-visuals
+  type = native
+  feature = unique_visuals
+  enabled = 1
+  ```
+
+- `feature = fe_lights`: mantiene encendidas las luces de los autos en los
+  menús/turntables del frontend (menú principal, garaje y tiendas), sin
+  cambiar el comportamiento de luces en el mundo. Se aplica mientras el flujo
+  del juego está en el frontend y se restaura al salir o desactivar el mod.
+
+  ```ini
+  id = keep-lights
+  type = native
+  feature = fe_lights
+  enabled = 1
+  ```
+
+- `feature = drag_steering`: en carreras de drag mantiene el controlador de
+  conducción normal (dirección libre) en vez del controlador de carriles del
+  juego. Es opcional y viene desactivado en la configuración local recomendada
+  para conservar la mecánica original del drag.
+
+  ```ini
+  id = drag-steering
+  type = native
+  feature = drag_steering
+  enabled = 0
+  ```
+
+## Preservar el juego original por defecto
+
+- Todos los extras son mods locales opt-in; si `mods/` está vacío el cartucho
+  no cambia la jugabilidad.
+- `no-rubberband` y `drag-steering` quedan desactivados (`enabled = 0`) en la
+  configuración local recomendada: activarlos cambia la IA o la conducción de
+  drag respecto del juego original.
+- `unique-visuals`, `keep-lights` y `no2-regen` son mejoras de comodidad
+  opcionales.
+- ReduxHD, los overlays, los presets PostFX y las LUT son visuales opcionales;
+  sus assets se descargan/generan localmente y no se versionan.
+
 ## Editor gráfico de guardado
 
 ```bash
-cd /home/esfingex/workspace/nfsu2-haldx
+cd /ruta/a/nfsu2-haldx
 ./scripts/save-editor.sh
 ```
 

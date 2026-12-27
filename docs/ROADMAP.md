@@ -48,6 +48,22 @@ un gate de verificación o evidencia de QA.
 - [x] Widescreen, minimapa y velocímetro.
 - [ ] Layouts de gamepad/táctil (ya se leen perfiles `.amgp` y remaps).
 
+## v0.6 — Mods, visuales y herramientas
+
+- [x] Mods locales en `mods/`: texturas TexMod `.tpf` (DXT y BMP con
+      mipmaps), overlays de archivos, `exclude_texture` y `hide_texture`.
+- [x] PostFX nativo con presets (`subtle`, `vivid`, `cinematic`, `sharp`,
+      `neutral`) y LUT de color PNG opcional con `lut_strength`.
+- [x] Mods nativos: `no2_regen`, `rubberband` (`off`/`noboost`/`original`),
+      `unique_visuals`, `fe_lights` y `drag_steering` (los dos últimos
+      opcionales de juego; `rubberband` y `drag_steering` quedan desactivados
+      en la configuración recomendada para preservar el original).
+- [x] Editor gráfico de guardado y CLI `save_tool.py`: pestañas por auto,
+      categorías bloqueadas/editables, métricas de física, optimización de
+      reglaje con piezas actuales, backups/restauración y limpieza de mods.
+- [x] Bootstrap por sistema operativo (`scripts/bootstrap.sh`), script de
+      instalación de escritorio y documentación de compilación simplificada.
+
 ## Plataformas futuras
 
 - [ ] Android: backends de audio/input y build propio.

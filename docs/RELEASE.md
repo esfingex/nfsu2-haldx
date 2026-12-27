@@ -34,8 +34,14 @@ El repositorio incluye las fuentes del cartucho, la integración con `haldx`, la
 configuración, los tests y los scripts de build y verificación. Las herramientas
 genéricas de plataforma viven en `haldx`.
 
-- `scripts/play.sh`, `scripts/check.sh`, `scripts/qa_static.sh` y
-  `scripts/install.sh`: build local, gates, lanzamiento e instalación.
+- `scripts/bootstrap.sh`, `scripts/prepare_dxvk.sh` y
+  `scripts/lift_game.sh`: preparación de dependencias, DXVK Native, lift local,
+  build e instalación del juego.
+- `scripts/play.sh`, `scripts/check.sh`, `scripts/qa_static.sh`,
+  `scripts/install.sh` y `scripts/save-editor.sh`: lanzamiento, gates,
+  instalación de escritorio y editor de guardado.
+- Documentación pública: `README.md` y `docs/` (arquitectura, contrato,
+  mods/PostFX/LUT, hoja de ruta y límites de publicación).
 - `config/` contiene configuración y metadata de interoperabilidad, no código
   del juego.
 - `patches/graphics_cache/`: parche opcional del crate Rust compartido

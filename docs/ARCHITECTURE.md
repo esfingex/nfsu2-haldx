@@ -24,8 +24,17 @@ SDL3 host (haldx::sdl3_host)
   `widescreen.c`: overlays FEng/input, red/lobby, opciones extra y hooks de
   pantalla de NFSU2.
 - `runtime/guest_hle_generated.inc`: reglas HLE generadas para NFSU2.
+- `runtime/mods.{h,cpp}` y `runtime/png_lut.{h,cpp}`: catálogo local de mods
+  (`mods/`), manifiestos, overlays, paquetes TexMod `.tpf`, presets PostFX y
+  lector PNG de LUT.
+- `runtime/native_hooks.c`: hooks de las features nativas (rubberband,
+  unique visuals, luces de frontend, drag steering).
 - `linux/sdl3_host.cpp`: política NFSU2 sobre `haldx::sdl3_host` (fast-start,
   hotkeys de overlay/engage, probes y telemetría).
+- `tools/save_tool.py` y `tools/save_editor_gui.py` (vía
+  `scripts/save-editor.sh`): inspección/edición de perfiles de guardado,
+  métricas de física, optimización de reglaje, backups y limpieza de autos y
+  sidecars de mods.
 
 ## Qué NO va aquí
 
@@ -51,6 +60,22 @@ Los artefactos de ejecución preparados localmente no se versionan ni se
 distribuyen. El repositorio público conserva el código del cartucho, la
 configuración y la integración con haldx; si faltan esos artefactos, el build
 genera un cartucho stub válido para pruebas de contrato.
+
+Los mods y sus assets viven en `mods/` (ignorado): el runtime los descubre al
+arrancar y aplica texturas, overlays, PostFX/LUT y features nativas en memoria.
+La consola aporta las costuras genéricas de D3D9 (`setD3D9TextureOverride` y
+`setD3D9PostFx`); el cartucho decide el formato de mods, los presets y las
+políticas del juego. Ver [`MODS.md`](MODS.md).
+
+## Compilación
+
+- `scripts/bootstrap.sh` detecta el sistema/gestor de paquetes, instala las
+  dependencias, compila e instala haldx, prepara DXVK Native y ejecuta el
+  lift/compilación/instalación del juego.
+- `scripts/lift_game.sh` valida `SPEED2.EXE`, genera `gen/` (local), compila
+  el cartucho/player y lo instala.
+- `scripts/install.sh` prepara la instalación de escritorio; `scripts/check.sh`
+  corre los gates de build, `ctest` y carga headless.
 
 ## Capas
 

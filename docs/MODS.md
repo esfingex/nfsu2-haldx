@@ -35,6 +35,9 @@ priority = 10
     carrera. `mode = off` quita el catch-up por completo (la IA no espera ni
     acelera según la distancia); `mode = noboost` solo quita el impulso cuando
     la IA va detrás; `mode = original` lo deja como el juego.
+  - `feature = unique_visuals`: tras vencer a Caleb, habilita todas las piezas
+    visuales únicas (nivel 4) en las tiendas de cualquier auto de carrera, como
+    ya hacía el modo Customize del juego.
 - `enabled = 0` lo desactiva sin borrar archivos.
 - `priority`: si hay varios mods, el mayor pisa al menor cuando coinciden
   texturas u overlays.

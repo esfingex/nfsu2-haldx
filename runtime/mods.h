@@ -13,7 +13,9 @@ bool modsResolveFile(const std::string& relative_lower, std::string& host_path);
 bool modsNo2RegenEnabled();
 float modsNo2RegenRate();
 int modsRubberbandMode(); // 0 original, 1 no boost behind, 2 off
+bool modsUniqueVisualsEnabled();
 
 } // namespace nfsu2
 
 extern "C" int nfs_mods_rubberband_mode(void);
+extern "C" int nfs_mods_unique_visuals_enabled(void);

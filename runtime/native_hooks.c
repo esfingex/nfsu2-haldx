@@ -12,12 +12,24 @@
 
 extern int guest_is_readable(uint32_t va, uint32_t bytes);
 extern int nfs_mods_rubberband_mode(void);
+extern int nfs_mods_unique_visuals_enabled(void);
 
 #define CATCHUP_HOOK      0x0041774Bu
 #define G_CAREER_RACE     0x00863470u /* Career + 0x8730: career race being run */
 #define DRV_VEHICLE       0x00000004u
 #define DRV_PACE          0x00000770u /* AI driver: target speed factor M */
 #define VEH_BOOST         0x00000468u /* vehicle: max(M, 1), power and grip */
+
+#define UNIQUE_VISUAL_HOOK 0x00515590u
+#define CAREER_BASE       0x0085AD40u
+#define C_NEVENTS         0x00007AFCu
+#define C_EVENTS          0x00007B00u
+#define C_MAXEVENTS       0x00000181u
+#define G_S5_INFO         0x0086262Cu
+#define SI_FINAL          0x00000028u
+#define PART_LEVEL        5u
+#define LEVEL_UNIQUE      4u
+#define F_STAGE           4u
 
 static int readable_u32(uint32_t address) {
     return address && guest_is_readable(address, 4u);
@@ -64,7 +76,51 @@ static void apply_rubberband(void) {
     }
 }
 
+static int caleb_beaten(void) {
+    if (!readable_u32(G_S5_INFO))
+        return 0;
+    const uint32_t stage_info = MEM32(G_S5_INFO);
+    if (!stage_info || !guest_is_readable(stage_info, SI_FINAL + 4u))
+        return 0;
+    const uint32_t final_event = MEM32(stage_info + SI_FINAL);
+    if (!final_event || !readable_u32(CAREER_BASE + C_NEVENTS))
+        return 0;
+    const uint32_t event_count = MEM32(CAREER_BASE + C_NEVENTS);
+    if (event_count > C_MAXEVENTS)
+        return 0;
+    for (uint32_t i = 0; i < event_count; ++i) {
+        const uint32_t record = CAREER_BASE + C_EVENTS + 8u * i;
+        if (!guest_is_readable(record, 8u))
+            return 0;
+        if (MEM32(record) == final_event)
+            return MEM8(record + 6u) == 1u;
+    }
+    return 0;
+}
+
+static void apply_unique_visuals(void) {
+    if (!nfs_mods_unique_visuals_enabled())
+        return;
+    if ((g_ebx & 0xFFu) != 0)
+        return;
+    const uint32_t ebp = g_ebp;
+    if (!guest_is_readable(ebp + 8u, 12u))
+        return;
+    if ((MEM8(ebp + 8u) & F_STAGE) == 0)
+        return;
+    const uint32_t part = MEM32(ebp + 0x10u);
+    if (!part || !guest_is_readable(part, PART_LEVEL + 1u))
+        return;
+    if (((MEM8(part + PART_LEVEL) >> 5) & 7u) != LEVEL_UNIQUE)
+        return;
+    if (!caleb_beaten())
+        return;
+    g_ebx |= 1u;
+}
+
 void nfs_native_hook(uint32_t va) {
     if (va == CATCHUP_HOOK)
         apply_rubberband();
+    else if (va == UNIQUE_VISUAL_HOOK)
+        apply_unique_visuals();
 }

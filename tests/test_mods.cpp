@@ -188,6 +188,17 @@ bool writeRubberbandManifest(const std::filesystem::path& path, const char* mode
     return static_cast<bool>(out);
 }
 
+bool writeUniqueVisualsManifest(const std::filesystem::path& path, bool enabled) {
+    std::ofstream out(path, std::ios::trunc);
+    if (!out)
+        return false;
+    out << "id = test-unique\n"
+        << "type = native\n"
+        << "feature = unique_visuals\n"
+        << "enabled = " << (enabled ? "1" : "0") << "\n";
+    return static_cast<bool>(out);
+}
+
 int runOverride(const std::vector<uint8_t>& pixels,
                 HaldxD3D9TextureReplacement* output = nullptr) {
     HaldxD3D9TextureUpload upload{};
@@ -320,6 +331,29 @@ int main() {
                 if (nfs_mods_rubberband_mode() != 0)
                     status = 17;
                 nfsu2::modsShutdown();
+            }
+        }
+        if (status == 0) {
+            const std::filesystem::path unique_dir = root / "test-unique";
+            const std::filesystem::path unique_ini = unique_dir / "mod.ini";
+            std::filesystem::create_directories(unique_dir, ec);
+            if (ec || !writeUniqueVisualsManifest(unique_ini, true)) {
+                status = 18;
+            } else {
+                nfsu2::modsInit("");
+                if (nfs_mods_unique_visuals_enabled() != 1)
+                    status = 19;
+                nfsu2::modsShutdown();
+            }
+            if (status == 0) {
+                if (!writeUniqueVisualsManifest(unique_ini, false)) {
+                    status = 20;
+                } else {
+                    nfsu2::modsInit("");
+                    if (nfs_mods_unique_visuals_enabled() != 0)
+                        status = 21;
+                    nfsu2::modsShutdown();
+                }
             }
         }
     }

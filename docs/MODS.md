@@ -41,6 +41,10 @@ priority = 10
   - `feature = fe_lights`: mantiene encendidas las luces de los autos en los
     menús/turntables del frontend (menú principal, garaje y tiendas), sin
     cambiar el comportamiento de luces en el mundo.
+  - `feature = drag_steering`: en carreras de drag mantiene el controlador de
+    conducción normal (dirección libre) en vez del controlador de carriles del
+    juego. Es opcional y viene desactivado localmente para conservar la
+    mecánica original.
 - `enabled = 0` lo desactiva sin borrar archivos.
 - `priority`: si hay varios mods, el mayor pisa al menor cuando coinciden
   texturas u overlays.

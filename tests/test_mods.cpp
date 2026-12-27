@@ -210,6 +210,17 @@ bool writeFeLightsManifest(const std::filesystem::path& path, bool enabled) {
     return static_cast<bool>(out);
 }
 
+bool writeDragSteeringManifest(const std::filesystem::path& path, bool enabled) {
+    std::ofstream out(path, std::ios::trunc);
+    if (!out)
+        return false;
+    out << "id = test-drag\n"
+        << "type = native\n"
+        << "feature = drag_steering\n"
+        << "enabled = " << (enabled ? "1" : "0") << "\n";
+    return static_cast<bool>(out);
+}
+
 int runOverride(const std::vector<uint8_t>& pixels,
                 HaldxD3D9TextureReplacement* output = nullptr) {
     HaldxD3D9TextureUpload upload{};
@@ -386,6 +397,29 @@ int main() {
                     nfsu2::modsInit("");
                     if (nfs_mods_fe_lights_enabled() != 0)
                         status = 25;
+                    nfsu2::modsShutdown();
+                }
+            }
+        }
+        if (status == 0) {
+            const std::filesystem::path drag_dir = root / "test-drag";
+            const std::filesystem::path drag_ini = drag_dir / "mod.ini";
+            std::filesystem::create_directories(drag_dir, ec);
+            if (ec || !writeDragSteeringManifest(drag_ini, true)) {
+                status = 26;
+            } else {
+                nfsu2::modsInit("");
+                if (nfs_mods_drag_steering_enabled() != 1)
+                    status = 27;
+                nfsu2::modsShutdown();
+            }
+            if (status == 0) {
+                if (!writeDragSteeringManifest(drag_ini, false)) {
+                    status = 28;
+                } else {
+                    nfsu2::modsInit("");
+                    if (nfs_mods_drag_steering_enabled() != 0)
+                        status = 29;
                     nfsu2::modsShutdown();
                 }
             }

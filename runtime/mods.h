@@ -15,9 +15,11 @@ float modsNo2RegenRate();
 int modsRubberbandMode(); // 0 original, 1 no boost behind, 2 off
 bool modsUniqueVisualsEnabled();
 bool modsFeLightsEnabled();
+bool modsDragSteeringEnabled();
 
 } // namespace nfsu2
 
 extern "C" int nfs_mods_rubberband_mode(void);
 extern "C" int nfs_mods_unique_visuals_enabled(void);
 extern "C" int nfs_mods_fe_lights_enabled(void);
+extern "C" int nfs_mods_drag_steering_enabled(void);

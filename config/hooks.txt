@@ -36,3 +36,4 @@
 0x005D2C12  particle frame time pushed as 1/60 (FPSLimit; push 0x3C888889)
 0x0041774B  AI driver catch-up factors stored (native rubberband mod)
 0x00515590  career part-unlock check result in bl (native unique_visuals mod)
+0x00602A92  drag mode check before switching to drag controller (native drag_steering mod)

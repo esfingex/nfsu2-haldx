@@ -14,6 +14,7 @@ extern int guest_is_readable(uint32_t va, uint32_t bytes);
 extern int nfs_mods_rubberband_mode(void);
 extern int nfs_mods_unique_visuals_enabled(void);
 extern int nfs_mods_fe_lights_enabled(void);
+extern int nfs_mods_drag_steering_enabled(void);
 
 #define CATCHUP_HOOK      0x0041774Bu
 #define G_CAREER_RACE     0x00863470u /* Career + 0x8730: career race being run */
@@ -35,6 +36,9 @@ extern int nfs_mods_fe_lights_enabled(void);
 #define G_FORCE_LIGHTS    0x008A1BF0u /* debug force flags ORed by 0x615630 (bit 0 headlights) */
 #define G_FLOW            0x008654A4u
 #define FLOW_FRONTEND     3u
+
+#define DRAG_STEER_HOOK   0x00602A92u /* cmp player mode, 3 before Player_SwitchToDragController */
+#define PLAYER_MODE_DRAG  3u
 
 static int readable_u32(uint32_t address) {
     return address && guest_is_readable(address, 4u);
@@ -140,6 +144,13 @@ static void tick_fe_lights(void) {
     }
 }
 
+static void apply_drag_steering(void) {
+    if (!nfs_mods_drag_steering_enabled())
+        return;
+    if (g_eax == PLAYER_MODE_DRAG && g_edi == PLAYER_MODE_DRAG)
+        g_eax = 0; /* make the mode==drag branch fail: keep controller type 1 */
+}
+
 void nfs_native_tick(void) {
     tick_fe_lights();
 }
@@ -149,4 +160,6 @@ void nfs_native_hook(uint32_t va) {
         apply_rubberband();
     else if (va == UNIQUE_VISUAL_HOOK)
         apply_unique_visuals();
+    else if (va == DRAG_STEER_HOOK)
+        apply_drag_steering();
 }

@@ -14,6 +14,7 @@ import argparse
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from PySide6.QtCore import Qt
@@ -232,6 +233,7 @@ class SaveEditor(QWidget):
         self.name_label = QLabel("-")
         self.checks_label = QLabel("-")
         self.mods_label = QLabel("-")
+        self.modified_label = QLabel("-")
         self.bank_spin = QSpinBox()
         self.bank_spin.setRange(0, 999_999_999)
         self.mode_combo = QComboBox()
@@ -239,6 +241,7 @@ class SaveEditor(QWidget):
         self.strip_check = QCheckBox("Quitar autos de mods (tipos inexistentes)")
         self.sidecars_check = QCheckBox("Limpiar sidecars de mods (MODPARTS/BF)")
         form.addRow("Nombre:", self.name_label)
+        form.addRow("Archivo modificado:", self.modified_label)
         form.addRow("Checksums:", self.checks_label)
         form.addRow("Autos de mods:", self.mods_label)
         form.addRow("Banco:", self.bank_spin)
@@ -250,7 +253,12 @@ class SaveEditor(QWidget):
 
         action_row = QHBoxLayout()
         self.apply_button = QPushButton("Aplicar cambios (hace backup)")
-        self.restore_button = QPushButton("Restaurar último backup")
+        self.restore_button = QPushButton("Restaurar backup anterior")
+        self.restore_button.setToolTip(
+            "Reemplaza el perfil activo por la copia de seguridad más reciente. "
+            "Si el juego guardó después de esa copia, primero usá Refrescar para "
+            "ver el archivo activo."
+        )
         action_row.addWidget(self.apply_button)
         action_row.addWidget(self.restore_button)
         layout.addLayout(action_row)
@@ -293,6 +301,7 @@ class SaveEditor(QWidget):
             self.name_label.setText("-")
             self.checks_label.setText("-")
             self.mods_label.setText("-")
+            self.modified_label.setText("-")
             self.output.setPlainText("Elegí un perfil o una carpeta de perfil.")
             self.tabs.addTab(self.profile_tab, "Perfil")
             return
@@ -303,6 +312,8 @@ class SaveEditor(QWidget):
             self.output.setPlainText(str(error))
             return
         self.name_label.setText(save_tool.profile_name(data))
+        modified = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(path.stat().st_mtime))
+        self.modified_label.setText(f"{modified} ({path.name})")
         self.checks_label.setText("OK" if save_tool.sealed_right(data) else "desfasados (se corrigen al aplicar)")
         self.mods_label.setText(str(save_tool.count_mod_cars_in_profile(data)))
         self.original_bank = save_tool.u32(data, save_tool.MONEY)
@@ -372,10 +383,16 @@ class SaveEditor(QWidget):
         except SystemExit as error:
             QMessageBox.warning(self, "Save Editor", str(error))
             return
+        backup = save_tool.latest_backup(path)
+        if backup is None:
+            QMessageBox.warning(self, "Save Editor", "No hay backups para este perfil.")
+            return
         answer = QMessageBox.question(
             self, "Save Editor",
-            "¿Restaurar el backup más reciente del perfil?"
-            "\nSe guardará un backup del estado actual antes de restaurar.",
+            f"¿Restaurar la copia {backup.name}?"
+            "\nEsto reemplaza el perfil activo por esa copia y guarda un backup "
+            "del estado actual. Si el juego guardó después de esa copia, esos "
+            "cambios no estarán en el perfil activo.",
         )
         if answer != QMessageBox.StandardButton.Yes:
             return

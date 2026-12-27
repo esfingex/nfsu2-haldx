@@ -964,10 +964,33 @@ def backup(path: Path, stamp: str | None = None) -> Path:
     return target
 
 
+def backup_stamp(path: Path) -> str | None:
+    name = path.name
+    if ".bak-" not in name:
+        return None
+    return name.split(".bak-", 1)[1]
+
+
+def _backup_key(path: Path) -> tuple[int, str]:
+    stamp = backup_stamp(path)
+    if stamp:
+        # Backups are named <profile>.bak-YYYYMMDD-HHMMSS[-index].
+        # Sorting by the encoded timestamp is stable even though copy2
+        # preserves the source file's mtime.
+        try:
+            parts = stamp.split("-")
+            if len(parts) >= 2 and parts[0].isdigit() and parts[1].isdigit():
+                index = int(parts[2]) if len(parts) > 2 and parts[2].isdigit() else 0
+                return int(parts[0] + parts[1]), f"{index:04d}"
+        except ValueError:
+            pass
+    return 0, path.name
+
+
 def latest_backup(path: Path) -> Path | None:
     backups = sorted(
         path.parent.glob(f"{path.name}.bak-*"),
-        key=lambda item: (item.stat().st_mtime_ns, item.name),
+        key=_backup_key,
     )
     return backups[-1] if backups else None
 
@@ -976,8 +999,10 @@ def restore_latest_backup(path: Path) -> tuple[Path | None, Path | None]:
     src = latest_backup(path)
     if src is None:
         return None, None
-    stamp = src.name.split(".bak-", 1)[1]
-    safety = backup(path)
+    stamp = backup_stamp(src) or ""
+    if len(stamp) > 15 and stamp[15:16] == "-":
+        stamp = stamp[:15]
+    backup(path)
     shutil.copy2(src, path)
     garage_restored = None
     garage = path.parent / "GARAGE.DAT"

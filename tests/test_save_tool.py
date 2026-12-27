@@ -155,6 +155,28 @@ def test_cli_repair_backup_restore() -> None:
         assert save_tool.u32(profile.read_bytes(), save_tool.MONEY) == 1234
 
 
+def test_latest_backup_uses_timestamp_name() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        profile = folder / "sfx"
+        current = make_profile(bank=10)
+        old = make_profile(bank=20)
+        new = make_profile(bank=30)
+        profile.write_bytes(current)
+        old_bak = folder / "sfx.bak-20260101-000000"
+        new_bak = folder / "sfx.bak-20260102-000000"
+        old_bak.write_bytes(old)
+        new_bak.write_bytes(new)
+        # Simulate copy2 preserving old mtimes in an order opposite to the name.
+        import os
+        os.utime(old_bak, (2_000_000_000, 2_000_000_000))
+        os.utime(new_bak, (1_000_000_000, 1_000_000_000))
+        assert save_tool.latest_backup(profile) == new_bak
+        src, _ = save_tool.restore_latest_backup(profile)
+        assert src == new_bak
+        assert save_tool.u32(profile.read_bytes(), save_tool.MONEY) == 30
+
+
 def test_catalog_levels_and_locked_edits(tmp_path: Path) -> None:
     root = tmp_path
     (root / "GLOBAL").mkdir()
@@ -282,4 +304,5 @@ if __name__ == "__main__":
     test_checksum_and_roundtrip()
     test_strip_mod_cars()
     test_cli_repair_backup_restore()
+    test_latest_backup_uses_timestamp_name()
     print("save_tool tests: ok")

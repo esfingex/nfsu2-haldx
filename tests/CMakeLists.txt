@@ -34,6 +34,17 @@ target_include_directories(test_input_mapping PRIVATE
 )
 add_test(NAME nfsu2.input_mapping COMMAND test_input_mapping)
 
+add_executable(test_resolution_persistence test_resolution_persistence.cpp)
+target_include_directories(test_resolution_persistence PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/../runtime"
+)
+if(MSVC)
+    target_compile_options(test_resolution_persistence PRIVATE /W4 /WX)
+else()
+    target_compile_options(test_resolution_persistence PRIVATE -Wall -Wextra -Werror)
+endif()
+add_test(NAME nfsu2.resolution_persistence COMMAND test_resolution_persistence)
+
 add_executable(test_tpf test_tpf.cpp
     "${CMAKE_CURRENT_SOURCE_DIR}/../runtime/tpf.cpp"
 )

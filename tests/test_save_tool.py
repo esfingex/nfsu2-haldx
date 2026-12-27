@@ -1,15 +1,80 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Tests for tools/save_tool.py using a synthetic profile."""
+"""Tests for tools/save_tool.py using synthetic profile and GLOBALB data."""
 import importlib.util
+import math
 import struct
+import sys
 import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("save_tool", ROOT / "tools" / "save_tool.py")
 save_tool = importlib.util.module_from_spec(spec)
+sys.modules["save_tool"] = save_tool
 spec.loader.exec_module(save_tool)
+
+
+def chunk(cid: int, payload: bytes) -> bytes:
+    return struct.pack("<II", cid, len(payload)) + payload
+
+
+def make_bun() -> bytes:
+    """Minimal GLOBALB.BUN with CarTypeInfo records and a synthetic package table."""
+    records = bytearray()
+    for index, name in enumerate(save_tool.CAR_TYPES):
+        rec = bytearray(save_tool.CARTYPE_RECORD_SIZE)
+        encoded = name.encode("ascii")
+        rec[:len(encoded)] = encoded
+        struct.pack_into("<I", rec, 0xD0, save_tool.bstring_hash(name))
+        # CarTypeInfo physics block (+0x110): neutral car with a flat torque curve.
+        struct.pack_into("<f", rec, 0x110 + 0x110, 1.0)       # mass (tonnes)
+        struct.pack_into("<f", rec, 0x110 + 0x110, 1.0)
+        struct.pack_into("<f", rec, 0x110 + 0x1F0, 800.0)    # rpm idle
+        struct.pack_into("<f", rec, 0x110 + 0x1F4, 6500.0)
+        struct.pack_into("<f", rec, 0x110 + 0x1F8, 7000.0)   # rpm max
+        for i in range(9):
+            struct.pack_into("<f", rec, 0x110 + 0x200 + i * 4, 0.12)
+        struct.pack_into("<f", rec, 0x110 + 0x260, 0.000375)  # drag
+        struct.pack_into("<f", rec, 0x110 + 0x290, 125.0)     # governor mph
+        struct.pack_into("<f", rec, 0x110 + 0x1B0, 0.8)       # efficiency
+        struct.pack_into("<i", rec, 0x110 + 0x1C8, 5)         # gear count
+        struct.pack_into("<f", rec, 0x110 + 0x1CC, 4.0)       # final drive
+        struct.pack_into("<f", rec, 0x110 + 0x20, 0.3)        # wheel radius
+        for gear in range(5):
+            struct.pack_into("<f", rec, 0x110 + 0x1D0 + 4 * (2 + gear), 3.0 - 0.4 * gear)
+        # Engine/turbo/ECU helper tables (nonzero so edits change metrics).
+        for i in range(9):
+            struct.pack_into("<f", rec, 0x110 + 0x420 + i * 4, 0.01)
+            struct.pack_into("<f", rec, 0x110 + 0x510 + i * 4, 0.005)
+            struct.pack_into("<f", rec, 0x110 + 0x4E0 + i * 4, 0.004)
+        records += rec
+
+    cat_chunk = chunk(0x34600, b"\x00" * 8 + bytes(records))
+
+    table = bytearray()
+    for category in range(10):
+        for level in range(1, 4):
+            record = bytearray(save_tool.PERF_RECORD_SIZE)
+            package_id = category * 3 + (level - 1)
+            struct.pack_into("<III", record, 0, category, level, 1)
+            ent = bytearray(save_tool.PERF_ENTRY_SIZE)
+            struct.pack_into("<I", ent, 0, package_id)
+            effects = [-1.0] * 4
+            for k in range(save_tool.PERF_CHANNELS[category]):
+                effects[k] = level / 3.0
+            struct.pack_into("<4f", ent, save_tool.PERF_ENTRY_TEXTURES_OFFSET, *effects)
+            conflicts = [0xFFFFFFFF] * save_tool.PERF_ENTRY_CONFLICT_COUNT
+            for lower in range(1, level):
+                conflicts[lower - 1] = category * 3 + (lower - 1)
+            struct.pack_into(
+                f"<{save_tool.PERF_ENTRY_CONFLICT_COUNT}I",
+                ent, save_tool.PERF_ENTRY_CONFLICTS_OFFSET, *conflicts,
+            )
+            record[0xC:0xC + save_tool.PERF_ENTRY_SIZE] = ent
+            table += record
+    perf_chunk = chunk(0x80034A10, chunk(save_tool.PERF_TABLE_CHUNK, bytes(table)))
+    return cat_chunk + perf_chunk
 
 
 def make_profile(name: str = "TestPlayer", bank: int = 1234) -> bytearray:
@@ -28,6 +93,20 @@ def make_profile(name: str = "TestPlayer", bank: int = 1234) -> bytearray:
     return data
 
 
+def set_career_car(data: bytearray, catalog: save_tool.PerformanceCatalog,
+                   slot: int, car_type: str, flags: bytearray,
+                   owned: bool = True, locked: bool = False) -> int:
+    record = save_tool.PAYLOAD_START + save_tool.CAREER_AT + slot * save_tool.CAREER_SZ
+    struct.pack_into("<I", data, record + 28, save_tool.bstring_hash(car_type))
+    data[record + save_tool.OWNED_OFFSET] = int(owned)
+    data[record + save_tool.LOCKED_OFFSET] = int(locked)
+    data[record + save_tool.PERF_PARTS_OFFSET:
+         record + save_tool.PERF_PARTS_OFFSET + save_tool.PERF_PARTS_SIZE] = flags
+    levels = catalog.effect_levels(flags)
+    struct.pack_into("<10f", data, record + save_tool.PERF_OFFSET, *levels)
+    return record
+
+
 def test_checksum_and_roundtrip() -> None:
     data = make_profile()
     assert save_tool.profile_shape_ok(data) is None
@@ -35,7 +114,6 @@ def test_checksum_and_roundtrip() -> None:
     assert save_tool.profile_name(data) == "TestPlayer"
     assert save_tool.save_mode(data) == "autosave"
     assert save_tool.u32(data, save_tool.MONEY) == 1234
-    # A stale checksum is detected and seal restores it.
     data[save_tool.MONEY] ^= 1
     assert not save_tool.sealed_right(data)
     save_tool.seal(data)
@@ -45,143 +123,163 @@ def test_checksum_and_roundtrip() -> None:
 def test_strip_mod_cars() -> None:
     data = make_profile()
     base = save_tool.PAYLOAD_START
-    # Career slot 0 is a stock car, slot 1 is a car type from a removed mod.
     struct.pack_into("<I", data, base + 22596 + 28, next(iter(save_tool.CAR_TYPE_HASHES)))
     struct.pack_into("<I", data, base + 22596 + 2034 + 28, 0x1234ABCD)
     assert save_tool.count_mod_cars_in_profile(data) == 1
-    removed = save_tool.strip_mod_cars_profile(data)
-    assert removed == 1
+    assert save_tool.strip_mod_cars_profile(data) == 1
     assert save_tool.count_mod_cars_in_profile(data) == 0
 
 
-def test_cli_repair_backup() -> None:
+def test_cli_repair_backup_restore() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
         profile = folder / "TestPlayer"
         data = make_profile()
-        # Mark a career slot as a modded car and make its checksum stale.
         base = save_tool.PAYLOAD_START
         struct.pack_into("<I", data, base + 22596 + 28, 0x1234ABCD)
         profile.write_bytes(data)
-        repairs = save_tool.main(["repair", str(folder), "--strip-mod-cars"])
-        assert repairs == 0
+        assert save_tool.main(["repair", str(folder), "--strip-mod-cars"]) == 0
         repaired = profile.read_bytes()
         assert save_tool.sealed_right(repaired)
         assert save_tool.count_mod_cars_in_profile(repaired) == 0
         backups = list(folder.glob("TestPlayer.bak-*"))
         assert len(backups) == 1
-        # Bank and save-mode edits reseal the profile too.
         assert save_tool.main(["repair", str(profile), "--set-bank", "999999",
                                "--set-save-mode", "prompt"]) == 0
         edited = profile.read_bytes()
         assert save_tool.sealed_right(edited)
         assert save_tool.u32(edited, save_tool.MONEY) == 999999
         assert save_tool.save_mode(edited) == "prompt"
+        assert save_tool.main(["restore", str(profile)]) == 0
+        # Latest backup is the state before the bank edit.
+        assert save_tool.u32(profile.read_bytes(), save_tool.MONEY) == 1234
 
 
-def test_max_performance_owned_cars() -> None:
+def test_catalog_levels_and_locked_edits(tmp_path: Path) -> None:
+    root = tmp_path
+    (root / "GLOBAL").mkdir()
+    bun_path = root / "GLOBAL" / "GLOBALB.BUN"
+    bun_path.write_bytes(make_bun())
+    folder = root / "NFS Underground 2" / "sfx"
+    folder.mkdir(parents=True)
+    profile = folder / "sfx"
     data = make_profile()
-    base = save_tool.PAYLOAD_START
-    cars = [
-        (base + save_tool.CAREER_AT + i * save_tool.CAREER_SZ,
-         save_tool.bstring_hash(name), owned, locked)
-        for i, (name, owned, locked) in enumerate((
-            ("PEUGOT106", True, False),
-            ("TIBURON", True, True),
-            ("FOCUS", False, False),
-            ("CIVIC", True, False),
-        ))
-    ]
-    for record, car_hash, owned, locked in cars:
-        struct.pack_into("<I", data, record + 28, car_hash)
-        data[record + 1072] = int(locked)
-        data[record + 1073] = int(owned)
-    # Visual keys, tuning flags, dyno setups and serialized parts tail of the
-    # fourth car must stay untouched.
-    record = cars[3][0]
-    struct.pack_into("<I", data, record + 32, 0x12345678)
-    struct.pack_into("<I", data, record + save_tool.PERF_FLAGS_OFFSET, 0x11223344)
-    data[record + save_tool.TUNING_OFFSET:record + save_tool.TUNING_OFFSET + 10] = b"\x01" * 10
-    data[record + 1074:record + 1080] = b"tail!!"
-    before_skipped = [bytes(data[r:r + save_tool.CAREER_SZ]) for r, _, _, _ in cars[1:3]]
+    catalog = save_tool.PerformanceCatalog(bun_path)
 
-    updated, already = save_tool.maximize_owned_car_performance(data)
-    assert updated == ["career[1] PEUGOT106", "career[4] CIVIC"], updated
-    assert already == []
-    for index in (0, 3):
-        record = cars[index][0]
-        assert bytes(data[record + save_tool.PERF_OFFSET:
-                          record + save_tool.PERF_OFFSET + 40]) == save_tool.MAX_PERF_LEVELS
-        assert bytes(data[record + save_tool.PERF_PARTS_OFFSET:
-                          record + save_tool.PERF_PARTS_OFFSET + 68]) == save_tool.MAX_PERF_PARTS
-        perf = save_tool.car_performance(data, record)
-        assert perf["perf_maxed"]
-        assert perf["perf_installed"] == len(save_tool.MAX_PERF_PART_IDS) == 40
-        assert perf["perf_levels"] == (3,) * 10
-    for index in (1, 2):
-        record = cars[index][0]
-        assert bytes(data[record:record + save_tool.CAREER_SZ]) == before_skipped[index - 1]
-    assert struct.unpack_from("<I", data, cars[3][0] + save_tool.PERF_FLAGS_OFFSET)[0] == 0x11223344
-    assert bytes(data[cars[3][0] + save_tool.TUNING_OFFSET:
-                     cars[3][0] + save_tool.TUNING_OFFSET + 10]) == b"\x01" * 10
-    assert bytes(data[cars[3][0] + 1074:cars[3][0] + 1080]) == b"tail!!"
-    assert struct.unpack_from("<I", data, cars[3][0] + 32)[0] == 0x12345678
-    updated_again, already_again = save_tool.maximize_owned_car_performance(data)
-    assert updated_again == []
-    assert already_again == ["career[1] PEUGOT106", "career[4] CIVIC"]
+    flags_car1 = bytearray(save_tool.PERF_PARTS_SIZE)
+    flags_car1[3 * 3 + 0] = 1  # Engine level 1
+    rec1 = set_career_car(data, catalog, 0, "PEUGOT106", flags_car1)
+    flags_car2 = bytearray(save_tool.PERF_PARTS_SIZE)
+    flags_car2[5 * 3 + 0] = 1  # Suspension level 1
+    rec2 = set_career_car(data, catalog, 1, "SUPRA", flags_car2)
+    flags_locked = bytearray(save_tool.PERF_PARTS_SIZE)
+    flags_locked[3 * 3 + 0] = 1
+    rec3 = set_career_car(data, catalog, 2, "FOCUS", flags_locked, locked=True)
+    set_career_car(data, catalog, 3, "CIVIC", bytearray(save_tool.PERF_PARTS_SIZE), owned=False)
+    # Locked/not-owned/presets must not appear as owned cars.
+    owned = save_tool.owned_cars(data)
+    assert [car["car_id"] for car in owned] == ["career:1", "career:2"], owned
 
+    # Visual data, unique tuning flags, dyno setups and record tail are untouched.
+    struct.pack_into("<I", data, rec1 + 32, 0x12345678)
+    struct.pack_into("<I", data, rec1 + save_tool.PERF_FLAGS_OFFSET, 0x11223344)
+    data[rec1 + save_tool.TUNING_OFFSET:rec1 + save_tool.TUNING_OFFSET + 41] = bytes([0x67] * 41)
+    data[rec1 + 1074:rec1 + 1080] = b"tail!!"
+    assert catalog.effect_levels(flags_car1)[3] == 1.0
+    assert catalog.effect_levels(flags_car2)[5] == 1.0
 
-def test_cli_max_performance_profile_and_garage() -> None:
-    with tempfile.TemporaryDirectory() as tmp:
-        folder = Path(tmp)
-        profile = folder / "TestPlayer"
-        data = make_profile()
-        base = save_tool.PAYLOAD_START
-        record = base + save_tool.CAREER_AT
-        struct.pack_into("<I", data, record + 28, save_tool.bstring_hash("PEUGOT106"))
-        data[record + 1073] = 1
-        profile.write_bytes(data)
-        garage = folder / "GARAGE.DAT"
-        gdata = bytearray(save_tool.GARAGE_SIZE)
-        struct.pack_into("<8I", gdata, 0, save_tool.GARAGE_MAGIC, 1,
-                         save_tool.garage_fingerprint(data) & 0xFFFFFFFF,
-                         save_tool.garage_fingerprint(data) >> 32, 0, 0, 0, 0)
-        slot = bytes(data[record:record + save_tool.CAREER_SZ])
-        gdata[32:32 + save_tool.CAREER_SZ] = slot
-        for index in range(1, 5):
-            off = 32 + index * save_tool.CAREER_SZ
-            gdata[off + 1072] = 1
-        old_fp = (save_tool.u32(gdata, 8), save_tool.u32(gdata, 12))
-        garage.write_bytes(gdata)
+    # Editing an absent category is refused (missing categories stay blocked).
+    copy_data = bytearray(data)
+    try:
+        save_tool.apply_car_edits(copy_data, None, catalog, {"career:1": {0: 1}})
+        raise AssertionError("missing category edit should fail")
+    except ValueError:
+        pass
+    # Locked cars are refused as well.
+    try:
+        save_tool.apply_car_edits(copy_data, None, catalog, {"career:3": {3: 2}})
+        raise AssertionError("locked car edit should fail")
+    except ValueError:
+        pass
 
-        before = bytes(data)
-        assert save_tool.main(["repair", str(profile), "--max-performance", "--dry-run"]) == 0
-        assert profile.read_bytes() == before
-        assert garage.read_bytes() == gdata
-        assert not list(folder.glob("*.bak-*"))
+    # Manual edit of an owned category changes only that category.
+    changed = save_tool.apply_car_edits(data, None, catalog, {"career:1": {3: 3}})
+    assert changed, "expected a level change"
+    assert data[rec1 + save_tool.PERF_PARTS_OFFSET + 3 * 3 + 2] == 1
+    assert data[rec1 + save_tool.PERF_PARTS_OFFSET + 3 * 3 + 0] == 0
+    assert abs(struct.unpack_from("<f", data, rec1 + save_tool.PERF_OFFSET + 3 * 4)[0] - 3.0) < 1e-5
+    assert abs(struct.unpack_from("<f", data, rec1 + save_tool.PERF_OFFSET)[0]) < 1e-6
+    assert struct.unpack_from("<I", data, rec1 + 32)[0] == 0x12345678
+    assert struct.unpack_from("<I", data, rec1 + save_tool.PERF_FLAGS_OFFSET)[0] == 0x11223344
+    assert data[rec1 + save_tool.TUNING_OFFSET:rec1 + save_tool.TUNING_OFFSET + 41] == bytes([0x67] * 41)
+    assert data[rec1 + 1074:rec1 + 1080] == b"tail!!"
+    assert save_tool.sealed_right(data)
 
-        assert save_tool.main(["repair", str(profile), "--max-performance"]) == 0
-        after = profile.read_bytes()
-        assert save_tool.sealed_right(after)
-        assert save_tool.car_performance(after, save_tool.PAYLOAD_START + save_tool.CAREER_AT)["perf_maxed"]
-        gafter = garage.read_bytes()
-        assert save_tool.car_performance(gafter, 32)["perf_maxed"]
-        new_fp = (save_tool.u32(gafter, 8), save_tool.u32(gafter, 12))
-        expected_fp = save_tool.garage_fingerprint(after)
-        assert new_fp == (expected_fp & 0xFFFFFFFF, expected_fp >> 32)
-        assert new_fp != old_fp
-        assert len(list(folder.glob("TestPlayer.bak-*"))) == 1
-        assert len(list(folder.glob("GARAGE.DAT.bak-*"))) == 1
+    # Option C raises only already-owned categories; absent categories stay empty.
+    improve_data = bytearray(data)
+    before2 = bytes(improve_data[rec2:rec2 + save_tool.CAREER_SZ])
+    lines = save_tool.improve_existing_categories(improve_data, None, catalog)
+    assert len(lines) == 1 and "SUPRA" in lines[0], lines
+    after2_levels = struct.unpack_from("<10f", improve_data, rec2 + save_tool.PERF_OFFSET)
+    assert abs(after2_levels[5] - 3.0) < 1e-5
+    assert all(abs(after2_levels[i]) < 1e-6 for i in range(10) if i != 5)
+    assert improve_data[rec2 + save_tool.PERF_PARTS_OFFSET + 5 * 3 + 2] == 1
+    assert sum(1 for v in improve_data[rec2 + save_tool.PERF_PARTS_OFFSET:
+                                          rec2 + save_tool.PERF_PARTS_OFFSET + 68] if v) == 1
+    assert bytes(improve_data[rec2 + 32:rec2 + 712]) == before2[32:712]
+    locked_levels = struct.unpack_from("<10f", improve_data, rec3 + save_tool.PERF_OFFSET)
+    assert abs(locked_levels[3] - 1.0) < 1e-5
 
-        assert save_tool.main(["repair", str(profile), "--max-performance"]) == 0
-        assert len(list(folder.glob("TestPlayer.bak-*"))) == 1
-        assert len(list(folder.glob("GARAGE.DAT.bak-*"))) == 1
+    # Metrics are computed from game tables; tuning curves alter them.
+    default_metrics = catalog.car_metrics(save_tool.bstring_hash("PEUGOT106"),
+                                           bytes(flags_car1), save_tool.DEFAULT_TUNING_SETUP)
+    custom_setup = bytearray(save_tool.DEFAULT_TUNING_SETUP)
+    custom_setup[0x17:0x20] = bytes([120] * 9)
+    tuned_metrics = catalog.car_metrics(save_tool.bstring_hash("PEUGOT106"),
+                                         bytes(flags_car1), bytes(custom_setup))
+    for key in ("power_kw", "power_hp", "torque_nm", "mass_kg", "top_speed_kmh", "rating", "class"):
+        assert key in default_metrics
+    assert default_metrics["power_hp"] > 0 and default_metrics["top_speed_kmh"] > 0
+    assert default_metrics["rating"] > 0 and default_metrics["class"] in (0, 1, 2, 3)
+    assert tuned_metrics["torque_nm"] > default_metrics["torque_nm"]
+
+    # CLI edit with --game-root, GARAGE fingerprint update, backup and restore.
+    profile.write_bytes(data)
+    garage = folder / "GARAGE.DAT"
+    gdata = bytearray(save_tool.GARAGE_SIZE)
+    struct.pack_into("<8I", gdata, 0, save_tool.GARAGE_MAGIC, 1,
+                     save_tool.garage_fingerprint(data) & 0xFFFFFFFF,
+                     save_tool.garage_fingerprint(data) >> 32, 0, 0, 0, 0)
+    gdata[32:32 + save_tool.CAREER_SZ] = data[rec1:rec1 + save_tool.CAREER_SZ]
+    for slot in range(1, 5):
+        off = 32 + slot * save_tool.CAREER_SZ
+        gdata[off + save_tool.LOCKED_OFFSET] = 1
+    garage.write_bytes(gdata)
+    old_fp = (save_tool.u32(gdata, 8), save_tool.u32(gdata, 12))
+    assert save_tool.main(["repair", str(profile), "--game-root", str(root),
+                           "--set-level", "career:1:3=2", "--set-level", "garage:1:3=2"]) == 0
+    after = profile.read_bytes()
+    assert save_tool.sealed_right(after)
+    gafter = garage.read_bytes()
+    assert save_tool.garage_shape_ok(gafter)
+    new_fp = (save_tool.u32(gafter, 8), save_tool.u32(gafter, 12))
+    expected = save_tool.garage_fingerprint(after)
+    assert new_fp == (expected & 0xFFFFFFFF, expected >> 32) and new_fp != old_fp
+    assert len(list(folder.glob("sfx.bak-*"))) == 1
+    assert len(list(folder.glob("GARAGE.DAT.bak-*"))) == 1
+    assert save_tool.main(["restore", str(profile)]) == 0
+    assert profile.read_bytes() == data
+    assert garage.read_bytes() == gdata
+    # Folder resolver ignores timestamped backups even when they are valid profiles.
+    profile_backup = folder / "prof.bak-20260101-000000"
+    profile_backup.write_bytes(data)
+    assert save_tool.resolve_profile(folder) == profile
 
 
 if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as tmp:
+        test_catalog_levels_and_locked_edits(Path(tmp))
     test_checksum_and_roundtrip()
     test_strip_mod_cars()
-    test_cli_repair_backup()
-    test_max_performance_owned_cars()
-    test_cli_max_performance_profile_and_garage()
+    test_cli_repair_backup_restore()
     print("save_tool tests: ok")

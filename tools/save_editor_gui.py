@@ -1,6 +1,13 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Simple desktop UI for tools/save_tool.py (PySide6)."""
+"""Desktop save editor for NFSU2 profiles (PySide6).
+
+Only owned, unlocked career/garage cars are listed, one tab per car.  Each
+tab exposes the performance categories the car already owns (missing
+categories stay locked), edits levels through the game's package table,
+previews physics metrics and offers the optional "improve existing" action
+that never adds missing categories.
+"""
 from __future__ import annotations
 
 import argparse
@@ -16,12 +23,15 @@ from PySide6.QtWidgets import (
     QComboBox,
     QFileDialog,
     QFormLayout,
+    QGridLayout,
+    QGroupBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QMessageBox,
     QPushButton,
     QSpinBox,
+    QTabWidget,
     QTextEdit,
     QVBoxLayout,
     QWidget,
@@ -55,11 +65,150 @@ def default_profile() -> str:
     return ""
 
 
+def format_metrics(metrics: dict[str, object] | None) -> str:
+    if metrics is None:
+        return "Métricas no disponibles (falta GLOBAL/GLOBALB.BUN)"
+    return (
+        f"{metrics['power_hp']:.0f} hp ({metrics['power_kw']:.0f} kW) · "
+        f"{metrics['torque_nm']:.0f} Nm · {metrics['mass_kg']:.0f} kg · "
+        f"{metrics['top_speed_kmh']:.0f} km/h · rating {metrics['rating']:.0f} "
+        f"(clase {metrics['class']})"
+    )
+
+
+class CarTab(QWidget):
+    def __init__(self, editor: "SaveEditor", car: dict[str, object],
+                 catalog: save_tool.PerformanceCatalog | None):
+        super().__init__()
+        self.editor = editor
+        self.car = car
+        self.catalog = catalog
+        self.combos: dict[int, QComboBox] = {}
+        self.initial: dict[int, int] = {}
+        self.owned_categories: set[int] = set()
+
+        layout = QVBoxLayout(self)
+        title = QLabel(
+            f"<b>{car['name']}</b> — {car['car_id']} — {car['parts']} partes visuales/rendimiento"
+        )
+        layout.addWidget(title)
+
+        tuning_row = QHBoxLayout()
+        tuning_row.addWidget(QLabel("Tuning de dyno (solo lectura):"))
+        self.mode_combo = QComboBox()
+        for index, setup in enumerate(car["tuning_setups"]):
+            changed = save_tool.tuning_custom_count(setup)
+            state = "por defecto" if changed == 0 else f"{changed} cambios"
+            self.mode_combo.addItem(f"{save_tool.TUNING_MODE_NAMES[index]} ({state})")
+        tuning_row.addWidget(self.mode_combo, 1)
+        layout.addLayout(tuning_row)
+
+        self.metrics_label = QLabel()
+        self.metrics_label.setWordWrap(True)
+        layout.addWidget(self.metrics_label)
+
+        box = QGroupBox("Categorías de rendimiento")
+        grid = QGridLayout(box)
+        grid.addWidget(QLabel("Categoría"), 0, 0)
+        grid.addWidget(QLabel("Actual"), 0, 1)
+        grid.addWidget(QLabel("Editar"), 0, 2)
+        for category in range(10):
+            name = save_tool.PERF_CATEGORY_NAMES[category]
+            level = float(car["levels"][category])
+            flags = car["perf_flags"]
+            if catalog is not None:
+                owned = level > 1e-6 or any(
+                    flags[i] for i in catalog.category_ids[category]
+                )
+            else:
+                owned = level > 1e-6
+            grid.addWidget(QLabel(name), category + 1, 0)
+            grid.addWidget(QLabel(f"{level:.2f}"), category + 1, 1)
+            combo = QComboBox()
+            if owned:
+                self.owned_categories.add(category)
+                combo.addItems(["0 - Sin pieza", "1 - Nivel 1", "2 - Nivel 2", "3 - Nivel 3"])
+                initial = max(0, min(3, int(level + 0.5)))
+                combo.setCurrentIndex(initial)
+                self.initial[category] = initial
+                combo.currentIndexChanged.connect(self.update_preview)
+            else:
+                combo.addItem("Bloqueada (no comprada)")
+                combo.setEnabled(False)
+            self.combos[category] = combo
+            grid.addWidget(combo, category + 1, 2)
+        layout.addWidget(box)
+
+        buttons = QHBoxLayout()
+        improve = QPushButton("Mejorar categorías existentes (nivel 3)")
+        improve.setToolTip(
+            "Sube solo las categorías que este auto ya posee; nunca agrega "
+            "categorías faltantes ni toca el tuning/partes visuales."
+        )
+        improve.clicked.connect(self.improve_existing)
+        buttons.addWidget(improve)
+        layout.addLayout(buttons)
+        layout.addStretch(1)
+
+        self.mode_combo.currentIndexChanged.connect(self.update_preview)
+        self.update_preview()
+
+    def flags_after_edits(self) -> bytearray:
+        flags = bytearray(self.car["perf_flags"])
+        if self.catalog is None:
+            return flags
+        for category, combo in self.combos.items():
+            if category not in self.owned_categories:
+                continue
+            index = combo.currentIndex()
+            if index != self.initial.get(category):
+                flags = self.catalog.canonical_category_flags(flags, category, index)
+        return flags
+
+    def edits(self) -> dict[int, int]:
+        result: dict[int, int] = {}
+        for category in sorted(self.owned_categories):
+            combo = self.combos[category]
+            if combo.currentIndex() != self.initial.get(category):
+                result[category] = combo.currentIndex()
+        return result
+
+    def improve_existing(self) -> None:
+        for category in sorted(self.owned_categories):
+            self.combos[category].setCurrentIndex(3)
+        self.update_preview()
+
+    def update_preview(self) -> None:
+        mode = max(0, self.mode_combo.currentIndex())
+        setup = self.car["tuning_setups"][mode]
+        current_flags = self.car["perf_flags"]
+        new_flags = self.flags_after_edits()
+        if self.catalog is None:
+            self.metrics_label.setText(format_metrics(None))
+            return
+        try:
+            current = self.catalog.car_metrics(int(self.car["hash"]), current_flags, setup)
+            if new_flags == current_flags:
+                self.metrics_label.setText("Física actual: " + format_metrics(current))
+            else:
+                preview = self.catalog.car_metrics(int(self.car["hash"]), new_flags, setup)
+                self.metrics_label.setText(
+                    "Física actual: " + format_metrics(current) +
+                    "\n<br><b>Previsto:</b> " + format_metrics(preview)
+                )
+        except ValueError as error:
+            self.metrics_label.setText(f"Sin métricas: {error}")
+
+
 class SaveEditor(QWidget):
     def __init__(self, initial: str) -> None:
         super().__init__()
         self.setWindowTitle("NFSU2 Save Editor")
-        self.resize(720, 520)
+        self.resize(900, 760)
+        self.catalog: save_tool.PerformanceCatalog | None = None
+        self.car_tabs: list[CarTab] = []
+        self.original_bank = 0
+        self.original_mode = "prompt"
         layout = QVBoxLayout(self)
 
         path_row = QHBoxLayout()
@@ -74,13 +223,15 @@ class SaveEditor(QWidget):
         path_row.addWidget(refresh)
         layout.addLayout(path_row)
 
+        self.tabs = QTabWidget()
+        layout.addWidget(self.tabs, 1)
+
+        self.profile_tab = QWidget()
+        profile_layout = QVBoxLayout(self.profile_tab)
         form = QFormLayout()
         self.name_label = QLabel("-")
         self.checks_label = QLabel("-")
         self.mods_label = QLabel("-")
-        self.cars_edit = QTextEdit()
-        self.cars_edit.setReadOnly(True)
-        self.cars_edit.setMaximumHeight(110)
         self.bank_spin = QSpinBox()
         self.bank_spin.setRange(0, 999_999_999)
         self.mode_combo = QComboBox()
@@ -89,27 +240,31 @@ class SaveEditor(QWidget):
         self.sidecars_check = QCheckBox("Limpiar sidecars de mods (MODPARTS/BF)")
         form.addRow("Nombre:", self.name_label)
         form.addRow("Checksums:", self.checks_label)
-        form.addRow("Datos de mods:", self.mods_label)
-        form.addRow("Autos:", self.cars_edit)
+        form.addRow("Autos de mods:", self.mods_label)
         form.addRow("Banco:", self.bank_spin)
         form.addRow("Modo de guardado:", self.mode_combo)
         form.addRow("", self.strip_check)
         form.addRow("", self.sidecars_check)
-        layout.addLayout(form)
+        profile_layout.addLayout(form)
+        profile_layout.addStretch(1)
 
-        apply_button = QPushButton("Aplicar cambios (hace backup)")
-        layout.addWidget(apply_button)
-        max_perf_button = QPushButton("Maximizar prestaciones (autos propios)")
-        layout.addWidget(max_perf_button)
+        action_row = QHBoxLayout()
+        self.apply_button = QPushButton("Aplicar cambios (hace backup)")
+        self.restore_button = QPushButton("Restaurar último backup")
+        action_row.addWidget(self.apply_button)
+        action_row.addWidget(self.restore_button)
+        layout.addLayout(action_row)
+
         self.output = QTextEdit()
         self.output.setReadOnly(True)
-        layout.addWidget(self.output, 1)
+        self.output.setMaximumHeight(140)
+        layout.addWidget(self.output)
 
         browse_file.clicked.connect(self.pick_file)
         browse_dir.clicked.connect(self.pick_dir)
         refresh.clicked.connect(self.refresh)
-        apply_button.clicked.connect(self.apply)
-        max_perf_button.clicked.connect(self.maximize_performance)
+        self.apply_button.clicked.connect(self.apply)
+        self.restore_button.clicked.connect(self.restore_backup)
         self.path_edit.returnPressed.connect(self.refresh)
         self.refresh()
 
@@ -131,48 +286,50 @@ class SaveEditor(QWidget):
             self.refresh()
 
     def refresh(self) -> None:
+        self.car_tabs.clear()
+        self.tabs.clear()
         raw = self.current_path()
         if not raw:
             self.name_label.setText("-")
             self.checks_label.setText("-")
             self.mods_label.setText("-")
             self.output.setPlainText("Elegí un perfil o una carpeta de perfil.")
+            self.tabs.addTab(self.profile_tab, "Perfil")
             return
         try:
             path = save_tool.resolve_profile(Path(raw))
-            data = path.read_bytes()
+            data, garage_path, garage_data = save_tool.load_profile_and_garage(path)
         except (SystemExit, OSError) as error:
             self.output.setPlainText(str(error))
             return
-        shape = save_tool.profile_shape_ok(data)
-        if shape:
-            self.name_label.setText("-")
-            self.checks_label.setText(f"inválido: {shape}")
-            self.mods_label.setText("-")
-            self.output.setPlainText(f"El archivo no tiene el formato esperado:\n{shape}")
-            return
         self.name_label.setText(save_tool.profile_name(data))
         self.checks_label.setText("OK" if save_tool.sealed_right(data) else "desfasados (se corrigen al aplicar)")
-        mod_cars = save_tool.count_mod_cars_in_profile(data)
-        self.mods_label.setText(str(mod_cars))
-        self.bank_spin.setValue(save_tool.u32(data, save_tool.MONEY))
-        mode = save_tool.save_mode(data)
-        index = self.mode_combo.findText(mode)
+        self.mods_label.setText(str(save_tool.count_mod_cars_in_profile(data)))
+        self.original_bank = save_tool.u32(data, save_tool.MONEY)
+        self.bank_spin.setValue(self.original_bank)
+        self.original_mode = save_tool.save_mode(data)
+        index = self.mode_combo.findText(self.original_mode)
         if index >= 0:
             self.mode_combo.setCurrentIndex(index)
-        lines = []
-        for car in save_tool.profile_cars(data):
-            state = "bloqueado" if car["locked"] else ("propio" if car["owned"] else "no propio")
-            line = f"{car['section']}[{car['index']}]: {car['name']} ({car['parts']} partes, {state}"
-            if car["section"] == "career":
-                if car["perf_maxed"]:
-                    line += ", rendimiento al máximo"
-                else:
-                    line += f", rendimiento {car['perf_installed']} piezas"
-                    line += f", niveles {list(car['perf_levels'])}"
-            lines.append(line + ")")
-        self.cars_edit.setPlainText("\n".join(lines) if lines else "Sin autos guardados en este perfil.")
-        self.output.setPlainText(f"Perfil: {path}\nSeleccioná los cambios y presioná Aplicar.")
+        self.catalog = save_tool.PerformanceCatalog.find_for_profile(path)
+        cars = save_tool.owned_cars(data, garage_data)
+        for car in cars:
+            tab = CarTab(self, car, self.catalog)
+            self.car_tabs.append(tab)
+            self.tabs.addTab(tab, f"{car['car_id']} · {car['name']}")
+        self.tabs.addTab(self.profile_tab, "Perfil")
+        if not cars:
+            self.output.setPlainText("Este perfil no tiene autos propios y desbloqueados.")
+        elif self.catalog is None:
+            self.output.setPlainText(
+                "Perfil cargado. No se encontró GLOBAL/GLOBALB.BUN: las métricas de "
+                "física y la edición de categorías necesitan los datos del juego."
+            )
+        else:
+            self.output.setPlainText(
+                f"Perfil: {path}\nDatos de física: {self.catalog.path}\n"
+                "Elegí un auto, ajustá solo categorías compradas y presioná Aplicar."
+            )
 
     def apply(self) -> None:
         raw = self.current_path()
@@ -182,37 +339,55 @@ class SaveEditor(QWidget):
         args = [sys.executable, str(CLI), "repair", raw,
                 "--set-bank", str(self.bank_spin.value()),
                 "--set-save-mode", self.mode_combo.currentText()]
+        if self.catalog is not None:
+            game_root = self.catalog.path.parent.parent
+            args.extend(["--game-root", str(game_root)])
         if self.strip_check.isChecked():
             args.append("--strip-mod-cars")
         if self.sidecars_check.isChecked():
             args.append("--clean-sidecars")
+        for tab in self.car_tabs:
+            car_id = str(tab.car["car_id"])
+            for category, level in tab.edits().items():
+                args.extend(["--set-level", f"{car_id}:{category}={level}"])
         result = subprocess.run(args, text=True, capture_output=True)
         text = (result.stdout + result.stderr).strip()
         self.output.setPlainText(text)
         if result.returncode != 0:
             QMessageBox.warning(self, "Save Editor", text or "No se pudo aplicar el cambio.")
         else:
-            QMessageBox.information(self, "Save Editor", "Cambios aplicados. Se creó un backup.")
+            if "nothing to change" in text:
+                QMessageBox.information(self, "Save Editor", "No había cambios para aplicar.")
+            else:
+                QMessageBox.information(self, "Save Editor", "Cambios aplicados. Se creó un backup.")
         self.refresh()
 
-    def maximize_performance(self) -> None:
+    def restore_backup(self) -> None:
         raw = self.current_path()
         if not raw:
             QMessageBox.warning(self, "Save Editor", "Elegí un perfil primero.")
             return
-        result = subprocess.run(
-            [sys.executable, str(CLI), "repair", raw, "--max-performance"],
-            text=True, capture_output=True,
+        try:
+            path = save_tool.resolve_profile(Path(raw))
+        except SystemExit as error:
+            QMessageBox.warning(self, "Save Editor", str(error))
+            return
+        answer = QMessageBox.question(
+            self, "Save Editor",
+            "¿Restaurar el backup más reciente del perfil?"
+            "\nSe guardará un backup del estado actual antes de restaurar.",
         )
-        text = (result.stdout + result.stderr).strip()
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        src, gsrc = save_tool.restore_latest_backup(path)
+        if src is None:
+            QMessageBox.warning(self, "Save Editor", "No hay backups para este perfil.")
+            return
+        text = f"Restaurado: {path} <- {src}"
+        if gsrc is not None:
+            text += f"\nRestaurado: GARAGE.DAT <- {gsrc}"
         self.output.setPlainText(text)
-        if result.returncode != 0:
-            QMessageBox.warning(self, "Save Editor", text or "No se pudo maximizar el rendimiento.")
-        else:
-            QMessageBox.information(
-                self, "Save Editor",
-                "Prestaciones maximizadas en los autos propios. Se creó un backup.",
-            )
+        QMessageBox.information(self, "Save Editor", "Backup restaurado.")
         self.refresh()
 
 

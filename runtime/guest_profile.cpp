@@ -127,20 +127,29 @@ void observeFileRead(void*, uint32_t handle, const std::string& probe_path, uint
 }
 
 void clampRegistryWrite(void*, const std::string& lower_name, std::vector<uint8_t>& bytes) {
-    if (lower_name != "g_carheadlightenable" || bytes.size() < 4) {
+    if (bytes.size() < 4) {
         return;
     }
-    uint32_t value = 0;
-    std::memcpy(&value, bytes.data(), 4);
-    if (value > 1) {
-        value = 1;
-        std::memcpy(bytes.data(), &value, 4);
+    if (lower_name == "g_carheadlightenable") {
+        uint32_t value = 0;
+        std::memcpy(&value, bytes.data(), 4);
+        if (value > 1) {
+            value = 1;
+            std::memcpy(bytes.data(), &value, 4);
+        }
+    } else if (lower_name == "g_racingresolution") {
+        uint32_t value = 0;
+        std::memcpy(&value, bytes.data(), 4);
+        if (value > 5) {
+            value = 5;
+            std::memcpy(bytes.data(), &value, 4);
+        }
     }
 }
 
 bool persistRegistry(void*, const std::string& lower_name) {
     return lower_name != "install dir" && lower_name != "language" &&
-           lower_name != "g_racingresolution" && lower_name != "g_fsaalevel";
+           lower_name != "g_fsaalevel";
 }
 
 void tuneWorkerThread(void*, bool timer) {

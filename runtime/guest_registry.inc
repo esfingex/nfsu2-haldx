@@ -5,8 +5,9 @@ std::map<std::string,RegistryValue> gameRegistry;
 // The game keeps its video options in the registry (g_CarLodLevel,
 // g_RoadReflectionEnable, ...): Windows keeps them across launches, so they
 // are stored in the game folder. The launcher owns the install path and the
-// language; the render resolution and antialiasing are not restored, so a
-// value that crashes a GPU cannot crash every following start.
+// language; the render resolution is restored (clamped to the selector's six
+// rows); antialiasing is not restored, so a value that crashes a GPU cannot
+// crash every following start.
 std::string registryFile(){const auto& profile=haldx::runtime::gameProfile();return profile.host_game_root+"/"+profile.persisted_registry_file;}
 bool registryPersisted(const std::string& name){
     const auto& profile=haldx::runtime::gameProfile();
@@ -41,18 +42,13 @@ void savePersistedRegistry(){
 std::map<uint32_t,bool> registryHandles;
 uint32_t nextRegistryHandle=0xf0050000;
 #include "guest_kernel_platform.inc"
-void registryOpen(uint32_t output,uint32_t argc){
-    auto key=lower(guestString(arg(1)));
-    NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Registry open %08x\\%s",arg(0),key.c_str());
-    if(arg(0)!=0x80000002u||(key!="software\\ea games\\need for speed underground 2"&&key!="software\\electronic arts\\ea games\\need for speed underground 2")){
-        if(output)write32(output,0);ret(2,argc);return;
-    }
-    if(gameRegistry.empty()){
-        const char path[]="C:\\nfsu2\\";gameRegistry.emplace("install dir",RegistryValue{1,{std::begin(path),std::end(path)}});
-        auto language=guestLanguage;language.push_back('\0');gameRegistry.emplace("language",RegistryValue{1,{language.begin(),language.end()}});
-        loadPersistedRegistry();
-        platformMigrateRegistry();
-        if(gameRegistry.find("g_worldlodlevel")==gameRegistry.end()){
+void initializeGameRegistry(){
+    if(!gameRegistry.empty())return;
+    const char path[]="C:\\nfsu2\\";gameRegistry.emplace("install dir",RegistryValue{1,{std::begin(path),std::end(path)}});
+    auto language=guestLanguage;language.push_back('\0');gameRegistry.emplace("language",RegistryValue{1,{language.begin(),language.end()}});
+    loadPersistedRegistry();
+    platformMigrateRegistry();
+    if(gameRegistry.find("g_worldlodlevel")==gameRegistry.end()){
             uint32_t val=2;
             const uint8_t* p=reinterpret_cast<const uint8_t*>(&val);
             gameRegistry.emplace("g_worldlodlevel",RegistryValue{4,{p,p+4}});
@@ -97,7 +93,19 @@ void registryOpen(uint32_t output,uint32_t argc){
             const uint8_t* p=reinterpret_cast<const uint8_t*>(&val);
             gameRegistry.emplace("g_depthoffieldenable",RegistryValue{4,{p,p+4}});
         }
+}
+uint32_t persistedResolutionSlot(uint32_t fallback,uint32_t slots){
+    auto value=gameRegistry.find("g_racingresolution");
+    if(value==gameRegistry.end())return fallback;
+    return resolutionSlotFromBytes(value->second.bytes.data(),value->second.bytes.size(),fallback,slots);
+}
+void registryOpen(uint32_t output,uint32_t argc){
+    auto key=lower(guestString(arg(1)));
+    NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Registry open %08x\\%s",arg(0),key.c_str());
+    if(arg(0)!=0x80000002u||(key!="software\\ea games\\need for speed underground 2"&&key!="software\\electronic arts\\ea games\\need for speed underground 2")){
+        if(output)write32(output,0);ret(2,argc);return;
     }
+    initializeGameRegistry();
     uint32_t handle=nextRegistryHandle++;registryHandles.emplace(handle,true);write32(output,handle);ret(0,argc);
 }
 void regOpenKeyA(){registryOpen(arg(2),3);}void regOpenKeyExA(){registryOpen(arg(4),5);}

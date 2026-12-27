@@ -67,17 +67,32 @@ cd /home/esfingex/workspace/nfsu2-haldx
 ```
 
 Abre una ventana con el perfil detectado automáticamente (o podés elegir
-archivo/carpeta), muestra nombre/checksums/autos de mods y permite cambiar
-banco, modo de guardado, limpiar datos de mods y **maximizar prestaciones en
-todos los autos propios**. Cada cambio hace backup.
+archivo/carpeta). Solo muestra autos **propios y desbloqueados**, con una
+pestaña por auto; los presets, slots vacíos y autos bloqueados no aparecen.
 
-El botón **Maximizar prestaciones (autos propios)** aplica el equivalente a
-tener instaladas las piezas de rendimiento de nivel 3 en todas las categorías
-(motor, turbo, ECU, transmisión, suspensión, neumáticos, frenos, peso, nitro y
-partes especiales) en cada auto de carrera con `owned = 1` y desbloqueado. No
-toca autos bloqueados, presets, partes visuales, tuning del dyno ni el resto
-del perfil; los hashes de piezas se toman de la tabla real de `GLOBALB.BUN` y
-se resella el checksum.
+En cada pestaña de auto:
+
+- Las diez categorías de rendimiento se muestran con su nivel real guardado.
+- Solo las categorías que el auto **ya posee** se pueden editar. Las categorías
+  faltantes quedan bloqueadas y no se pueden agregar desde el editor; hay que
+  desbloquearlas en el juego.
+- El botón **Mejorar categorías existentes (nivel 3)** sube únicamente las
+  categorías ya presentes en ese auto (equivale a la opción «mejorar según lo
+  actual»). Nunca agrega categorías ausentes ni toca partes visuales, tuning
+  del dyno, flags de piezas únicas ni otros datos del auto.
+- Se muestra una vista previa de las métricas de física del juego para el auto
+  actual y para los cambios sin aplicar: potencia (hp/kW), par (Nm), masa (kg),
+  velocidad máxima (km/h), rating y clase. Se calculan con las tablas reales de
+  `GLOBAL/GLOBALB.BUN` (CarTypeInfo + tabla de paquetes de rendimiento), los
+  paquetes instalados del auto y la curva guardada del modo de dyno elegido.
+- El selector de modo de dyno es solo de lectura: permite ver las métricas con
+  cada setup guardado sin modificar los cinco setups de 41 bytes.
+
+La pestaña **Perfil** mantiene el banco, el modo de guardado y las opciones de
+limpieza de mods. **Aplicar cambios** crea un backup con fecha/hora antes de
+escribir y actualiza los checksums; si existe `GARAGE.DAT`, actualiza su huella
+del perfil. **Restaurar último backup** recupera la copia más reciente del
+perfil (y su `GARAGE.DAT` emparejado si existe).
 
 ## Save y limpieza al quitar mods
 
@@ -85,26 +100,35 @@ se resella el checksum.
 escribir:
 
 ```bash
-# Ver estado del perfil, banco, checksums y autos de mods
-tools/save_tool.py inspect "/ruta/NFS Underground 2/MiPerfil"
+# Ver estado del perfil, banco, checksums, autos propios y métricas
+tools/save_tool.py inspect "/ruta/NFS Underground 2/sfx/sfx"
 
 # Resellar checksums y quitar autos de tipos que no existen en el juego base
-tools/save_tool.py repair "/ruta/NFS Underground 2/MiPerfil" --strip-mod-cars
+tools/save_tool.py repair "/ruta/NFS Underground 2/sfx/sfx" --strip-mod-cars
 
 # Editar banco y modo de guardado
-tools/save_tool.py repair "/ruta/NFS Underground 2/MiPerfil" --set-bank 500000 --set-save-mode prompt
+tools/save_tool.py repair "/ruta/NFS Underground 2/sfx/sfx" --set-bank 500000 --set-save-mode prompt
 
-# Maximizar prestaciones en todos los autos propios (owned=1, sin bloqueo)
-tools/save_tool.py repair "/ruta/NFS Underground 2/MiPerfil" --max-performance
+# Editar una categoría ya comprada (auto/índice/categoría=nivel)
+tools/save_tool.py repair "/ruta/NFS Underground 2/sfx/sfx" --set-level career:1:3=2
+
+# Mejorar según lo actual: solo categorías ya presentes, sin agregar faltantes
+tools/save_tool.py repair "/ruta/NFS Underground 2/sfx/sfx" --improve-existing
 
 # Probar sin escribir archivos
-tools/save_tool.py repair "/ruta/NFS Underground 2/MiPerfil" --max-performance --dry-run
+tools/save_tool.py repair "/ruta/NFS Underground 2/sfx/sfx" --set-level career:1:3=2 --dry-run
+
+# Restaurar el último backup automático
+tools/save_tool.py restore "/ruta/NFS Underground 2/sfx/sfx"
 
 # Además borrar sidecars de mods (MODPARTS.DAT, MODPARTS.NEW, BF/)
-tools/save_tool.py repair "/ruta/NFS Underground 2/MiPerfil" --strip-mod-cars --clean-sidecars
+tools/save_tool.py repair "/ruta/NFS Underground 2/sfx/sfx" --strip-mod-cars --clean-sidecars
 ```
 
 El perfil debe ser el archivo `20CM` de 54,966 bytes (o la carpeta que lo
-contiene). `--dry-run` muestra qué cambiaría sin tocar nada. Si existe
-`GARAGE.DAT`, también se maximizan sus autos propios y se actualiza la huella
-del perfil para que el juego siga cargando esos slots.
+contiene). Si `GLOBAL/GLOBALB.BUN` no se detecta desde la ruta del perfil, se
+puede indicar `--game-root "/ruta/Need for Speed Underground 2"` o exportar
+`NFSU2_GAME_ROOT` para habilitar métricas y edición de categorías. Los autos de
+`GARAGE.DAT` se listan como `garage:N` y se editan con las mismas reglas. El
+editor nunca modifica partes visuales, tuning del dyno ni otros bytes ajenos a
+la categoría elegida.

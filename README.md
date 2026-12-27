@@ -145,6 +145,15 @@ tests/              tests CTest y escenarios funcionales
 
 Ver [docs/ROADMAP.md](docs/ROADMAP.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) y [docs/MODS.md](docs/MODS.md).
 
+## Agradecimientos
+
+- **Awesome Mods** (`epicawesomemods`) por **Need for Speed Underground 2 Redux
+  HD Textures** («ReduxHD»), el paquete de texturas HD que se puede usar como
+  mod local opcional. Publicado en
+  <https://www.nexusmods.com/needforspeedunderground2/mods/13>; no se
+  redistribuye en este repositorio y cada usuario lo descarga desde su página
+  original respetando sus condiciones. Ver [docs/MODS.md](docs/MODS.md).
+
 ## Licencia
 
 MIT para el código de este repositorio. Ver [`LICENSE`](LICENSE) y

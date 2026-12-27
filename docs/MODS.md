@@ -69,6 +69,12 @@ Para **Redux HD Textures**:
 
 Los assets del mod nunca se commitean ni se incluyen en el tarball de release.
 
+Agradecimiento especial a **Awesome Mods** (`epicawesomemods`) por
+**Need for Speed Underground 2 Redux HD Textures** («ReduxHD»), publicado en
+<https://www.nexusmods.com/needforspeedunderground2/mods/13>. El paquete no se
+redistribuye aquí: cada usuario lo descarga desde su página original y respeta
+sus condiciones.
+
 ## Editor gráfico de guardado
 
 ```bash

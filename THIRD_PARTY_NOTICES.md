@@ -29,3 +29,12 @@ Las dependencias de las herramientas de build de `haldx` se documentan en el
 repositorio de `haldx`. Los textos completos de las dependencias externas deben
 conservarse al redistribuirlas por separado; este aviso no sustituye esas
 licencias.
+
+## Mods externos opcionales
+
+- **Need for Speed Underground 2 Redux HD Textures** («ReduxHD»), de
+  **Awesome Mods** (`epicawesomemods`): paquete de texturas HD opcional que el
+  usuario descarga por separado desde
+  <https://www.nexusmods.com/needforspeedunderground2/mods/13>. No se
+  redistribuye en este repositorio ni en el tarball de release; se instala como
+  mod local en `mods/` respetando las condiciones de su autor.

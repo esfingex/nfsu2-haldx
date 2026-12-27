@@ -38,6 +38,9 @@ priority = 10
   - `feature = unique_visuals`: tras vencer a Caleb, habilita todas las piezas
     visuales únicas (nivel 4) en las tiendas de cualquier auto de carrera, como
     ya hacía el modo Customize del juego.
+  - `feature = fe_lights`: mantiene encendidas las luces de los autos en los
+    menús/turntables del frontend (menú principal, garaje y tiendas), sin
+    cambiar el comportamiento de luces en el mundo.
 - `enabled = 0` lo desactiva sin borrar archivos.
 - `priority`: si hay varios mods, el mayor pisa al menor cuando coinciden
   texturas u overlays.

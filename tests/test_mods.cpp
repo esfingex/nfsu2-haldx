@@ -199,6 +199,17 @@ bool writeUniqueVisualsManifest(const std::filesystem::path& path, bool enabled)
     return static_cast<bool>(out);
 }
 
+bool writeFeLightsManifest(const std::filesystem::path& path, bool enabled) {
+    std::ofstream out(path, std::ios::trunc);
+    if (!out)
+        return false;
+    out << "id = test-fe-lights\n"
+        << "type = native\n"
+        << "feature = fe_lights\n"
+        << "enabled = " << (enabled ? "1" : "0") << "\n";
+    return static_cast<bool>(out);
+}
+
 int runOverride(const std::vector<uint8_t>& pixels,
                 HaldxD3D9TextureReplacement* output = nullptr) {
     HaldxD3D9TextureUpload upload{};
@@ -352,6 +363,29 @@ int main() {
                     nfsu2::modsInit("");
                     if (nfs_mods_unique_visuals_enabled() != 0)
                         status = 21;
+                    nfsu2::modsShutdown();
+                }
+            }
+        }
+        if (status == 0) {
+            const std::filesystem::path lights_dir = root / "test-fe-lights";
+            const std::filesystem::path lights_ini = lights_dir / "mod.ini";
+            std::filesystem::create_directories(lights_dir, ec);
+            if (ec || !writeFeLightsManifest(lights_ini, true)) {
+                status = 22;
+            } else {
+                nfsu2::modsInit("");
+                if (nfs_mods_fe_lights_enabled() != 1)
+                    status = 23;
+                nfsu2::modsShutdown();
+            }
+            if (status == 0) {
+                if (!writeFeLightsManifest(lights_ini, false)) {
+                    status = 24;
+                } else {
+                    nfsu2::modsInit("");
+                    if (nfs_mods_fe_lights_enabled() != 0)
+                        status = 25;
                     nfsu2::modsShutdown();
                 }
             }

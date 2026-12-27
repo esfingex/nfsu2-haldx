@@ -35,6 +35,7 @@ struct ModEntry {
     bool has_rubberband = false;
     int rubberband_mode = 2;
     bool has_unique_visuals = false;
+    bool has_fe_lights = false;
     float contrast = 1.0f;
     float saturation = 1.0f;
     float sharpen = 0.0f;
@@ -59,6 +60,7 @@ struct ModState {
     float no2_regen_rate = 2.5f;
     int rubberband_mode = 0;
     bool unique_visuals = false;
+    bool fe_lights = false;
 #ifdef NFS_D3D9_BACKEND
     std::unordered_map<uint32_t, std::unique_ptr<CachedTexture>> cache;
 #endif
@@ -357,6 +359,8 @@ void modsInit(const std::string& game_root) {
                     }
                 } else if (feature == "unique_visuals") {
                     mod.has_unique_visuals = true;
+                } else if (feature == "fe_lights") {
+                    mod.has_fe_lights = true;
                 } else {
                     NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "NFSU2-Mods",
                                     "mod %s: native feature '%s' not handled", id.c_str(),
@@ -369,7 +373,7 @@ void modsInit(const std::string& game_root) {
                 continue;
             }
             if (!mod.has_archive && !mod.has_postfx && !mod.has_no2_regen && !mod.has_rubberband &&
-                !mod.has_unique_visuals && mod.overlay_files.empty() &&
+                !mod.has_unique_visuals && !mod.has_fe_lights && mod.overlay_files.empty() &&
                 mod.hidden_textures.empty()) {
                 NFS_RUNTIME_LOG(ANDROID_LOG_WARN, "NFSU2-Mods", "mod %s: no active files",
                                 id.c_str());
@@ -409,6 +413,7 @@ void modsInit(const std::string& game_root) {
         g_state.no2_regen_rate = 2.5f;
         g_state.rubberband_mode = 0;
         g_state.unique_visuals = false;
+        g_state.fe_lights = false;
         for (const auto& mod : mods) {
             if (mod.has_no2_regen) {
                 g_state.no2_regen = true;
@@ -418,6 +423,8 @@ void modsInit(const std::string& game_root) {
                 g_state.rubberband_mode = mod.rubberband_mode;
             if (mod.has_unique_visuals)
                 g_state.unique_visuals = true;
+            if (mod.has_fe_lights)
+                g_state.fe_lights = true;
         }
         if (g_state.rubberband_mode != 0) {
             NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "NFSU2-Mods", "rubberband mode=%s",
@@ -426,6 +433,9 @@ void modsInit(const std::string& game_root) {
         if (g_state.unique_visuals)
             NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "NFSU2-Mods",
                             "unique visual parts after Caleb enabled");
+        if (g_state.fe_lights)
+            NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "NFSU2-Mods",
+                            "front-end car lights enabled");
         g_state.mods = std::move(mods);
         g_state.overlay = std::move(overlay);
 #ifdef NFS_D3D9_BACKEND
@@ -475,6 +485,7 @@ void modsShutdown() {
     g_state.no2_regen = false;
     g_state.rubberband_mode = 0;
     g_state.unique_visuals = false;
+    g_state.fe_lights = false;
 #ifdef NFS_D3D9_BACKEND
     g_state.cache.clear();
 #endif
@@ -504,6 +515,10 @@ bool modsUniqueVisualsEnabled() {
     return g_state.unique_visuals;
 }
 
+bool modsFeLightsEnabled() {
+    return g_state.fe_lights;
+}
+
 } // namespace nfsu2
 
 extern "C" int nfs_mods_rubberband_mode(void) {
@@ -512,4 +527,8 @@ extern "C" int nfs_mods_rubberband_mode(void) {
 
 extern "C" int nfs_mods_unique_visuals_enabled(void) {
     return nfsu2::modsUniqueVisualsEnabled() ? 1 : 0;
+}
+
+extern "C" int nfs_mods_fe_lights_enabled(void) {
+    return nfsu2::modsFeLightsEnabled() ? 1 : 0;
 }

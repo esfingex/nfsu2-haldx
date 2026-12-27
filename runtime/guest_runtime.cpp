@@ -375,6 +375,7 @@ void write32(uint32_t va, uint32_t v) { std::memcpy(ptr(va,4),&v,4); }
 inline void write16(uint32_t va, uint16_t v) { std::memcpy(ptr(va,2),&v,2); }
 [[maybe_unused]] inline uint8_t read8(uint32_t va) { uint8_t v; std::memcpy(&v, ptr(va,1),1); return v; }
 inline void write8(uint32_t va, uint8_t v) { std::memcpy(ptr(va,1),&v,1); }
+extern "C" void nfs_native_tick(void);
 uint32_t arg(uint32_t index) { return read32(g_esp + 4 + index*4); }
 void guestNativeModsTick(){if(!memory)return;static auto last=std::chrono::steady_clock::now();const auto now=std::chrono::steady_clock::now();double dt=std::chrono::duration<double>(now-last).count();last=now;if(dt<0.0)dt=0.0;if(dt>0.25)dt=0.25;
     if(nfsu2::modsNo2RegenEnabled()){
@@ -515,6 +516,7 @@ void d3dDispatch(){
         s_last_token_ns = now_token_ns;
         updateDumbAIState();
         guestNativeModsTick();
+        nfs_native_tick();
         serviceGuestSound();
         lastPresentMs=steadyMs();
         // The boot watchdog only covers CRT bring-up. Once a frame is

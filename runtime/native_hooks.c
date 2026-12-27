@@ -13,6 +13,7 @@
 extern int guest_is_readable(uint32_t va, uint32_t bytes);
 extern int nfs_mods_rubberband_mode(void);
 extern int nfs_mods_unique_visuals_enabled(void);
+extern int nfs_mods_fe_lights_enabled(void);
 
 #define CATCHUP_HOOK      0x0041774Bu
 #define G_CAREER_RACE     0x00863470u /* Career + 0x8730: career race being run */
@@ -30,6 +31,10 @@ extern int nfs_mods_unique_visuals_enabled(void);
 #define PART_LEVEL        5u
 #define LEVEL_UNIQUE      4u
 #define F_STAGE           4u
+
+#define G_FORCE_LIGHTS    0x008A1BF0u /* debug force flags ORed by 0x615630 (bit 0 headlights) */
+#define G_FLOW            0x008654A4u
+#define FLOW_FRONTEND     3u
 
 static int readable_u32(uint32_t address) {
     return address && guest_is_readable(address, 4u);
@@ -116,6 +121,27 @@ static void apply_unique_visuals(void) {
     if (!caleb_beaten())
         return;
     g_ebx |= 1u;
+}
+
+static void tick_fe_lights(void) {
+    static int owned = 0;
+    if (!readable_u32(G_FORCE_LIGHTS))
+        return;
+    const int want = nfs_mods_fe_lights_enabled() && readable_u32(G_FLOW) &&
+                     MEM32(G_FLOW) == FLOW_FRONTEND;
+    if (want) {
+        if (MEM32(G_FORCE_LIGHTS) == 0) {
+            MEM32(G_FORCE_LIGHTS) = 1;
+            owned = 1;
+        }
+    } else if (owned) {
+        MEM32(G_FORCE_LIGHTS) = 0;
+        owned = 0;
+    }
+}
+
+void nfs_native_tick(void) {
+    tick_fe_lights();
 }
 
 void nfs_native_hook(uint32_t va) {

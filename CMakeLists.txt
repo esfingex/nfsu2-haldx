@@ -34,6 +34,20 @@ option(NFSU2_GUEST_LTO "ThinLTO over the lifted guest C (Clang + lld; slow cold 
 find_package(haldx 0.1 REQUIRED)
 find_package(ZLIB REQUIRED)
 
+find_library(NFSU2_FLAC_LIBRARY NAMES FLAC)
+find_path(NFSU2_FLAC_INCLUDE_DIR NAMES FLAC/stream_decoder.h)
+set(NFSU2_FLAC_INCLUDE_DIRS)
+if(NFSU2_FLAC_LIBRARY AND NFSU2_FLAC_INCLUDE_DIR)
+    set(NFSU2_FLAC_FOUND ON)
+    list(APPEND NFSU2_FLAC_INCLUDE_DIRS "${NFSU2_FLAC_INCLUDE_DIR}")
+    message(STATUS "nfsu2-haldx: libFLAC found; FLAC custom-music mod enabled")
+else()
+    set(NFSU2_FLAC_FOUND OFF)
+    message(STATUS
+        "nfsu2-haldx: libFLAC not found; FLAC custom-music mod disabled "
+        "(install flac/libflac-dev and reconfigure)")
+endif()
+
 set(NFSU2_GEN_DIR "${CMAKE_CURRENT_SOURCE_DIR}/gen" CACHE PATH "Directory with the lifted NFSU2 C")
 set(NFSU2_PCRECOMP "${CMAKE_CURRENT_SOURCE_DIR}/../pcrecomp" CACHE PATH "pcrecomp checkout (runtime headers)")
 
@@ -128,6 +142,8 @@ if(NFSU2_WITH_RUNTIME)
         runtime/guest_runtime.cpp
         runtime/guest_profile.cpp
         runtime/mods.cpp
+        runtime/flac_decoder.cpp
+        runtime/music_player.cpp
         runtime/png_lut.cpp
         runtime/tpf.cpp
         runtime/overrides.c
@@ -142,13 +158,20 @@ if(NFSU2_WITH_RUNTIME)
         "${NFSU2_PCRECOMP}/runtime/recomp32"
         "${NFSU2_PCRECOMP}/runtime/win32hle"
         "${NFSU2_GEN_DIR}"
+        ${NFSU2_FLAC_INCLUDE_DIRS}
     )
     target_compile_definitions(nfsu2_runtime PRIVATE RECOMP_STRICT_ICALL RECOMP_X87_WINDOW)
+    if(NFSU2_FLAC_FOUND)
+        target_compile_definitions(nfsu2_runtime PRIVATE NFS_HAVE_FLAC=1)
+    endif()
     target_compile_options(nfsu2_runtime PRIVATE
         -O2 -Wall -Wextra -Wno-unused-function -Wno-unused-parameter
         -Wno-missing-field-initializers
     )
     target_link_libraries(nfsu2_runtime PUBLIC haldx::haldx haldx::haldx_port m pthread ZLIB::ZLIB ${CMAKE_DL_LIBS})
+    if(NFSU2_FLAC_FOUND)
+        target_link_libraries(nfsu2_runtime PUBLIC "${NFSU2_FLAC_LIBRARY}")
+    endif()
 
     target_include_directories(nfsu2_cartridge PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/runtime")
     if(NFSU2_GUEST_LINK_OPTIONS)
@@ -207,6 +230,8 @@ if(NFSU2_WITH_RUNTIME AND NFSU2_BUILD_PLAYER AND UNIX AND NOT APPLE)
             runtime/guest_runtime.cpp
             runtime/guest_profile.cpp
             runtime/mods.cpp
+            runtime/flac_decoder.cpp
+            runtime/music_player.cpp
             runtime/png_lut.cpp
             runtime/tpf.cpp
             runtime/overrides.c
@@ -223,18 +248,25 @@ if(NFSU2_WITH_RUNTIME AND NFSU2_BUILD_PLAYER AND UNIX AND NOT APPLE)
             "${NFSU2_PCRECOMP}/runtime/win32hle"
             "${NFSU2_GEN_DIR}"
             ${SDL3_INCLUDE_DIRS}
+            ${NFSU2_FLAC_INCLUDE_DIRS}
         )
         target_compile_definitions(nfsu2_player_core PRIVATE
             NFS_D3D9_BACKEND=1
             RECOMP_STRICT_ICALL
             RECOMP_X87_WINDOW
         )
+        if(NFSU2_FLAC_FOUND)
+            target_compile_definitions(nfsu2_player_core PRIVATE NFS_HAVE_FLAC=1)
+        endif()
         target_compile_options(nfsu2_player_core PRIVATE
             -O2 -Wall -Wextra -Wno-unused-function -Wno-unused-parameter
             -Wno-missing-field-initializers -Wno-unused-variable -Wno-sign-compare
         )
         target_link_directories(nfsu2_player_core PRIVATE ${SDL3_LIBRARY_DIRS})
         target_link_libraries(nfsu2_player_core PUBLIC haldx::haldx_port_sdl haldx::d3d9 haldx::sdl3_host ZLIB::ZLIB)
+        if(NFSU2_FLAC_FOUND)
+            target_link_libraries(nfsu2_player_core PUBLIC "${NFSU2_FLAC_LIBRARY}")
+        endif()
 
         add_executable(nfsu2-player
             "${NFSU2_PLATFORM_DIR}/player/main.cpp"
@@ -260,6 +292,9 @@ if(NFSU2_WITH_RUNTIME AND NFSU2_BUILD_PLAYER AND UNIX AND NOT APPLE)
             ZLIB::ZLIB
             m pthread ${CMAKE_DL_LIBS}
         )
+        if(NFSU2_FLAC_FOUND)
+            target_link_libraries(nfsu2-player PRIVATE "${NFSU2_FLAC_LIBRARY}")
+        endif()
         if(NFSU2_GUEST_LINK_OPTIONS)
             target_link_options(nfsu2-player PRIVATE ${NFSU2_GUEST_LINK_OPTIONS})
         endif()
@@ -299,6 +334,9 @@ if(NFSU2_WITH_RUNTIME AND NFSU2_BUILD_PLAYER AND UNIX AND NOT APPLE)
                 ZLIB::ZLIB
                 m pthread ${CMAKE_DL_LIBS}
             )
+            if(NFSU2_FLAC_FOUND)
+                target_link_libraries(nfsu2_cartridge PRIVATE "${NFSU2_FLAC_LIBRARY}")
+            endif()
             if(NFSU2_GUEST_LINK_OPTIONS)
                 target_link_options(nfsu2_cartridge PRIVATE ${NFSU2_GUEST_LINK_OPTIONS})
             endif()

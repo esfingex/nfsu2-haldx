@@ -40,6 +40,8 @@ genéricas de plataforma viven en `haldx`.
 - `scripts/play.sh`, `scripts/check.sh`, `scripts/qa_static.sh`,
   `scripts/install.sh` y `scripts/save-editor.sh`: lanzamiento, gates,
   instalación de escritorio y editor de guardado.
+- `runtime/flac_decoder.*` y `runtime/music_player.*` son código propio (MIT);
+  `libFLAC` se enlaza como dependencia externa del sistema y no se redistribuye.
 - Documentación pública: `README.md` y `docs/` (arquitectura, contrato,
   mods/PostFX/LUT, hoja de ruta y límites de publicación).
 - `config/` contiene configuración y metadata de interoperabilidad, no código

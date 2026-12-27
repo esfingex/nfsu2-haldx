@@ -8,6 +8,7 @@
 namespace nfsu2 {
 
 void modsInit(const std::string& game_root);
+void modsTick();
 void modsShutdown();
 bool modsResolveFile(const std::string& relative_lower, std::string& host_path);
 bool modsNo2RegenEnabled();
@@ -19,6 +20,7 @@ bool modsDragSteeringEnabled();
 
 } // namespace nfsu2
 
+extern "C" void nfs_mods_tick(void);
 extern "C" int nfs_mods_rubberband_mode(void);
 extern "C" int nfs_mods_unique_visuals_enabled(void);
 extern "C" int nfs_mods_fe_lights_enabled(void);

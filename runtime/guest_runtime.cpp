@@ -1209,6 +1209,18 @@ void testGeneratedCallbacks(){
 }
 } // namespace
 
+#include "audio_bus.h"
+
+namespace nfsu2 {
+bool audioBusAddVoice(const std::shared_ptr<PcmVoice>& voice) {
+    return voice && soundMixer.add(voice);
+}
+void audioBusRemoveVoice(const std::shared_ptr<PcmVoice>& voice) {
+    if (voice)
+        soundMixer.remove(voice);
+}
+} // namespace nfsu2
+
 void checkGuestProgress() { checkGuestProgressInternal(); }
 
 #ifdef NFS_SERVER_DLL

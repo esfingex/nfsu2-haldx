@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Standalone tests for mod manifests and per-texture TPF exclusions.
+#include "audio_bus.h"
 #include "mods.h"
 #include "png_lut.h"
 #include "tpf.h"
@@ -334,6 +335,13 @@ void setD3D9PostFx(const HaldxD3D9PostFxSettings* settings) {
     }
 }
 
+namespace nfsu2 {
+bool audioBusAddVoice(const std::shared_ptr<PcmVoice>&) {
+    return true;
+}
+void audioBusRemoveVoice(const std::shared_ptr<PcmVoice>&) {}
+} // namespace nfsu2
+
 int main() {
     std::vector<uint8_t> pixels(16);
     for (size_t i = 0; i < pixels.size(); ++i)
@@ -547,6 +555,27 @@ int main() {
                     std::abs(fx.lut_strength - 0.75f) > eps || g_lastLut.size() != 32) {
                     status = 33;
                 }
+                nfsu2::modsShutdown();
+            }
+        }
+        if (status == 0) {
+            const std::filesystem::path music_dir = root / "test-music";
+            const std::filesystem::path music_ini = music_dir / "mod.ini";
+            std::filesystem::create_directories(music_dir / "music", ec);
+            std::ofstream manifest(music_ini, std::ios::trunc);
+            manifest << "id = test-music\n"
+                     << "type = music\n"
+                     << "dir = music\n"
+                     << "volume = 0.65\n"
+                     << "loop = 1\n"
+                     << "shuffle = 0\n"
+                     << "enabled = 1\n";
+            manifest.close();
+            if (ec || !manifest) {
+                status = 34;
+            } else {
+                nfsu2::modsInit("");
+                nfsu2::modsTick();
                 nfsu2::modsShutdown();
             }
         }

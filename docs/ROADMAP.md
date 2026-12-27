@@ -51,7 +51,8 @@ un gate de verificación o evidencia de QA.
 ## v0.6 — Mods, visuales y herramientas
 
 - [x] Mods locales en `mods/`: texturas TexMod `.tpf` (DXT y BMP con
-      mipmaps), overlays de archivos, `exclude_texture` y `hide_texture`.
+      mipmaps), overlays de archivos, `exclude_texture`, `hide_texture` y
+      música propia en FLAC (`type = music`).
 - [x] PostFX nativo con presets (`subtle`, `vivid`, `cinematic`, `sharp`,
       `neutral`) y LUT de color PNG opcional con `lut_strength`.
 - [x] Mods nativos: `no2_regen`, `rubberband` (`off`/`noboost`/`original`),

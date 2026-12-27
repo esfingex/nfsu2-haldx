@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "mods.h"
 
+#include "music_player.h"
 #include "png_lut.h"
 #include "runtime_log.h"
 #include "tpf.h"
@@ -38,6 +39,11 @@ struct ModEntry {
     bool has_unique_visuals = false;
     bool has_fe_lights = false;
     bool has_drag_steering = false;
+    bool has_music = false;
+    std::string music_dir;
+    float music_volume = 0.8f;
+    bool music_loop = true;
+    bool music_shuffle = false;
     float contrast = 1.0f;
     float saturation = 1.0f;
     float sharpen = 0.0f;
@@ -91,6 +97,15 @@ std::string lowerCopy(std::string value) {
     for (char& c : value)
         c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     return value;
+}
+
+bool parseBool(const std::string& value, bool fallback) {
+    const std::string text = lowerCopy(trim(value));
+    if (text == "1" || text == "true" || text == "yes" || text == "on")
+        return true;
+    if (text == "0" || text == "false" || text == "no" || text == "off")
+        return false;
+    return fallback;
 }
 
 std::unordered_map<std::string, std::string> readIni(const std::filesystem::path& path) {
@@ -397,6 +412,32 @@ void modsInit(const std::string& game_root) {
                         }
                     }
                 }
+            } else if (type == "music") {
+                std::string dir = "music";
+                bool valid = true;
+                if (const auto dir_it = values.find("dir"); dir_it != values.end()) {
+                    if (!safeRelativePath(dir_it->second)) {
+                        NFS_RUNTIME_LOG(ANDROID_LOG_WARN, "NFSU2-Mods",
+                                        "mod %s: invalid music dir", id.c_str());
+                        valid = false;
+                    } else {
+                        dir = dir_it->second;
+                    }
+                }
+                if (valid) {
+                    mod.has_music = true;
+                    mod.music_dir = std::filesystem::absolute(entry.path() / dir).string();
+                    if (const auto volume_it = values.find("volume"); volume_it != values.end()) {
+                        const float parsed =
+                            static_cast<float>(std::atof(volume_it->second.c_str()));
+                        mod.music_volume = std::clamp(parsed, 0.0f, 1.0f);
+                    }
+                    if (const auto loop_it = values.find("loop"); loop_it != values.end())
+                        mod.music_loop = parseBool(loop_it->second, true);
+                    if (const auto shuffle_it = values.find("shuffle");
+                        shuffle_it != values.end())
+                        mod.music_shuffle = parseBool(shuffle_it->second, false);
+                }
             } else if (type == "native") {
                 const auto feature_it = values.find("feature");
                 const std::string feature =
@@ -441,7 +482,7 @@ void modsInit(const std::string& game_root) {
             }
             if (!mod.has_archive && !mod.has_postfx && !mod.has_no2_regen && !mod.has_rubberband &&
                 !mod.has_unique_visuals && !mod.has_fe_lights && !mod.has_drag_steering &&
-                mod.overlay_files.empty() && mod.hidden_textures.empty()) {
+                !mod.has_music && mod.overlay_files.empty() && mod.hidden_textures.empty()) {
                 NFS_RUNTIME_LOG(ANDROID_LOG_WARN, "NFSU2-Mods", "mod %s: no active files",
                                 id.c_str());
                 continue;
@@ -456,11 +497,11 @@ void modsInit(const std::string& game_root) {
             }
             NFS_RUNTIME_LOG(
                 ANDROID_LOG_INFO, "NFSU2-Mods",
-                "loaded %s (textures=%zu excluded=%zu hidden=%zu overlay=%zu postfx=%d native=%d "
-                "priority=%d)",
+                "loaded %s (textures=%zu excluded=%zu hidden=%zu overlay=%zu postfx=%d music=%d "
+                "native=%d priority=%d)",
                 id.c_str(), mod.has_archive ? mod.archive.entryCount() : size_t(0),
                 mod.excluded_textures.size(), mod.hidden_textures.size(), mod.overlay_files.size(),
-                int(mod.has_postfx), int(mod.has_no2_regen), mod.priority);
+                int(mod.has_postfx), int(mod.has_music), int(mod.has_no2_regen), mod.priority);
             mods.push_back(std::move(mod));
         }
     }
@@ -556,6 +597,22 @@ void modsInit(const std::string& game_root) {
 #ifdef NFS_D3D9_BACKEND
     setD3D9TextureOverride(&g_state, textureOverrideCallback);
 #endif
+    const ModEntry* music = nullptr;
+    for (const auto& mod : g_state.mods)
+        if (mod.has_music)
+            music = &mod;
+    if (music) {
+        MusicConfig config;
+        config.directory = music->music_dir;
+        config.volume = music->music_volume;
+        config.loop = music->music_loop;
+        config.shuffle = music->music_shuffle;
+        musicModStart(config);
+    }
+}
+
+void modsTick() {
+    musicModTick();
 }
 
 void modsShutdown() {
@@ -563,6 +620,7 @@ void modsShutdown() {
     setD3D9TextureOverride(nullptr, nullptr);
     setD3D9PostFx(nullptr);
 #endif
+    musicModShutdown();
     std::lock_guard<std::mutex> lock(g_state.mutex);
     g_state.mods.clear();
     g_state.overlay.clear();
@@ -609,6 +667,10 @@ bool modsDragSteeringEnabled() {
 }
 
 } // namespace nfsu2
+
+extern "C" void nfs_mods_tick(void) {
+    nfsu2::modsTick();
+}
 
 extern "C" int nfs_mods_rubberband_mode(void) {
     return nfsu2::modsRubberbandMode();

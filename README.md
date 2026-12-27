@@ -23,6 +23,9 @@ plataforma D3D9 → DXVK y el host SDL3.
   clonar/levantar el juego.
 - Un tarball de DXVK Native (`dxvk-native-3.1.1-steamrt-sniper.tar.gz`); el
   bootstrap lo extrae automáticamente en `work/dxvk-native`.
+- `libFLAC` y cabeceras (`flac` en Arch, `libflac-dev` en Debian/Ubuntu,
+  `flac-devel` en Fedora/openSUSE, `flac-dev` en Alpine, `libflac-devel` en
+  Void) para el mod de música propia en FLAC; el bootstrap lo instala.
 - `haldx` como checkout vecino (`../haldx`); el bootstrap también lo compila e
   instala. Si ya lo tenés instalado, podés usar `--skip-haldx --haldx-prefix`.
 
@@ -72,7 +75,7 @@ DIR`, `--haldx-source DIR`, `--pcrecomp DIR`, `--jobs N`, `--force`
 ```bash
 # 1. Dependencias (ejemplo Arch/CachyOS; usá el gestor de tu distro)
 sudo pacman -S --needed base-devel clang cmake ninja git pkgconf python python-pip \
-  zlib sdl3 vulkan-icd-loader rust
+  zlib flac sdl3 vulkan-icd-loader rust
 
 # 2. DXVK Native
 scripts/prepare_dxvk.sh ~/Descargas/dxvk-native-3.1.1-steamrt-sniper.tar.gz
@@ -135,9 +138,9 @@ disponible. Los mods locales (por ejemplo texturas `.tpf`) se colocan en
 ## Mods y herramientas locales
 
 - **Mods locales** en `mods/` (nunca en git): paquetes de texturas TexMod
-  (`.tpf`), overlays de archivos, PostFX con presets y LUT de color, y mods
-  nativos (`no2_regen`, `fe_lights`, `unique_visuals`, `rubberband` y
-  `drag_steering`). Ver formato, ejemplos y claves en
+  (`.tpf`), overlays de archivos, PostFX con presets y LUT de color, música
+  propia en FLAC y mods nativos (`no2_regen`, `fe_lights`, `unique_visuals`,
+  `rubberband` y `drag_steering`). Ver formato, ejemplos y claves en
   [docs/MODS.md](docs/MODS.md).
 - **Preservar el juego original:** todos los mods son opt-in. En la
   configuración local recomendada `no-rubberband` y `drag-steering` quedan

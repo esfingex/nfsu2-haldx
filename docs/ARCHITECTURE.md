@@ -25,8 +25,11 @@ SDL3 host (haldx::sdl3_host)
   pantalla de NFSU2.
 - `runtime/guest_hle_generated.inc`: reglas HLE generadas para NFSU2.
 - `runtime/mods.{h,cpp}` y `runtime/png_lut.{h,cpp}`: catálogo local de mods
-  (`mods/`), manifiestos, overlays, paquetes TexMod `.tpf`, presets PostFX y
-  lector PNG de LUT.
+  (`mods/`), manifiestos, overlays, paquetes TexMod `.tpf`, música propia FLAC,
+  presets PostFX y lector PNG de LUT.
+- `runtime/flac_decoder.{h,cpp}`, `runtime/music_player.{h,cpp}` y
+  `runtime/audio_bus.h`: decodificación FLAC sin pérdida y reproductor de
+  playlist conectado al mezclador PCM del runtime.
 - `runtime/native_hooks.c`: hooks de las features nativas (rubberband,
   unique visuals, luces de frontend, drag steering).
 - `linux/sdl3_host.cpp`: política NFSU2 sobre `haldx::sdl3_host` (fast-start,

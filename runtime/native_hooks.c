@@ -11,6 +11,7 @@
 #include <string.h>
 
 extern int guest_is_readable(uint32_t va, uint32_t bytes);
+extern void nfs_mods_tick(void);
 extern int nfs_mods_rubberband_mode(void);
 extern int nfs_mods_unique_visuals_enabled(void);
 extern int nfs_mods_fe_lights_enabled(void);
@@ -152,6 +153,7 @@ static void apply_drag_steering(void) {
 }
 
 void nfs_native_tick(void) {
+    nfs_mods_tick();
     tick_fe_lights();
 }
 

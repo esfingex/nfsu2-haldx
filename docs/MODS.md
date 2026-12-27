@@ -7,8 +7,8 @@ catálogo, el formato, los presets y las políticas viven en `nfsu2-haldx`.
 
 Sin mods activos el juego usa sus reglas originales. Ningún mod modifica los
 archivos del juego ni los guardados: los reemplazos se resuelven en memoria y
-los assets de los mods (texturas, overlays, LUT) nunca se commitean ni se
-incluyen en el tarball de release.
+los assets de los mods (texturas, overlays, LUT, música) nunca se commitean ni
+se incluyen en el tarball de release.
 
 ## Descubrimiento y manifiesto
 
@@ -45,7 +45,7 @@ Claves comunes:
   sin borrar archivos.
 - `priority`: los mods se ordenan de menor a mayor prioridad (empate por `id`);
   el mayor pisa al menor cuando coinciden texturas, overlays o post-procesado.
-- `type`: `texture-tpf`, `postfx`, `native`, `overlay`/`file-overlay`; si se
+- `type`: `texture-tpf`, `postfx`, `music`, `native`, `overlay`/`file-overlay`; si se
   omite y hay `overlay`, funciona como overlay.
 - `overlay` (opcional, por defecto `files`): carpeta del mod con archivos
   sueltos que siguen la estructura del juego (por ejemplo
@@ -63,8 +63,8 @@ Claves comunes:
   prioridad sobre el reemplazo del paquete. Sirve para quitar un logo o una
   textura puntual sin modificar los archivos del juego ni apagar el mod.
 
-Un mod sin archivos activos (ni texturas, ni overlay, ni postfx, ni feature
-nativo, ni texturas ocultas) se descarta con un aviso en el log.
+Un mod sin archivos activos (ni texturas, ni overlay, ni postfx, ni música, ni
+feature nativo, ni texturas ocultas) se descarta con un aviso en el log.
 
 ## Texturas (TexMod `.tpf`)
 
@@ -176,6 +176,50 @@ priority = 21
 Los rangos efectivos los acota `haldx::d3d9`: contraste `0.25..2.5`,
 saturación `0..2.5`, nitidez `0..2.5`, brillo `-0.5..0.5` y
 `lut_strength` `0..1`.
+
+## Música propia en FLAC
+
+`type = music` reproduce una lista local de archivos `.flac` a través del mismo
+mezclador PCM del bloque de audio (salida estéreo float a 48 kHz con
+resampling sinc). Sirve para escuchar música propia sin tocar archivos del
+juego; la música original del juego se apaga con el slider **Music Volume** de
+*Opciones → Audio* (o dejando el volumen de música original en 0), mientras
+que el mod aporta la pista nueva.
+
+```text
+mods/custom-music/
+  mod.ini
+  music/
+    tema1.flac
+    tema2.flac
+```
+
+```ini
+id = custom-music
+type = music
+dir = music          # carpeta con .flac, relativa al mod (default: music)
+volume = 0.8         # 0..1 (default: 0.8)
+loop = 1             # repetir la lista al terminar (default: 1)
+shuffle = 0          # orden aleatorio (default: 0)
+enabled = 1
+priority = 30
+```
+
+Detalles:
+
+- Se buscan archivos `.flac` (sin distinguir mayúsculas/minúsculas) de forma
+  recursiva dentro de `dir` y se ordenan por ruta; con `shuffle = 1` se mezcla
+  el orden. Solo se usa el mod `music` de mayor prioridad.
+- La decodificación es con `libFLAC` (sin pérdida) y se convierte a PCM estéreo
+  de 16 bits; se aceptan FLAC mono o estéreo de 8 a 32 bits y 8–192 kHz (los
+  de más de 16 bits se reducen a 16 bits para el mezclador, que ya trabaja en
+  float y remuestrea a 48 kHz). Cada pista se decodifica en segundo plano con
+  un prefetch de una pista, así que cambiar de tema no bloquea el frame.
+- Archivos corruptos o con más de 2 canales se omiten con un aviso en el log;
+  si no hay pistas válidas el mod queda inactivo. Los assets `.flac` son
+  locales y nunca se versionan.
+- El mod no silencia por sí solo la música original: bajá **Music Volume** en
+  las opciones de audio del juego para evitar que ambas suenen a la vez.
 
 ## Mods nativos
 

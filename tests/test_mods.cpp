@@ -155,7 +155,9 @@ bool buildTpf(const std::string& path, uint32_t hash) {
     return ok;
 }
 
-bool writeManifest(const std::filesystem::path& path, uint32_t hash, bool exclude) {
+enum class ManifestMode { None, Exclude, Hide };
+
+bool writeManifest(const std::filesystem::path& path, uint32_t hash, ManifestMode mode) {
     std::ofstream out(path, std::ios::trunc);
     if (!out)
         return false;
@@ -164,15 +166,17 @@ bool writeManifest(const std::filesystem::path& path, uint32_t hash, bool exclud
         << "file = test.tpf\n"
         << "enabled = 1\n"
         << "priority = 10\n";
-    if (exclude) {
+    if (mode != ManifestMode::None) {
         char line[128];
-        std::snprintf(line, sizeof(line), "exclude_texture = 0x%08X, 0xDEADBEEF\n", hash);
+        const char* key = mode == ManifestMode::Exclude ? "exclude_texture" : "hide_texture";
+        std::snprintf(line, sizeof(line), "%s = 0x%08X, 0xDEADBEEF\n", key, hash);
         out << line;
     }
     return static_cast<bool>(out);
 }
 
-int runOverride(const std::vector<uint8_t>& pixels) {
+int runOverride(const std::vector<uint8_t>& pixels,
+                HaldxD3D9TextureReplacement* output = nullptr) {
     HaldxD3D9TextureUpload upload{};
     upload.width = 2;
     upload.height = 2;
@@ -182,9 +186,10 @@ int runOverride(const std::vector<uint8_t>& pixels) {
     upload.pitch = 8;
     upload.size = pixels.size();
     HaldxD3D9TextureReplacement replacement{};
+    HaldxD3D9TextureReplacement* target = output ? output : &replacement;
     if (!g_overrideCallback)
         return -100;
-    return g_overrideCallback(g_overrideUser, &upload, &replacement);
+    return g_overrideCallback(g_overrideUser, &upload, target);
 }
 
 } // namespace
@@ -225,7 +230,7 @@ int main() {
 #endif
 
     int status = 0;
-    if (!writeManifest(ini_path, hash, true)) {
+    if (!writeManifest(ini_path, hash, ManifestMode::Exclude)) {
         status = 3;
     } else {
         nfsu2::modsInit("");
@@ -237,27 +242,37 @@ int main() {
         nfsu2::modsShutdown();
     }
     if (status == 0) {
-        if (!writeManifest(ini_path, hash, false)) {
+        if (!writeManifest(ini_path, hash, ManifestMode::None)) {
             status = 6;
         } else {
             nfsu2::modsInit("");
+            HaldxD3D9TextureReplacement replacement{};
             if (!g_overrideCallback) {
                 status = 7;
-            } else {
-                HaldxD3D9TextureUpload upload{};
-                upload.width = 2;
-                upload.height = 2;
-                upload.levels = 1;
-                upload.format = 21;
-                upload.pixels = pixels.data();
-                upload.pitch = 8;
-                upload.size = pixels.size();
-                HaldxD3D9TextureReplacement replacement{};
-                if (g_overrideCallback(g_overrideUser, &upload, &replacement) != 1 ||
-                    replacement.width != 2 || replacement.height != 2 ||
-                    replacement.level_count != 1 || !replacement.levels) {
-                    status = 8; // without the exclusion the TPF entry still applies
-                }
+            } else if (runOverride(pixels, &replacement) != 1 || replacement.width != 2 ||
+                       replacement.height != 2 || replacement.level_count != 1 ||
+                       !replacement.levels) {
+                status = 8; // without the exclusion the TPF entry still applies
+            }
+            nfsu2::modsShutdown();
+        }
+    }
+    if (status == 0) {
+        if (!writeManifest(ini_path, hash, ManifestMode::Hide)) {
+            status = 9;
+        } else {
+            nfsu2::modsInit("");
+            HaldxD3D9TextureReplacement replacement{};
+            if (!g_overrideCallback) {
+                status = 10;
+            } else if (runOverride(pixels, &replacement) != 1 || replacement.width != 1 ||
+                       replacement.height != 1 || replacement.format != 21 ||
+                       replacement.level_count != 1 || !replacement.levels ||
+                       !replacement.levels[0].pixels || replacement.levels[0].pixels[0] != 0 ||
+                       replacement.levels[0].pixels[1] != 0 ||
+                       replacement.levels[0].pixels[2] != 0 ||
+                       replacement.levels[0].pixels[3] != 0) {
+                status = 11; // hidden texture must resolve to a transparent replacement
             }
             nfsu2::modsShutdown();
         }

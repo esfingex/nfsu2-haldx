@@ -37,6 +37,7 @@ struct ModEntry {
     float sharpen = 0.0f;
     float brightness = 0.0f;
     std::unordered_set<uint32_t> excluded_textures;
+    std::unordered_set<uint32_t> hidden_textures;
     TpfArchive archive;
     std::vector<std::pair<std::string, std::string>> overlay_files;
 };
@@ -95,7 +96,7 @@ std::unordered_map<std::string, std::string> readIni(const std::filesystem::path
         auto existing = values.find(key);
         if (existing == values.end())
             values.emplace(key, value);
-        else if (key == "exclude_texture")
+        else if (key == "exclude_texture" || key == "hide_texture")
             existing->second += "," + value;
         else
             existing->second = value;
@@ -190,7 +191,12 @@ int textureOverrideCallback(void* user, const HaldxD3D9TextureUpload* upload,
     std::lock_guard<std::mutex> lock(state->mutex);
     auto cached = state->cache.find(hash);
     if (cached == state->cache.end()) {
+        const ModEntry* hidden_by = nullptr;
         for (auto it = state->mods.rbegin(); it != state->mods.rend(); ++it) {
+            if (it->hidden_textures.count(hash) != 0) {
+                hidden_by = &*it;
+                break;
+            }
             if (!it->has_archive || it->excluded_textures.count(hash) != 0 ||
                 !it->archive.hasHash(hash))
                 continue;
@@ -216,6 +222,20 @@ int textureOverrideCallback(void* user, const HaldxD3D9TextureUpload* upload,
                             it->id.c_str(), cached->second->data.width, cached->second->data.height,
                             cached->second->data.format, cached->second->levels.size());
             break;
+        }
+        if (cached == state->cache.end() && hidden_by) {
+            if (state->cache.size() >= 8)
+                state->cache.clear();
+            auto entry = std::make_unique<CachedTexture>();
+            entry->data.width = 1;
+            entry->data.height = 1;
+            entry->data.format = 21;
+            entry->data.storage.assign(4, 0); // BGRA8 transparent pixel
+            entry->data.levels.push_back({0, 4, 4});
+            entry->levels.push_back({entry->data.storage.data(), 4, 4});
+            cached = state->cache.emplace(hash, std::move(entry)).first;
+            NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "NFSU2-Mods", "texture 0x%08x hidden by %s", hash,
+                            hidden_by->id.c_str());
         }
         if (cached == state->cache.end())
             return 0;
@@ -275,6 +295,8 @@ void modsInit(const std::string& game_root) {
             if (const auto excluded_it = values.find("exclude_texture");
                 excluded_it != values.end())
                 mod.excluded_textures = parseTextureHashList(excluded_it->second);
+            if (const auto hidden_it = values.find("hide_texture"); hidden_it != values.end())
+                mod.hidden_textures = parseTextureHashList(hidden_it->second);
             const auto type_it = values.find("type");
             const std::string type = type_it != values.end() ? lowerCopy(type_it->second) : "";
             if (type == "texture-tpf") {
@@ -323,7 +345,7 @@ void modsInit(const std::string& game_root) {
                 continue;
             }
             if (!mod.has_archive && !mod.has_postfx && !mod.has_no2_regen &&
-                mod.overlay_files.empty()) {
+                mod.overlay_files.empty() && mod.hidden_textures.empty()) {
                 NFS_RUNTIME_LOG(ANDROID_LOG_WARN, "NFSU2-Mods", "mod %s: no active files",
                                 id.c_str());
                 continue;
@@ -332,12 +354,17 @@ void modsInit(const std::string& game_root) {
                 NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "NFSU2-Mods", "mod %s excludes texture 0x%08x",
                                 id.c_str(), excluded);
             }
+            for (const uint32_t hidden : mod.hidden_textures) {
+                NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "NFSU2-Mods", "mod %s hides texture 0x%08x",
+                                id.c_str(), hidden);
+            }
             NFS_RUNTIME_LOG(
                 ANDROID_LOG_INFO, "NFSU2-Mods",
-                "loaded %s (textures=%zu excluded=%zu overlay=%zu postfx=%d native=%d priority=%d)",
+                "loaded %s (textures=%zu excluded=%zu hidden=%zu overlay=%zu postfx=%d native=%d "
+                "priority=%d)",
                 id.c_str(), mod.has_archive ? mod.archive.entryCount() : size_t(0),
-                mod.excluded_textures.size(), mod.overlay_files.size(), int(mod.has_postfx),
-                int(mod.has_no2_regen), mod.priority);
+                mod.excluded_textures.size(), mod.hidden_textures.size(), mod.overlay_files.size(),
+                int(mod.has_postfx), int(mod.has_no2_regen), mod.priority);
             mods.push_back(std::move(mod));
         }
     }

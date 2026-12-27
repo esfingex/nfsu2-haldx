@@ -1351,7 +1351,6 @@ extern "C" int nfs_region_allow_all(){
 }
 void configureGuestResolutionModes(){
     guestRenderModes=guestRenderModesForDisplay(displayWidth.load(),displayHeight.load(),renderWidth.load(),renderHeight.load(),guestActiveResolutionSlot);
-    guestActiveResolutionSlot=persistedResolutionSlot(guestActiveResolutionSlot,static_cast<uint32_t>(guestRenderModes.size()));
     const uint32_t labels[]={0x78fa1c,0x78fa14,0x78fa08,0x78f9fc,0x78f9f0,0x78f9e4};
     const char* original[]={"640x480","800x600","1024x768","1280x960","1280x1024","1600x1200"};
     for(unsigned i=0;i<6;++i){
@@ -1531,10 +1530,7 @@ std::string connectGuestRuntime(const char* executable) {
             NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Widescreen disabled: original 4:3 geometry");
         }
         applyExtraOptions(hostGameRoot.c_str());
-        if(renderWidth.load()&&renderHeight.load()){
-            initializeGameRegistry();
-            configureGuestResolutionModes();
-        }
+        if(renderWidth.load()&&renderHeight.load())configureGuestResolutionModes();
         memory->commit(stackBase,stackSize); memory->commit(tib,0x1000);
         State fresh; fresh.esp=stackBase+stackSize-64; fresh.fs=tib; fresh.load();
         write32(tib,0xffffffff); write32(tib+4,stackBase+stackSize); write32(tib+8,stackBase); write32(tib+0x18,tib);
@@ -1556,6 +1552,19 @@ std::string connectGuestRuntime(const char* executable) {
             write32(0x870d1c,guestActiveResolutionSlot);firstGameResolution=true;
             heaps->free(GuestHeaps::process,outputs);
             NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Guest resolution outputs, guard and stdcall stack passed");
+        }
+        // Restore the saved selector slot only after the ABI self-test, which
+        // expects the first query to match the host's initial backbuffer.
+        if(renderWidth.load()&&renderHeight.load()){
+            initializeGameRegistry();
+            const uint32_t savedSlot=persistedResolutionSlot(guestActiveResolutionSlot,static_cast<uint32_t>(guestRenderModes.size()));
+            if(savedSlot!=guestActiveResolutionSlot){
+                guestActiveResolutionSlot=savedSlot;
+                write32(0x870d1c,guestActiveResolutionSlot);
+                firstGameResolution=true;
+                NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Restored render resolution slot %u (%ux%u)",
+                    savedSlot,guestRenderModes[savedSlot].width,guestRenderModes[savedSlot].height);
+            }
         }
         // Restore a clean CPU state before executing the real CRT entry.
         fresh.load();

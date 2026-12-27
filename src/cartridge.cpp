@@ -72,12 +72,28 @@ haldx_status nfsu2_init(void* user, haldx_ctx* ctx) {
     return HALDX_OK;
 }
 
+#ifdef NFSU2_WITH_RUNTIME
+void configure_headless_d3d9_environment() {
+    // The cartridge tick path runs without a host window (haldx-console or
+    // headless smoke tests).  DXVK Native requires an explicit WSI selection;
+    // use SDL3's offscreen backend when the caller did not configure one so
+    // Direct3DCreate9 initializes even without an X11/Wayland display.
+    if (const char* wsi = std::getenv("DXVK_WSI_DRIVER"); wsi == nullptr || wsi[0] == '\0') {
+        setenv("DXVK_WSI_DRIVER", "SDL3", 0);
+    }
+    if (const char* driver = std::getenv("SDL_VIDEODRIVER"); driver == nullptr || driver[0] == '\0') {
+        setenv("SDL_VIDEODRIVER", "offscreen", 0);
+    }
+}
+#endif
+
 haldx_status nfsu2_tick(void* user, haldx_ctx* ctx, double dt_seconds) {
     auto* state = static_cast<State*>(user);
 #ifdef NFSU2_WITH_RUNTIME
     if (state->game_root_ok && !state->booted) {
         state->booted = true;
         haldx_log(ctx, HALDX_LOG_INFO, "starting guest runtime (headless)...");
+        configure_headless_d3d9_environment();
         state->boot_status = connectGuestRuntime(state->game_exe.c_str());
         haldx_log(ctx, HALDX_LOG_INFO, state->boot_status.c_str());
     }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "mods.h"
 
+#include "png_lut.h"
 #include "runtime_log.h"
 #include "tpf.h"
 
@@ -41,6 +42,11 @@ struct ModEntry {
     float saturation = 1.0f;
     float sharpen = 0.0f;
     float brightness = 0.0f;
+    float lut_strength = 0.0f;
+    uint32_t lut_width = 0;
+    uint32_t lut_height = 0;
+    uint32_t lut_size = 0;
+    std::vector<uint8_t> lut_pixels;
     std::unordered_set<uint32_t> excluded_textures;
     std::unordered_set<uint32_t> hidden_textures;
     TpfArchive archive;
@@ -325,15 +331,71 @@ void modsInit(const std::string& game_root) {
                 }
             } else if (type == "postfx") {
                 mod.has_postfx = true;
+                float contrast = 1.05f, saturation = 1.08f, sharpen = 0.30f, brightness = 0.0f;
+                std::string preset = "default";
+                if (const auto preset_it = values.find("preset"); preset_it != values.end())
+                    preset = lowerCopy(preset_it->second);
+                if (preset == "subtle") {
+                    contrast = 1.03f;
+                    saturation = 1.04f;
+                    sharpen = 0.15f;
+                } else if (preset == "vivid") {
+                    contrast = 1.08f;
+                    saturation = 1.18f;
+                    sharpen = 0.35f;
+                } else if (preset == "cinematic") {
+                    contrast = 1.12f;
+                    saturation = 1.05f;
+                    sharpen = 0.25f;
+                } else if (preset == "sharp") {
+                    contrast = 1.03f;
+                    saturation = 1.05f;
+                    sharpen = 0.55f;
+                } else if (preset == "none" || preset == "neutral") {
+                    contrast = 1.0f;
+                    saturation = 1.0f;
+                    sharpen = 0.0f;
+                    brightness = 0.0f;
+                } else if (preset != "default") {
+                    NFS_RUNTIME_LOG(ANDROID_LOG_WARN, "NFSU2-Mods",
+                                    "mod %s: unknown postfx preset '%s'", id.c_str(),
+                                    preset.c_str());
+                }
                 auto value = [&](const char* key, float fallback) {
                     const auto it = values.find(key);
                     return it != values.end() ? static_cast<float>(std::atof(it->second.c_str()))
                                               : fallback;
                 };
-                mod.contrast = value("contrast", 1.05f);
-                mod.saturation = value("saturation", 1.08f);
-                mod.sharpen = value("sharpen", 0.30f);
-                mod.brightness = value("brightness", 0.0f);
+                mod.contrast = value("contrast", contrast);
+                mod.saturation = value("saturation", saturation);
+                mod.sharpen = value("sharpen", sharpen);
+                mod.brightness = value("brightness", brightness);
+                mod.lut_strength = value("lut_strength", 1.0f);
+                if (const auto lut_it = values.find("lut"); lut_it != values.end()) {
+                    if (!safeRelativePath(lut_it->second)) {
+                        NFS_RUNTIME_LOG(ANDROID_LOG_WARN, "NFSU2-Mods",
+                                        "mod %s: invalid LUT path", id.c_str());
+                    } else {
+                        std::vector<uint8_t> pixels;
+                        uint32_t width = 0, height = 0;
+                        std::string lut_error;
+                        const auto lut_path = entry.path() / lut_it->second;
+                        if (!loadPngLut(lut_path.string(), pixels, width, height, lut_error)) {
+                            NFS_RUNTIME_LOG(ANDROID_LOG_WARN, "NFSU2-Mods",
+                                            "mod %s: LUT '%s' failed: %s", id.c_str(),
+                                            lut_it->second.c_str(), lut_error.c_str());
+                        } else if (height < 2 || height > 64 || width != height * height) {
+                            NFS_RUNTIME_LOG(ANDROID_LOG_WARN, "NFSU2-Mods",
+                                            "mod %s: LUT must be N*N wide by N high (got %ux%u)",
+                                            id.c_str(), width, height);
+                        } else {
+                            mod.lut_pixels = std::move(pixels);
+                            mod.lut_width = width;
+                            mod.lut_height = height;
+                            mod.lut_size = height;
+                        }
+                    }
+                }
             } else if (type == "native") {
                 const auto feature_it = values.find("feature");
                 const std::string feature =
@@ -464,12 +526,23 @@ void modsInit(const std::string& game_root) {
         settings.saturation = postfx->saturation;
         settings.sharpen = postfx->sharpen;
         settings.brightness = postfx->brightness;
+        settings.lut_width = postfx->lut_width;
+        settings.lut_height = postfx->lut_height;
+        settings.lut_size = postfx->lut_size;
+        settings.lut_strength = postfx->lut_strength;
+        settings.lut_pixels =
+            postfx->lut_pixels.empty() ? nullptr : postfx->lut_pixels.data();
         setD3D9PostFx(&settings);
         NFS_RUNTIME_LOG(
             ANDROID_LOG_INFO, "NFSU2-Mods",
-            "postfx active: %s contrast=%.2f saturation=%.2f sharpen=%.2f brightness=%.2f",
+            "postfx active: %s contrast=%.2f saturation=%.2f sharpen=%.2f brightness=%.2f lut=%s",
             postfx->id.c_str(), settings.contrast, settings.saturation, settings.sharpen,
-            settings.brightness);
+            settings.brightness,
+            postfx->lut_pixels.empty()
+                ? "none"
+                : (std::to_string(postfx->lut_size) + " strength=" +
+                   std::to_string(postfx->lut_strength))
+                      .c_str());
     } else {
         setD3D9PostFx(nullptr);
     }

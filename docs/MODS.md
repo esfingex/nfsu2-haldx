@@ -26,8 +26,14 @@ priority = 10
 ```
 
 - `type = texture-tpf`: paquete de texturas TexMod (`.tpf`).
-- `type = postfx`: pase nativo de post-procesado con `contrast`, `saturation`,
-  `sharpen` y `brightness` (valores por defecto: 1.05, 1.08, 0.30, 0.0).
+- `type = postfx`: pase nativo de post-procesado. Acepta `preset = subtle`,
+  `vivid`, `cinematic`, `sharp` o `neutral`, que fija valores base de
+  `contrast`, `saturation`, `sharpen` y `brightness` (por defecto 1.05, 1.08,
+  0.30 y 0.0); las claves individuales sobrescriben al preset. También acepta
+  `lut = ruta.png` y `lut_strength = 0..1` para aplicar una LUT de color
+  opcional: PNG 8-bit RGB/RGBA no entrelazado de `N*N` por `N` píxeles (N
+  entre 2 y 64), con las slices de azul a lo largo de U, rojo dentro de cada
+  slice y verde en V. El archivo LUT es un asset local del mod.
 - `type = native`: mod nativo compilado en el cartucho. Por ahora:
   - `feature = no2_regen`: recarga gradual de nitro; `rate` en porcentaje por
     segundo (por defecto 2.5).

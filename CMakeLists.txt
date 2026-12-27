@@ -128,6 +128,7 @@ if(NFSU2_WITH_RUNTIME)
         runtime/guest_runtime.cpp
         runtime/guest_profile.cpp
         runtime/mods.cpp
+        runtime/png_lut.cpp
         runtime/tpf.cpp
         runtime/overrides.c
         runtime/widescreen.c
@@ -206,6 +207,7 @@ if(NFSU2_WITH_RUNTIME AND NFSU2_BUILD_PLAYER AND UNIX AND NOT APPLE)
             runtime/guest_runtime.cpp
             runtime/guest_profile.cpp
             runtime/mods.cpp
+            runtime/png_lut.cpp
             runtime/tpf.cpp
             runtime/overrides.c
             "${NFSU2_PLATFORM_DIR}/headless_stubs.cpp"

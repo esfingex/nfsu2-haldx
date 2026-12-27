@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Standalone tests for mod manifests and per-texture TPF exclusions.
 #include "mods.h"
+#include "png_lut.h"
 #include "tpf.h"
 
 #include <haldx/player/d3d9_bridge.h>
+#include <zlib.h>
 
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -26,6 +29,8 @@ constexpr uint8_t kPassword[42] = {
 
 void* g_overrideUser = nullptr;
 HaldxD3D9TextureOverrideFn g_overrideCallback = nullptr;
+HaldxD3D9PostFxSettings g_lastPostFx{};
+std::vector<uint8_t> g_lastLut;
 
 uint32_t crcTable(uint32_t i) {
     uint32_t v = i;
@@ -210,6 +215,76 @@ bool writeFeLightsManifest(const std::filesystem::path& path, bool enabled) {
     return static_cast<bool>(out);
 }
 
+void appendChunk(std::vector<uint8_t>& out, const char* type, const std::vector<uint8_t>& data) {
+    auto be32 = [&](uint32_t v) {
+        out.push_back(uint8_t(v >> 24));
+        out.push_back(uint8_t(v >> 16));
+        out.push_back(uint8_t(v >> 8));
+        out.push_back(uint8_t(v));
+    };
+    be32(uint32_t(data.size()));
+    const size_t type_at = out.size();
+    out.insert(out.end(), type, type + 4);
+    out.insert(out.end(), data.begin(), data.end());
+    const uint32_t crc = uint32_t(crc32(0, out.data() + type_at, uInt(4 + data.size())));
+    be32(crc);
+}
+
+bool buildPngLut(const std::filesystem::path& path, uint32_t size) {
+    const uint32_t width = size * size, height = size;
+    std::vector<uint8_t> raw;
+    raw.reserve(size_t(height) * (1 + size_t(width) * 3));
+    for (uint32_t y = 0; y < height; ++y) {
+        raw.push_back(0);
+        for (uint32_t x = 0; x < width; ++x) {
+            const uint32_t b = x / size, r = x % size, g = y;
+            raw.push_back(uint8_t(r * 255u / (size - 1)));
+            raw.push_back(uint8_t(g * 255u / (size - 1)));
+            raw.push_back(uint8_t(b * 255u / (size - 1)));
+        }
+    }
+    uLongf compressed_size = compressBound(uLong(raw.size()));
+    std::vector<uint8_t> compressed(compressed_size);
+    if (compress2(compressed.data(), &compressed_size, raw.data(), uLong(raw.size()),
+                  Z_BEST_SPEED) != Z_OK)
+        return false;
+    compressed.resize(compressed_size);
+    std::vector<uint8_t> png = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'};
+    std::vector<uint8_t> ihdr;
+    auto push_be = [&](uint32_t v) {
+        ihdr.push_back(uint8_t(v >> 24));
+        ihdr.push_back(uint8_t(v >> 16));
+        ihdr.push_back(uint8_t(v >> 8));
+        ihdr.push_back(uint8_t(v));
+    };
+    push_be(width);
+    push_be(height);
+    ihdr.insert(ihdr.end(), {8, 2, 0, 0, 0});
+    appendChunk(png, "IHDR", ihdr);
+    appendChunk(png, "IDAT", compressed);
+    appendChunk(png, "IEND", {});
+    FILE* file = std::fopen(path.string().c_str(), "wb");
+    if (!file)
+        return false;
+    const bool ok = std::fwrite(png.data(), 1, png.size(), file) == png.size();
+    std::fclose(file);
+    return ok;
+}
+
+bool writePostfxManifest(const std::filesystem::path& path) {
+    std::ofstream out(path, std::ios::trunc);
+    if (!out)
+        return false;
+    out << "id = test-postfx\n"
+        << "type = postfx\n"
+        << "enabled = 1\n"
+        << "priority = 30\n"
+        << "preset = cinematic\n"
+        << "lut = lut.png\n"
+        << "lut_strength = 0.75\n";
+    return static_cast<bool>(out);
+}
+
 bool writeDragSteeringManifest(const std::filesystem::path& path, bool enabled) {
     std::ofstream out(path, std::ios::trunc);
     if (!out)
@@ -245,7 +320,19 @@ void setD3D9TextureOverride(void* user, HaldxD3D9TextureOverrideFn callback) {
     g_overrideCallback = callback;
 }
 
-void setD3D9PostFx(const HaldxD3D9PostFxSettings*) {}
+void setD3D9PostFx(const HaldxD3D9PostFxSettings* settings) {
+    if (!settings) {
+        g_lastPostFx = {};
+        g_lastLut.clear();
+        return;
+    }
+    g_lastPostFx = *settings;
+    g_lastLut.clear();
+    if (settings->lut_pixels && settings->lut_width && settings->lut_height) {
+        const size_t bytes = size_t(settings->lut_width) * settings->lut_height * 4u;
+        g_lastLut.assign(settings->lut_pixels, settings->lut_pixels + bytes);
+    }
+}
 
 int main() {
     std::vector<uint8_t> pixels(16);
@@ -422,6 +509,45 @@ int main() {
                         status = 29;
                     nfsu2::modsShutdown();
                 }
+            }
+        }
+        if (status == 0) {
+            const std::filesystem::path lut_path = root / "lut.png";
+            if (!buildPngLut(lut_path, 2)) {
+                status = 30;
+            } else {
+                std::vector<uint8_t> bgra;
+                uint32_t width = 0, height = 0;
+                std::string error;
+                const bool decoded =
+                    nfsu2::loadPngLut(lut_path.string(), bgra, width, height, error);
+                // size 2: 4x2; pixel (r=1,g=0,b=0) at x=1,y=0 is red -> BGRA 0,0,255,255
+                if (!decoded || width != 4 || height != 2 || bgra.size() != 32 ||
+                    bgra[4] != 0 || bgra[5] != 0 || bgra[6] != 255 || bgra[7] != 255) {
+                    status = 31;
+                }
+            }
+        }
+        if (status == 0) {
+            const std::filesystem::path postfx_dir = root / "test-postfx";
+            const std::filesystem::path postfx_ini = postfx_dir / "mod.ini";
+            std::filesystem::create_directories(postfx_dir, ec);
+            if (ec || !buildPngLut(postfx_dir / "lut.png", 2) ||
+                !writePostfxManifest(postfx_ini)) {
+                status = 32;
+            } else {
+                nfsu2::modsInit("");
+                const auto& fx = g_lastPostFx;
+                const float eps = 0.0001f;
+                if (std::abs(fx.contrast - 1.12f) > eps ||
+                    std::abs(fx.saturation - 1.05f) > eps ||
+                    std::abs(fx.sharpen - 0.25f) > eps ||
+                    std::abs(fx.brightness) > eps || fx.lut_width != 4 || fx.lut_height != 2 ||
+                    fx.lut_size != 2 || std::abs(fx.lut_strength - 0.75f) > eps ||
+                    g_lastLut.size() != 32) {
+                    status = 33;
+                }
+                nfsu2::modsShutdown();
             }
         }
     }

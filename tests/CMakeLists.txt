@@ -61,6 +61,7 @@ add_test(NAME nfsu2.tpf COMMAND test_tpf)
 
 add_executable(test_mods test_mods.cpp
     "${CMAKE_CURRENT_SOURCE_DIR}/../runtime/mods.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../runtime/png_lut.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../runtime/tpf.cpp"
 )
 target_include_directories(test_mods PRIVATE

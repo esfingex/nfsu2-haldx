@@ -24,7 +24,6 @@
 #define GAME_MUSIC_VOLUME 0x0083aa34u
 #define MENU_MUSIC_VOLUME 0x0083aa30u
 #define G_FLOW 0x008654a4u
-#define PIPELINE_SCALE 32768.0f
 #define MIXER_RATE 0x008b44c6u
 #define MIXER_RATE_MIN 11025u
 #define MIXER_RATE_MAX 48000u
@@ -142,16 +141,20 @@ static int musicSideForReader(uint32_t wanted, int* pausedOut) {
     return found;
 }
 
-static float musicVolumeScale(void) {
-    float scale = PIPELINE_SCALE;
+static float musicVolumeGain(void) {
+    // ea_trax_music feeds int16 PCM converted to float in the game's 16-bit
+    // units (e.g. sample 1000 -> 1000.0f, not 1000/32768): only the slider
+    // gain belongs here. Multiplying by 32768 as for normalized floats
+    // saturates every sample into noise.
+    float gain = 1.0f;
     const uint32_t flow = readable(G_FLOW, 4u) ? MEM32(G_FLOW) : 0u;
     const uint32_t volumeAddress = flow == 6u ? GAME_MUSIC_VOLUME : MENU_MUSIC_VOLUME;
     if (readable(volumeAddress, 4u)) {
         const float slider = readFloat(volumeAddress);
         if (slider >= 0.0f && slider <= 1.0f)
-            scale *= slider;
+            gain = slider;
     }
-    return scale;
+    return gain;
 }
 
 void __wrap_sub_004580E0(void) {
@@ -189,5 +192,5 @@ void nfs_ea_trax_reader_override(void) {
     if (rate < MIXER_RATE_MIN || rate > MIXER_RATE_MAX)
         rate = 44100u;
     (void)nfs_ea_trax_fill_side(side, frames, (float*)ADDR(output), rate, paused,
-                                musicVolumeScale());
+                                musicVolumeGain());
 }

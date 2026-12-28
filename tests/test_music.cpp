@@ -517,21 +517,21 @@ int main() {
         std::chrono::steady_clock::now() + std::chrono::milliseconds(5000);
     while (std::chrono::steady_clock::now() < nativeDeadline) {
         nativeSample = 0.0f;
-        if (nfs_ea_trax_fill_side(0, 1u, &nativeSample, 44100u, 0, 32768.0f) &&
+        if (nfs_ea_trax_fill_side(0, 1u, &nativeSample, 44100u, 0, 1.0f) &&
             nativeSample != 0.0f) {
             ready = true;
             break;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
-    if (!ready || std::abs(nativeSample - 555.0f * 32768.0f) > 1.0f) {
+    if (!ready || std::abs(nativeSample - 555.0f) > 0.01f) {
         nfs_ea_trax_shutdown();
         std::filesystem::remove_all(root, ec);
         return 41;
     }
     float rightSample = 0.0f;
-    if (!nfs_ea_trax_fill_side(1, 1u, &rightSample, 44100u, 0, 32768.0f) ||
-        std::abs(rightSample - 555.0f * 32768.0f) > 1.0f) {
+    if (!nfs_ea_trax_fill_side(1, 1u, &rightSample, 44100u, 0, 1.0f) ||
+        std::abs(rightSample - 555.0f) > 0.01f) {
         nfs_ea_trax_shutdown();
         std::filesystem::remove_all(root, ec);
         return 42;
@@ -546,26 +546,26 @@ int main() {
         std::chrono::steady_clock::now() + std::chrono::milliseconds(5000);
     while (std::chrono::steady_clock::now() < nativeDeadline2) {
         left = 0.0f;
-        if (nfs_ea_trax_fill_side(0, 1u, &left, 44100u, 0, 16384.0f) && left != 0.0f) {
+        if (nfs_ea_trax_fill_side(0, 1u, &left, 44100u, 0, 1.0f) && left != 0.0f) {
             ready = true;
             break;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
-    if (!ready || std::abs(left - 777.0f * 16384.0f) > 1.0f) {
+    if (!ready || std::abs(left - 777.0f) > 0.01f) {
         nfs_ea_trax_shutdown();
         std::filesystem::remove_all(root, ec);
         return 43;
     }
     rightSample = 0.0f;
-    if (!nfs_ea_trax_fill_side(1, 1u, &rightSample, 44100u, 0, 16384.0f) ||
-        std::abs(rightSample - (-888.0f) * 16384.0f) > 1.0f) {
+    if (!nfs_ea_trax_fill_side(1, 1u, &rightSample, 44100u, 0, 1.0f) ||
+        std::abs(rightSample - (-888.0f)) > 0.01f) {
         nfs_ea_trax_shutdown();
         std::filesystem::remove_all(root, ec);
         return 44;
     }
     float pausedSample = 1.0f;
-    if (!nfs_ea_trax_fill_side(0, 16u, &pausedSample, 44100u, 1, 16384.0f) ||
+    if (!nfs_ea_trax_fill_side(0, 16u, &pausedSample, 44100u, 1, 1.0f) ||
         pausedSample != 0.0f) {
         nfs_ea_trax_shutdown();
         std::filesystem::remove_all(root, ec);
@@ -574,7 +574,7 @@ int main() {
     // Missing catalog track with fallback_original=1: leave original output.
     nfs_ea_trax_on_song_start(0u); // Riders on the Storm (no FLAC here)
     float untouched = 123.0f;
-    if (nfs_ea_trax_fill_side(0, 1u, &untouched, 44100u, 0, 32768.0f) != 0 ||
+    if (nfs_ea_trax_fill_side(0, 1u, &untouched, 44100u, 0, 1.0f) != 0 ||
         untouched != 123.0f) {
         nfs_ea_trax_shutdown();
         std::filesystem::remove_all(root, ec);
@@ -584,7 +584,7 @@ int main() {
     nfs_ea_trax_on_song_start(4u);
     nfs_ea_trax_on_song_stop();
     untouched = 321.0f;
-    if (nfs_ea_trax_fill_side(0, 1u, &untouched, 44100u, 0, 32768.0f) != 0 ||
+    if (nfs_ea_trax_fill_side(0, 1u, &untouched, 44100u, 0, 1.0f) != 0 ||
         untouched != 321.0f) {
         nfs_ea_trax_shutdown();
         std::filesystem::remove_all(root, ec);
@@ -602,7 +602,7 @@ int main() {
     }
     nfs_ea_trax_on_song_start(0u);
     float silent = 55.0f;
-    if (nfs_ea_trax_fill_side(0, 1u, &silent, 44100u, 0, 32768.0f) != 1 ||
+    if (nfs_ea_trax_fill_side(0, 1u, &silent, 44100u, 0, 1.0f) != 1 ||
         silent != 0.0f) {
         nfs_ea_trax_shutdown();
         std::filesystem::remove_all(root, ec);

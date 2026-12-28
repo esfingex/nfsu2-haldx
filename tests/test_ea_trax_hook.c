@@ -196,7 +196,7 @@ int main(void) {
     CHECK(g_reader_orig_calls == 1, 1);
     CHECK(g_fill_calls == 1 && g_fill_side == 0 && g_fill_frames == 256u, 2);
     CHECK(g_fill_rate == 44100u && g_fill_paused == 0, 3);
-    CHECK(nearf(g_fill_scale, 16384.0f), 4);
+    CHECK(nearf(g_fill_scale, 0.5f), 4);
     CHECK(nearf(readOutput(0u), 42.5f), 5);
     CHECK(g_eax == 256u, 6);
 
@@ -266,7 +266,7 @@ int main(void) {
     writeFloat(0x0083aa30u, 0.75f);
     g_fill_return = 1;
     callReader(READER_L, 16u);
-    CHECK(nearf(g_fill_scale, 32768.0f * 0.75f), 18);
+    CHECK(nearf(g_fill_scale, 0.75f), 18);
 
     // Gameplay slider at 0 mutes injected audio; invalid mixer rate falls
     // back to 44100.

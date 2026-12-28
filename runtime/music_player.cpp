@@ -1,22 +1,27 @@
 // SPDX-License-Identifier: MIT
 // Custom FLAC playlist mod. Tracks are decoded by a worker thread and played
-// through the same PCM mixer as the game's DirectSound voices. When enabled,
-// FLAC files are mapped to the NFSU2 EA Trax catalog and FE/IG playlists are
-// selected from the game flow.
+// through the same PCM mixer as the game's DirectSound voices. FLAC files can
+// be mapped to the NFSU2 EA Trax catalog; missing catalog tracks fall back to
+// the original EALayer3 stream from the user's SDATA/sdat.viv.
 #include "music_player.h"
 
 #include "audio_bus.h"
+#include "ea_music.h"
 #include "flac_decoder.h"
 #include "runtime_log.h"
 #include "soundtrack_catalog.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <condition_variable>
+#include <cstdint>
 #include <deque>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <random>
 #include <string>
 #include <system_error>
@@ -29,6 +34,12 @@ namespace {
 
 constexpr uint32_t kFlowFrontend = 3u;
 constexpr uint32_t kFlowGameplay = 6u;
+constexpr size_t kSongCount = 27;
+
+struct PlaylistItem {
+    std::string path;
+    int original_track = -1;
+};
 
 struct MusicState {
     std::mutex mutex;
@@ -37,12 +48,15 @@ struct MusicState {
     bool stop = false;
     bool workerDone = false;
     MusicConfig config;
-    std::vector<std::string> playlists[2]; // 0 = FE, 1 = IG
-    std::vector<std::string> allPlaylist;
+    std::vector<PlaylistItem> playlists[2]; // 0 = FE, 1 = IG
+    std::vector<PlaylistItem> allPlaylist;
+    std::vector<PlaylistItem> randomPlaylist;
     bool mapped = false;
+    bool randomMode = false;
     int activeContext = 0;
     size_t nextIndex[2] = {0, 0};
     size_t nextIndexAll = 0;
+    size_t nextIndexRandom = 0;
     uint32_t contextGeneration = 0;
     std::deque<DecodedAudio> ready;
     std::shared_ptr<PcmVoice> current;
@@ -60,7 +74,7 @@ std::string lowerCopy(std::string value) {
     return value;
 }
 
-void shuffleList(std::vector<std::string>& list) {
+void shuffleItems(std::vector<PlaylistItem>& list) {
     if (list.size() > 1)
         std::shuffle(list.begin(), list.end(), g_music.rng);
 }
@@ -74,8 +88,10 @@ void workerLoop() {
         });
         if (g_music.stop)
             break;
-        auto& list =
-            g_music.mapped ? g_music.playlists[g_music.activeContext] : g_music.allPlaylist;
+        auto& list = g_music.randomMode
+                         ? g_music.randomPlaylist
+                         : (g_music.mapped ? g_music.playlists[g_music.activeContext]
+                                           : g_music.allPlaylist);
         if (list.empty()) {
             const uint32_t generation = g_music.contextGeneration;
             g_music.cv.wait(lock, [&] {
@@ -83,16 +99,20 @@ void workerLoop() {
             });
             continue;
         }
-        size_t& index = g_music.mapped ? g_music.nextIndex[g_music.activeContext]
-                                       : g_music.nextIndexAll;
+        size_t& index = g_music.randomMode
+                            ? g_music.nextIndexRandom
+                            : (g_music.mapped ? g_music.nextIndex[g_music.activeContext]
+                                              : g_music.nextIndexAll);
         if (index >= list.size()) {
             if (g_music.config.loop) {
                 index = 0;
-                if (g_music.config.shuffle) {
+                if (g_music.randomMode) {
+                    shuffleItems(g_music.randomPlaylist);
+                } else if (g_music.config.shuffle) {
                     if (g_music.mapped)
-                        shuffleList(g_music.playlists[g_music.activeContext]);
+                        shuffleItems(g_music.playlists[g_music.activeContext]);
                     else
-                        shuffleList(g_music.allPlaylist);
+                        shuffleItems(g_music.allPlaylist);
                 }
             } else {
                 const uint32_t generation = g_music.contextGeneration;
@@ -102,16 +122,22 @@ void workerLoop() {
                 continue;
             }
         }
-        const std::string path = list[index++];
+        const PlaylistItem item = list[index++];
         const uint32_t generation = g_music.contextGeneration;
         const size_t listSize = list.size();
+        const std::string label =
+            item.original_track >= 0 ? ("original#" + std::to_string(item.original_track))
+                                     : item.path;
         lock.unlock();
         DecodedAudio audio;
         std::string error;
-        const bool ok = decodeFlacFile(path, audio, error);
+        const bool ok = item.original_track >= 0
+                            ? decodeOriginalSoundtrack(g_music.config.game_root,
+                                                       item.original_track, audio, error)
+                            : decodeFlacFile(item.path, audio, error);
         if (!ok)
             NFS_RUNTIME_LOG(ANDROID_LOG_WARN, "NFSU2-Music", "cannot decode '%s': %s",
-                            path.c_str(), error.c_str());
+                            label.c_str(), error.c_str());
         lock.lock();
         if (g_music.stop)
             break;
@@ -119,13 +145,13 @@ void workerLoop() {
             continue; // context switched while this file was decoding
         if (ok) {
             NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "NFSU2-Music", "queued '%s' (%u Hz, %u frames)",
-                            path.c_str(), audio.sample_rate, audio.frames);
+                            label.c_str(), audio.sample_rate, audio.frames);
             g_music.ready.push_back(std::move(audio));
             consecutiveFailures = 0;
             g_music.cv.notify_all();
         } else if (++consecutiveFailures >= listSize) {
             NFS_RUNTIME_LOG(ANDROID_LOG_WARN, "NFSU2-Music",
-                            "no playable FLAC tracks in this playlist (%zu attempted)", listSize);
+                            "no playable tracks in this playlist (%zu attempted)", listSize);
             const uint32_t waitGeneration = generation;
             g_music.cv.wait(lock, [&] {
                 return g_music.stop || g_music.contextGeneration != waitGeneration;
@@ -203,59 +229,138 @@ void musicModStart(const MusicConfig& config) {
                   });
     }
 
+    bool fallbackAvailable = false;
+#ifdef NFS_HAVE_MPG123
+    if (config.fallback_original && !config.game_root.empty()) {
+        std::error_code vivError;
+        fallbackAvailable = std::filesystem::is_regular_file(
+            std::filesystem::path(config.game_root) / "SDATA" / "sdat.viv", vivError);
+    }
+    if (config.fallback_original && matched.empty() == false && !fallbackAvailable)
+        NFS_RUNTIME_LOG(ANDROID_LOG_WARN, "NFSU2-Music",
+                        "original soundtrack fallback unavailable (missing game root or SDATA/sdat.viv)");
+#endif
+
     std::lock_guard<std::mutex> lock(g_music.mutex);
     g_music.config = config;
     g_music.config.volume = std::clamp(config.volume, 0.0f, 1.0f);
     if (!(g_music.config.volume >= 0.0f) || g_music.config.volume > 1.0f)
         g_music.config.volume = kDefaultVolume;
-    if (g_music.config.shuffle)
+    if (g_music.config.shuffle || config.random)
         g_music.rng.seed(std::random_device{}());
     g_music.playlists[0].clear();
     g_music.playlists[1].clear();
     g_music.allPlaylist.clear();
-    g_music.mapped = !matched.empty();
-    if (g_music.mapped) {
-        for (const auto& item : matched) {
-            const int context = item.frontend ? 0 : 1;
-            g_music.playlists[context].push_back(item.path);
-            NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "NFSU2-Music",
-                            "mapped '%s' -> #%d [%s] %s - %s", item.path.c_str(),
-                            item.catalogIndex, item.frontend ? "FE" : "IG", item.artist.c_str(),
-                            item.title.c_str());
+    g_music.randomPlaylist.clear();
+    g_music.mapped = false;
+    g_music.randomMode = config.random;
+    size_t mappedFlac = 0;
+    size_t mappedFallback = 0;
+    if (!matched.empty()) {
+        g_music.mapped = true;
+        std::array<int, kSongCount> chosen;
+        chosen.fill(-1);
+        std::vector<std::string> duplicateExtras;
+        for (size_t i = 0; i < matched.size(); ++i) {
+            const auto& item = matched[i];
+            if (item.catalogIndex < 0 || size_t(item.catalogIndex) >= kSongCount)
+                continue;
+            if (chosen[size_t(item.catalogIndex)] < 0) {
+                chosen[size_t(item.catalogIndex)] = int(i);
+            } else {
+                duplicateExtras.push_back(item.path);
+            }
+        }
+        for (auto& extra : duplicateExtras)
+            extras.push_back(std::move(extra));
+        std::sort(extras.begin(), extras.end(),
+                  [](const std::string& a, const std::string& b) {
+                      return lowerCopy(a) < lowerCopy(b);
+                  });
+        std::vector<PlaylistItem> catalogItems;
+        for (size_t idx = 0; idx < kSongCount; ++idx) {
+            const auto& entry = soundtrackTracks()[idx];
+            const int context = entry.category == SoundtrackCategory::Frontend ? 0 : 1;
+            if (chosen[idx] >= 0) {
+                const auto& item = matched[size_t(chosen[idx])];
+                PlaylistItem playlistItem;
+                playlistItem.path = item.path;
+                g_music.playlists[context].push_back(playlistItem);
+                catalogItems.push_back(playlistItem);
+                ++mappedFlac;
+                NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "NFSU2-Music",
+                                "mapped '%s' -> #%d [%s] %s - %s", item.path.c_str(),
+                                item.catalogIndex, context == 0 ? "FE" : "IG",
+                                item.artist.c_str(), item.title.c_str());
+            } else if (fallbackAvailable) {
+                PlaylistItem playlistItem;
+                playlistItem.original_track = int(idx);
+                g_music.playlists[context].push_back(playlistItem);
+                catalogItems.push_back(playlistItem);
+                ++mappedFallback;
+                NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "NFSU2-Music",
+                                "fallback original #%d [%s] %s - %s", int(idx),
+                                context == 0 ? "FE" : "IG", entry.artist, entry.title);
+            }
         }
         for (const auto& path : extras) {
-            g_music.playlists[0].push_back(path);
-            g_music.playlists[1].push_back(path);
+            PlaylistItem extra;
+            extra.path = path;
+            g_music.playlists[0].push_back(extra);
+            g_music.playlists[1].push_back(extra);
+        }
+        g_music.randomPlaylist = catalogItems;
+        for (const auto& path : extras) {
+            PlaylistItem extra;
+            extra.path = path;
+            g_music.randomPlaylist.push_back(extra);
         }
         if (g_music.config.shuffle) {
-            shuffleList(g_music.playlists[0]);
-            shuffleList(g_music.playlists[1]);
+            shuffleItems(g_music.playlists[0]);
+            shuffleItems(g_music.playlists[1]);
         }
+        if (g_music.randomMode)
+            shuffleItems(g_music.randomPlaylist);
         g_music.activeContext = g_music.playlists[0].empty() ? 1 : 0;
         NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "NFSU2-Music",
-                        "soundtrack map: %zu mapped, %zu extra; FE=%zu IG=%zu", matched.size(),
-                        extras.size(), g_music.playlists[0].size(), g_music.playlists[1].size());
+                        "soundtrack map: %zu FLAC, %zu original fallback, %zu extra; FE=%zu IG=%zu",
+                        mappedFlac, mappedFallback, extras.size(), g_music.playlists[0].size(),
+                        g_music.playlists[1].size());
     } else {
-        g_music.allPlaylist = std::move(allPaths);
-        if (g_music.config.shuffle)
-            shuffleList(g_music.allPlaylist);
+        for (const auto& path : allPaths) {
+            PlaylistItem item;
+            item.path = path;
+            g_music.allPlaylist.push_back(item);
+        }
+        if (g_music.randomMode) {
+            g_music.randomPlaylist = g_music.allPlaylist;
+            shuffleItems(g_music.randomPlaylist);
+        } else if (g_music.config.shuffle) {
+            shuffleItems(g_music.allPlaylist);
+        }
         g_music.activeContext = 0;
     }
     g_music.nextIndex[0] = 0;
     g_music.nextIndex[1] = 0;
     g_music.nextIndexAll = 0;
+    g_music.nextIndexRandom = 0;
     g_music.contextGeneration = 0;
     g_music.ready.clear();
     g_music.stop = false;
     g_music.workerDone = false;
     g_music.active = true;
     g_music.worker = std::thread(workerLoop);
+    const size_t activeCount =
+        g_music.randomMode
+            ? g_music.randomPlaylist.size()
+            : (g_music.mapped ? g_music.playlists[0].size() + g_music.playlists[1].size()
+                              : g_music.allPlaylist.size());
     NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "NFSU2-Music",
-                    "playlist ready: %zu track(s), volume=%.2f loop=%d shuffle=%d map=%d",
-                    g_music.mapped ? g_music.playlists[0].size() + g_music.playlists[1].size()
-                                   : g_music.allPlaylist.size(),
-                    g_music.config.volume, int(g_music.config.loop), int(g_music.config.shuffle),
-                    int(g_music.mapped));
+                    "playlist ready: %zu track(s), volume=%.2f loop=%d shuffle=%d map=%d "
+                    "fallback=%d random=%d",
+                    activeCount, g_music.config.volume, int(g_music.config.loop),
+                    int(g_music.config.shuffle), int(g_music.mapped), int(fallbackAvailable),
+                    int(g_music.randomMode));
 }
 
 void musicModShutdown() {
@@ -277,9 +382,11 @@ void musicModShutdown() {
         g_music.playlists[0].clear();
         g_music.playlists[1].clear();
         g_music.allPlaylist.clear();
+        g_music.randomPlaylist.clear();
         g_music.nextIndex[0] = 0;
         g_music.nextIndex[1] = 0;
         g_music.nextIndexAll = 0;
+        g_music.nextIndexRandom = 0;
     }
     if (worker.joinable())
         worker.join();
@@ -301,7 +408,7 @@ void musicModTick(uint32_t flow) {
         std::lock_guard<std::mutex> lock(g_music.mutex);
         if (!g_music.active)
             return;
-        if (g_music.mapped && flow != 0xffffffffu) {
+        if (g_music.mapped && !g_music.randomMode && flow != 0xffffffffu) {
             int desired = g_music.activeContext;
             if (flow == kFlowFrontend)
                 desired = 0;

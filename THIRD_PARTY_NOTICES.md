@@ -24,7 +24,8 @@ conservan sus propias licencias:
 | `libgraphics_cache` (Rust) | kernels opcionales; el parche está en `patches/graphics_cache/` | según el proyecto de origen |
 | SDL3 | ventana, input y audio del player Linux | zlib |
 | DXVK Native | backend D3D9 → Vulkan (instalado aparte) | ver su distribución |
-| libFLAC | decodificación sin pérdida del mod de música propia | BSD-3-Clause |
+| `libFLAC` | decodificación sin pérdida del mod de música propia | BSD-3-Clause |
+| `libmpg123` | decodificación del formato EALayer3 original para el fallback de temas faltantes | LGPL-2.1 |
 
 Las dependencias de las herramientas de build de `haldx` se documentan en el
 repositorio de `haldx`. Los textos completos de las dependencias externas deben

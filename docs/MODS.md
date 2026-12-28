@@ -202,6 +202,8 @@ volume = 0.8         # 0..1 (default: 0.8)
 loop = 1             # repetir la lista al terminar (default: 1)
 shuffle = 0          # orden aleatorio (default: 0)
 map = 1              # mapear por tags/nombre al catálogo EA Trax (default: 1)
+fallback_original = 1 # usar el tema original si falta un FLAC del catálogo (default: 1)
+random = 0           # elegir cualquier tema disponible al azar (default: 0)
 enabled = 1
 priority = 30
 ```
@@ -220,6 +222,17 @@ Detalles:
   de ambas listas. Ver el catálogo completo y ejemplos de nombres en
   [`SOUNDTRACK.md`](SOUNDTRACK.md). Con `map = 0` se reproduce toda la carpeta
   como una sola lista, sin separar FE/IG.
+- Con `fallback_original = 1` (por defecto), si falta el FLAC de alguno de los
+  27 temas del catálogo, el mod decodifica ese tema original desde
+  `SDATA/sdat.viv` de la copia legal del usuario (`libmpg123` + EALayer3) y lo
+  reproduce como cualquier pista del mod. Así no hay huecos ni superposición
+  con la música del juego. Si `libmpg123` no estaba al compilar o falta
+  `sdat.viv`, esos temas se omiten con un aviso. Con `fallback_original = 0`
+  solo se reproducen los FLAC presentes.
+- Con `random = 1`, se ignora la separación FE/IG y se elige un tema al azar
+  del conjunto completo disponible (FLAC + fallback original, o todos los FLAC
+  si `map = 0`), sin repetir ninguno hasta recorrer todos; al terminar el ciclo
+  se vuelve a mezclar. `loop = 1` repite el ciclo; `loop = 0` lo termina.
 - La decodificación es con `libFLAC` (sin pérdida) y se convierte a PCM estéreo
   de 16 bits; se aceptan FLAC mono o estéreo de 8 a 32 bits y 8–192 kHz (los
   de más de 16 bits se reducen a 16 bits para el mezclador, que ya trabaja en
@@ -227,9 +240,12 @@ Detalles:
   un prefetch de una pista, así que cambiar de tema no bloquea el frame.
 - Archivos corruptos o con más de 2 canales se omiten con un aviso en el log;
   si no hay pistas válidas el mod queda inactivo. Los assets `.flac` son
-  locales y nunca se versionan.
-- El mod no silencia por sí solo la música original: bajá **Music Volume** en
-  las opciones de audio del juego para evitar que ambas suenen a la vez.
+  locales y nunca se versionan; el audio original se lee de la copia del
+  usuario en tiempo de ejecución y tampoco se distribuye.
+- El mod no silencia por sí solo la música original del motor del juego: bajá
+  **Music Volume** en las opciones de audio del juego para evitar que ambas
+  suenen a la vez (el fallback original del mod ya suena por su propio
+  mezclador).
 
 ## Mods nativos
 

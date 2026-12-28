@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Standalone tests for the FLAC decoder and custom-music playlist mod.
 #include "audio_bus.h"
+#include "ea_music.h"
 #include "flac_decoder.h"
 #include "music_player.h"
 #include "soundtrack_catalog.h"
@@ -392,6 +393,112 @@ int main() {
         nfsu2::musicModShutdown();
         std::filesystem::remove_all(root, ec);
         return 26;
+    }
+    nfsu2::musicModShutdown();
+
+#ifdef NFS_HAVE_MPG123
+    if (const char* gameRoot = std::getenv("NFSU2_TEST_GAME_ROOT");
+        gameRoot != nullptr && *gameRoot != '\0') {
+        nfsu2::DecodedAudio original;
+        std::string originalError;
+        if (!nfsu2::decodeOriginalSoundtrack(gameRoot, 1, original, originalError) ||
+            original.frames < 32000 || original.sample_rate != 32000 ||
+            original.pcm.empty()) {
+            std::filesystem::remove_all(root, ec);
+            return 28;
+        }
+        const auto fallbackDir = root / "fallback";
+        std::filesystem::create_directories(fallbackDir, ec);
+        if (ec || !writeFlac(fallbackDir / "LAX.flac", 1, 44100, feAudio, "LAX", "Xzibit")) {
+            std::filesystem::remove_all(root, ec);
+            return 34;
+        }
+        const size_t baseFallback = g_added.size();
+        config.directory = fallbackDir.string();
+        config.game_root = gameRoot;
+        config.volume = 0.5f;
+        config.loop = true;
+        config.shuffle = false;
+        config.map_soundtrack = true;
+        config.fallback_original = true;
+        config.random = false;
+        nfsu2::musicModStart(config);
+        if (!waitForAdded(baseFallback + 1, 15000)) {
+            nfsu2::musicModShutdown();
+            std::filesystem::remove_all(root, ec);
+            return 35;
+        }
+        std::shared_ptr<PcmVoice> fallbackVoice;
+        {
+            std::lock_guard<std::mutex> lock(g_audioMutex);
+            fallbackVoice = g_added[baseFallback];
+        }
+        if (!fallbackVoice || fallbackVoice->rate != 32000 ||
+            fallbackVoice->samples.size() < 100000 * 4u) {
+            nfsu2::musicModShutdown();
+            std::filesystem::remove_all(root, ec);
+            return 36;
+        }
+        nfsu2::musicModShutdown();
+    }
+#endif
+
+    const auto randomDir = root / "random";
+    std::filesystem::create_directories(randomDir, ec);
+    std::vector<int32_t> randomA(200, 1111);
+    std::vector<int32_t> randomB;
+    randomB.reserve(250 * 2);
+    for (uint32_t i = 0; i < 250; ++i) {
+        randomB.push_back(2222);
+        randomB.push_back(-3333);
+    }
+    if (ec || !writeFlac(randomDir / "first.flac", 1, 44100, randomA) ||
+        !writeFlac(randomDir / "second.flac", 2, 22050, randomB)) {
+        std::filesystem::remove_all(root, ec);
+        return 29;
+    }
+    const size_t baseRandom = g_added.size();
+    config.directory = randomDir.string();
+    config.game_root.clear();
+    config.volume = 0.5f;
+    config.loop = true;
+    config.shuffle = false;
+    config.map_soundtrack = false;
+    config.fallback_original = false;
+    config.random = true;
+    nfsu2::musicModStart(config);
+    if (!waitForAdded(baseRandom + 1)) {
+        nfsu2::musicModShutdown();
+        std::filesystem::remove_all(root, ec);
+        return 30;
+    }
+    std::shared_ptr<PcmVoice> randomFirst;
+    {
+        std::lock_guard<std::mutex> lock(g_audioMutex);
+        randomFirst = g_added[baseRandom];
+    }
+    if (!randomFirst) {
+        nfsu2::musicModShutdown();
+        std::filesystem::remove_all(root, ec);
+        return 31;
+    }
+    randomFirst->playing.store(false);
+    if (!waitForAdded(baseRandom + 2)) {
+        nfsu2::musicModShutdown();
+        std::filesystem::remove_all(root, ec);
+        return 32;
+    }
+    std::shared_ptr<PcmVoice> randomSecond;
+    {
+        std::lock_guard<std::mutex> lock(g_audioMutex);
+        randomSecond = g_added[baseRandom + 1];
+    }
+    if (!randomSecond || randomFirst->rate == randomSecond->rate ||
+        !((randomFirst->rate == 44100 && randomSecond->rate == 22050) ||
+          (randomFirst->rate == 22050 && randomSecond->rate == 44100))) {
+        nfsu2::musicModShutdown();
+        std::filesystem::remove_all(root, ec);
+        return 33;
     }
     nfsu2::musicModShutdown();
     std::filesystem::remove_all(root, ec);

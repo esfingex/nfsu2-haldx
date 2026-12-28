@@ -191,36 +191,36 @@ install_dependencies() {
     pacman)
         run_privileged pacman -S --needed --noconfirm \
             base-devel clang cmake ninja git pkgconf python python-pip patch tar \
-            zlib flac sdl3 vulkan-icd-loader rust
+            zlib flac mpg123 sdl3 vulkan-icd-loader rust
         ;;
     apt)
         run_privileged apt-get update
         run_privileged env DEBIAN_FRONTEND=noninteractive apt-get install -y \
             build-essential clang cmake ninja-build pkg-config git python3 python3-pip \
-            patch tar zlib1g-dev libflac-dev libvulkan1 libsdl3-dev cargo rustc
+            patch tar zlib1g-dev libflac-dev libmpg123-dev libvulkan1 libsdl3-dev cargo rustc
         ;;
     dnf)
         run_privileged dnf install -y \
             clang cmake ninja-build pkgconf-pkg-config git python3 python3-pip \
-            patch tar zlib-devel flac-devel vulkan-loader SDL3-devel cargo rust
+            patch tar zlib-devel flac-devel mpg123-devel vulkan-loader SDL3-devel cargo rust
         ;;
     zypper)
         run_privileged zypper --non-interactive install \
             clang cmake ninja pkg-config git python3 python3-pip \
-            patch tar zlib-devel flac-devel libvulkan1 SDL3-devel cargo rust
+            patch tar zlib-devel flac-devel mpg123-devel libvulkan1 SDL3-devel cargo rust
         ;;
     apk)
         run_privileged apk add --no-cache \
             clang cmake ninja pkgconf git python3 py3-pip \
-            patch tar zlib-dev flac-dev vulkan-loader sdl3-dev cargo rust
+            patch tar zlib-dev flac-dev mpg123-dev vulkan-loader sdl3-dev cargo rust
         ;;
     xbps)
         run_privileged xbps-install -Sy \
             clang cmake ninja pkg-config git python3 python3-pip \
-            patch tar zlib-devel libflac-devel vulkan-loader SDL3-devel cargo rust
+            patch tar zlib-devel libflac-devel mpg123-devel vulkan-loader SDL3-devel cargo rust
         ;;
     *)
-        die "no reconozco el gestor de paquetes; instalá manualmente clang, cmake, ninja, pkg-config, git, python3, zlib, libFLAC, SDL3 y Vulkan loader (o usá --skip-deps)"
+        die "no reconozco el gestor de paquetes; instalá manualmente clang, cmake, ninja, pkg-config, git, python3, zlib, libFLAC, libmpg123, SDL3 y Vulkan loader (o usá --skip-deps)"
         ;;
     esac
     if command -v python3 >/dev/null 2>&1 &&

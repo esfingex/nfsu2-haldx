@@ -23,9 +23,12 @@ plataforma D3D9 → DXVK y el host SDL3.
   clonar/levantar el juego.
 - Un tarball de DXVK Native (`dxvk-native-3.1.1-steamrt-sniper.tar.gz`); el
   bootstrap lo extrae automáticamente en `work/dxvk-native`.
-- `libFLAC` y cabeceras (`flac` en Arch, `libflac-dev` en Debian/Ubuntu,
-  `flac-devel` en Fedora/openSUSE, `flac-dev` en Alpine, `libflac-devel` en
-  Void) para el mod de música propia en FLAC; el bootstrap lo instala.
+- `libFLAC` y `libmpg123` con cabeceras (`flac`/`mpg123` en Arch,
+  `libflac-dev`/`libmpg123-dev` en Debian/Ubuntu, `flac-devel`/`mpg123-devel`
+  en Fedora/openSUSE, `flac-dev`/`mpg123-dev` en Alpine,
+  `libflac-devel`/`mpg123-devel` en Void) para música propia en FLAC y el
+  fallback de temas originales desde `SDATA/sdat.viv`; el bootstrap los
+  instala.
 - `haldx` como checkout vecino (`../haldx`); el bootstrap también lo compila e
   instala. Si ya lo tenés instalado, podés usar `--skip-haldx --haldx-prefix`.
 
@@ -75,7 +78,7 @@ DIR`, `--haldx-source DIR`, `--pcrecomp DIR`, `--jobs N`, `--force`
 ```bash
 # 1. Dependencias (ejemplo Arch/CachyOS; usá el gestor de tu distro)
 sudo pacman -S --needed base-devel clang cmake ninja git pkgconf python python-pip \
-  zlib flac sdl3 vulkan-icd-loader rust
+  zlib flac mpg123 sdl3 vulkan-icd-loader rust
 
 # 2. DXVK Native
 scripts/prepare_dxvk.sh ~/Descargas/dxvk-native-3.1.1-steamrt-sniper.tar.gz

@@ -48,6 +48,20 @@ else()
         "(install flac/libflac-dev and reconfigure)")
 endif()
 
+find_library(NFSU2_MPG123_LIBRARY NAMES mpg123)
+find_path(NFSU2_MPG123_INCLUDE_DIR NAMES mpg123.h)
+set(NFSU2_MPG123_INCLUDE_DIRS)
+if(NFSU2_MPG123_LIBRARY AND NFSU2_MPG123_INCLUDE_DIR)
+    set(NFSU2_MPG123_FOUND ON)
+    list(APPEND NFSU2_MPG123_INCLUDE_DIRS "${NFSU2_MPG123_INCLUDE_DIR}")
+    message(STATUS "nfsu2-haldx: libmpg123 found; original soundtrack fallback enabled")
+else()
+    set(NFSU2_MPG123_FOUND OFF)
+    message(STATUS
+        "nfsu2-haldx: libmpg123 not found; original soundtrack fallback disabled "
+        "(install mpg123/libmpg123-dev and reconfigure)")
+endif()
+
 set(NFSU2_GEN_DIR "${CMAKE_CURRENT_SOURCE_DIR}/gen" CACHE PATH "Directory with the lifted NFSU2 C")
 set(NFSU2_PCRECOMP "${CMAKE_CURRENT_SOURCE_DIR}/../pcrecomp" CACHE PATH "pcrecomp checkout (runtime headers)")
 
@@ -144,6 +158,7 @@ if(NFSU2_WITH_RUNTIME)
         runtime/mods.cpp
         runtime/flac_decoder.cpp
         runtime/music_player.cpp
+        runtime/ea_music.cpp
         runtime/soundtrack_catalog.cpp
         runtime/png_lut.cpp
         runtime/tpf.cpp
@@ -160,10 +175,14 @@ if(NFSU2_WITH_RUNTIME)
         "${NFSU2_PCRECOMP}/runtime/win32hle"
         "${NFSU2_GEN_DIR}"
         ${NFSU2_FLAC_INCLUDE_DIRS}
+        ${NFSU2_MPG123_INCLUDE_DIRS}
     )
     target_compile_definitions(nfsu2_runtime PRIVATE RECOMP_STRICT_ICALL RECOMP_X87_WINDOW)
     if(NFSU2_FLAC_FOUND)
         target_compile_definitions(nfsu2_runtime PRIVATE NFS_HAVE_FLAC=1)
+    endif()
+    if(NFSU2_MPG123_FOUND)
+        target_compile_definitions(nfsu2_runtime PRIVATE NFS_HAVE_MPG123=1)
     endif()
     target_compile_options(nfsu2_runtime PRIVATE
         -O2 -Wall -Wextra -Wno-unused-function -Wno-unused-parameter
@@ -172,6 +191,9 @@ if(NFSU2_WITH_RUNTIME)
     target_link_libraries(nfsu2_runtime PUBLIC haldx::haldx haldx::haldx_port m pthread ZLIB::ZLIB ${CMAKE_DL_LIBS})
     if(NFSU2_FLAC_FOUND)
         target_link_libraries(nfsu2_runtime PUBLIC "${NFSU2_FLAC_LIBRARY}")
+    endif()
+    if(NFSU2_MPG123_FOUND)
+        target_link_libraries(nfsu2_runtime PUBLIC "${NFSU2_MPG123_LIBRARY}")
     endif()
 
     target_include_directories(nfsu2_cartridge PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/runtime")
@@ -233,6 +255,7 @@ if(NFSU2_WITH_RUNTIME AND NFSU2_BUILD_PLAYER AND UNIX AND NOT APPLE)
             runtime/mods.cpp
             runtime/flac_decoder.cpp
             runtime/music_player.cpp
+            runtime/ea_music.cpp
             runtime/soundtrack_catalog.cpp
             runtime/png_lut.cpp
             runtime/tpf.cpp
@@ -251,6 +274,7 @@ if(NFSU2_WITH_RUNTIME AND NFSU2_BUILD_PLAYER AND UNIX AND NOT APPLE)
             "${NFSU2_GEN_DIR}"
             ${SDL3_INCLUDE_DIRS}
             ${NFSU2_FLAC_INCLUDE_DIRS}
+            ${NFSU2_MPG123_INCLUDE_DIRS}
         )
         target_compile_definitions(nfsu2_player_core PRIVATE
             NFS_D3D9_BACKEND=1
@@ -260,6 +284,9 @@ if(NFSU2_WITH_RUNTIME AND NFSU2_BUILD_PLAYER AND UNIX AND NOT APPLE)
         if(NFSU2_FLAC_FOUND)
             target_compile_definitions(nfsu2_player_core PRIVATE NFS_HAVE_FLAC=1)
         endif()
+        if(NFSU2_MPG123_FOUND)
+            target_compile_definitions(nfsu2_player_core PRIVATE NFS_HAVE_MPG123=1)
+        endif()
         target_compile_options(nfsu2_player_core PRIVATE
             -O2 -Wall -Wextra -Wno-unused-function -Wno-unused-parameter
             -Wno-missing-field-initializers -Wno-unused-variable -Wno-sign-compare
@@ -268,6 +295,9 @@ if(NFSU2_WITH_RUNTIME AND NFSU2_BUILD_PLAYER AND UNIX AND NOT APPLE)
         target_link_libraries(nfsu2_player_core PUBLIC haldx::haldx_port_sdl haldx::d3d9 haldx::sdl3_host ZLIB::ZLIB)
         if(NFSU2_FLAC_FOUND)
             target_link_libraries(nfsu2_player_core PUBLIC "${NFSU2_FLAC_LIBRARY}")
+        endif()
+        if(NFSU2_MPG123_FOUND)
+            target_link_libraries(nfsu2_player_core PUBLIC "${NFSU2_MPG123_LIBRARY}")
         endif()
 
         add_executable(nfsu2-player
@@ -296,6 +326,9 @@ if(NFSU2_WITH_RUNTIME AND NFSU2_BUILD_PLAYER AND UNIX AND NOT APPLE)
         )
         if(NFSU2_FLAC_FOUND)
             target_link_libraries(nfsu2-player PRIVATE "${NFSU2_FLAC_LIBRARY}")
+        endif()
+        if(NFSU2_MPG123_FOUND)
+            target_link_libraries(nfsu2-player PRIVATE "${NFSU2_MPG123_LIBRARY}")
         endif()
         if(NFSU2_GUEST_LINK_OPTIONS)
             target_link_options(nfsu2-player PRIVATE ${NFSU2_GUEST_LINK_OPTIONS})
@@ -338,6 +371,9 @@ if(NFSU2_WITH_RUNTIME AND NFSU2_BUILD_PLAYER AND UNIX AND NOT APPLE)
             )
             if(NFSU2_FLAC_FOUND)
                 target_link_libraries(nfsu2_cartridge PRIVATE "${NFSU2_FLAC_LIBRARY}")
+            endif()
+            if(NFSU2_MPG123_FOUND)
+                target_link_libraries(nfsu2_cartridge PRIVATE "${NFSU2_MPG123_LIBRARY}")
             endif()
             if(NFSU2_GUEST_LINK_OPTIONS)
                 target_link_options(nfsu2_cartridge PRIVATE ${NFSU2_GUEST_LINK_OPTIONS})

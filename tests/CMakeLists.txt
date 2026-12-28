@@ -64,6 +64,7 @@ add_executable(test_mods test_mods.cpp
     "${CMAKE_CURRENT_SOURCE_DIR}/../runtime/mods.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../runtime/music_player.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../runtime/flac_decoder.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../runtime/ea_music.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../runtime/soundtrack_catalog.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../runtime/png_lut.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../runtime/tpf.cpp"
@@ -71,14 +72,21 @@ add_executable(test_mods test_mods.cpp
 target_include_directories(test_mods PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../runtime"
     ${NFSU2_FLAC_INCLUDE_DIRS}
+    ${NFSU2_MPG123_INCLUDE_DIRS}
 )
 target_compile_definitions(test_mods PRIVATE NFS_D3D9_BACKEND=1)
 if(NFSU2_FLAC_FOUND)
     target_compile_definitions(test_mods PRIVATE NFS_HAVE_FLAC=1)
 endif()
+if(NFSU2_MPG123_FOUND)
+    target_compile_definitions(test_mods PRIVATE NFS_HAVE_MPG123=1)
+endif()
 target_link_libraries(test_mods PRIVATE haldx::haldx ZLIB::ZLIB Threads::Threads)
 if(NFSU2_FLAC_FOUND)
     target_link_libraries(test_mods PRIVATE "${NFSU2_FLAC_LIBRARY}")
+endif()
+if(NFSU2_MPG123_FOUND)
+    target_link_libraries(test_mods PRIVATE "${NFSU2_MPG123_LIBRARY}")
 endif()
 if(MSVC)
     target_compile_options(test_mods PRIVATE /W4 /WX)
@@ -91,14 +99,22 @@ if(NFSU2_FLAC_FOUND)
     add_executable(test_music test_music.cpp
         "${CMAKE_CURRENT_SOURCE_DIR}/../runtime/music_player.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/../runtime/flac_decoder.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../runtime/ea_music.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/../runtime/soundtrack_catalog.cpp"
     )
     target_include_directories(test_music PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/../runtime"
         ${NFSU2_FLAC_INCLUDE_DIRS}
+        ${NFSU2_MPG123_INCLUDE_DIRS}
     )
     target_compile_definitions(test_music PRIVATE NFS_HAVE_FLAC=1)
+    if(NFSU2_MPG123_FOUND)
+        target_compile_definitions(test_music PRIVATE NFS_HAVE_MPG123=1)
+    endif()
     target_link_libraries(test_music PRIVATE haldx::haldx Threads::Threads "${NFSU2_FLAC_LIBRARY}")
+    if(NFSU2_MPG123_FOUND)
+        target_link_libraries(test_music PRIVATE "${NFSU2_MPG123_LIBRARY}")
+    endif()
     add_test(NAME nfsu2.music COMMAND test_music)
 endif()
 

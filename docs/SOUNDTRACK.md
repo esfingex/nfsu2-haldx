@@ -55,9 +55,18 @@ Con `map = 1` (valor por defecto del mod de música):
    pistas, mantiene la otra.
 5. Los FLAC que no coinciden con el catálogo se agregan como extras al final
    de ambas playlists para no perderlos.
+6. Si falta el FLAC de alguna de las 27 pistas y `fallback_original = 1`
+   (default), el mod decodifica ese tema original desde `SDATA/sdat.viv`
+   (EALayer3 v1a con `libmpg123`) y lo usa en su lugar; la calidad es la del
+   audio original del juego, aunque no se necesite ese archivo FLAC.
+7. Con `random = 1`, se ignora la división FE/IG y se escoge un tema al azar
+   del conjunto completo (FLAC + fallback original) en ciclos sin repetir,
+   mezclando de nuevo al completar cada vuelta.
 
 Con `map = 0` se desactiva el catálogo y se reproduce la carpeta completa como
-una única lista ordenada (o aleatoria con `shuffle = 1`), como antes.
+una única lista ordenada (o aleatoria con `shuffle = 1` o `random = 1`), como
+antes.
 
-> La música original se sigue silenciando con **Music Volume** en
-> *Opciones → Audio*; el mod no toca los archivos del juego.
+> La música original del motor del juego se sigue silenciando con **Music
+> Volume** en *Opciones → Audio*; el fallback del mod suena por el mezclador
+> del mod y los archivos del juego no se modifican.

@@ -10,10 +10,13 @@ namespace nfsu2 {
 
 struct MusicConfig {
     std::string directory;
+    std::string game_root;
     float volume = 0.8f;
     bool loop = true;
     bool shuffle = false;
     bool map_soundtrack = true;
+    bool fallback_original = true;
+    bool random = false;
 };
 
 void musicModStart(const MusicConfig& config);

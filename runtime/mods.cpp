@@ -45,6 +45,8 @@ struct ModEntry {
     bool music_loop = true;
     bool music_shuffle = false;
     bool music_map = true;
+    bool music_fallback = true;
+    bool music_random = false;
     float contrast = 1.0f;
     float saturation = 1.0f;
     float sharpen = 0.0f;
@@ -440,6 +442,12 @@ void modsInit(const std::string& game_root) {
                         mod.music_shuffle = parseBool(shuffle_it->second, false);
                     if (const auto map_it = values.find("map"); map_it != values.end())
                         mod.music_map = parseBool(map_it->second, true);
+                    if (const auto fallback_it = values.find("fallback_original");
+                        fallback_it != values.end())
+                        mod.music_fallback = parseBool(fallback_it->second, true);
+                    if (const auto random_it = values.find("random");
+                        random_it != values.end())
+                        mod.music_random = parseBool(random_it->second, false);
                 }
             } else if (type == "native") {
                 const auto feature_it = values.find("feature");
@@ -607,10 +615,13 @@ void modsInit(const std::string& game_root) {
     if (music) {
         MusicConfig config;
         config.directory = music->music_dir;
+        config.game_root = game_root;
         config.volume = music->music_volume;
         config.loop = music->music_loop;
         config.shuffle = music->music_shuffle;
         config.map_soundtrack = music->music_map;
+        config.fallback_original = music->music_fallback;
+        config.random = music->music_random;
         musicModStart(config);
     }
 }

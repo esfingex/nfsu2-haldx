@@ -11,7 +11,7 @@
 #include <string.h>
 
 extern int guest_is_readable(uint32_t va, uint32_t bytes);
-extern void nfs_mods_tick(void);
+extern void nfs_mods_tick_flow(uint32_t flow);
 extern int nfs_mods_rubberband_mode(void);
 extern int nfs_mods_unique_visuals_enabled(void);
 extern int nfs_mods_fe_lights_enabled(void);
@@ -153,7 +153,8 @@ static void apply_drag_steering(void) {
 }
 
 void nfs_native_tick(void) {
-    nfs_mods_tick();
+    const uint32_t flow = readable_u32(G_FLOW) ? MEM32(G_FLOW) : 0xffffffffu;
+    nfs_mods_tick_flow(flow);
     tick_fe_lights();
 }
 

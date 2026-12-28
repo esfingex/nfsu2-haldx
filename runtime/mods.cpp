@@ -44,6 +44,7 @@ struct ModEntry {
     float music_volume = 0.8f;
     bool music_loop = true;
     bool music_shuffle = false;
+    bool music_map = true;
     float contrast = 1.0f;
     float saturation = 1.0f;
     float sharpen = 0.0f;
@@ -437,6 +438,8 @@ void modsInit(const std::string& game_root) {
                     if (const auto shuffle_it = values.find("shuffle");
                         shuffle_it != values.end())
                         mod.music_shuffle = parseBool(shuffle_it->second, false);
+                    if (const auto map_it = values.find("map"); map_it != values.end())
+                        mod.music_map = parseBool(map_it->second, true);
                 }
             } else if (type == "native") {
                 const auto feature_it = values.find("feature");
@@ -607,12 +610,13 @@ void modsInit(const std::string& game_root) {
         config.volume = music->music_volume;
         config.loop = music->music_loop;
         config.shuffle = music->music_shuffle;
+        config.map_soundtrack = music->music_map;
         musicModStart(config);
     }
 }
 
-void modsTick() {
-    musicModTick();
+void modsTick(uint32_t flow) {
+    musicModTick(flow);
 }
 
 void modsShutdown() {
@@ -670,6 +674,10 @@ bool modsDragSteeringEnabled() {
 
 extern "C" void nfs_mods_tick(void) {
     nfsu2::modsTick();
+}
+
+extern "C" void nfs_mods_tick_flow(uint32_t flow) {
+    nfsu2::modsTick(flow);
 }
 
 extern "C" int nfs_mods_rubberband_mode(void) {

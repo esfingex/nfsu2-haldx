@@ -201,6 +201,7 @@ dir = music          # carpeta con .flac, relativa al mod (default: music)
 volume = 0.8         # 0..1 (default: 0.8)
 loop = 1             # repetir la lista al terminar (default: 1)
 shuffle = 0          # orden aleatorio (default: 0)
+map = 1              # mapear por tags/nombre al catálogo EA Trax (default: 1)
 enabled = 1
 priority = 30
 ```
@@ -210,6 +211,15 @@ Detalles:
 - Se buscan archivos `.flac` (sin distinguir mayúsculas/minúsculas) de forma
   recursiva dentro de `dir` y se ordenan por ruta; con `shuffle = 1` se mezcla
   el orden. Solo se usa el mod `music` de mayor prioridad.
+- Con `map = 1` (por defecto), los FLAC se asocian al catálogo real de 27
+  pistas de EA Trax usando las etiquetas `TITLE`/`ARTIST`/`ALBUM` y el nombre
+  del archivo. Los temas reconocidos se ordenan según el índice del juego y se
+  separan automáticamente en playlist **FE** (menús/frontend, flujo 3) e
+  **IG** (carreras/gameplay, flujo 6); el mod cambia de playlist según el
+  flujo del juego. Los archivos no reconocidos se agregan como extras al final
+  de ambas listas. Ver el catálogo completo y ejemplos de nombres en
+  [`SOUNDTRACK.md`](SOUNDTRACK.md). Con `map = 0` se reproduce toda la carpeta
+  como una sola lista, sin separar FE/IG.
 - La decodificación es con `libFLAC` (sin pérdida) y se convierte a PCM estéreo
   de 16 bits; se aceptan FLAC mono o estéreo de 8 a 32 bits y 8–192 kHz (los
   de más de 16 bits se reducen a 16 bits para el mezclador, que ya trabaja en

@@ -52,7 +52,8 @@ un gate de verificación o evidencia de QA.
 
 - [x] Mods locales en `mods/`: texturas TexMod `.tpf` (DXT y BMP con
       mipmaps), overlays de archivos, `exclude_texture`, `hide_texture` y
-      música propia en FLAC (`type = music`).
+      música propia en FLAC (`type = music`) mapeada al catálogo EA Trax
+      FE/IG.
 - [x] PostFX nativo con presets (`subtle`, `vivid`, `cinematic`, `sharp`,
       `neutral`) y LUT de color PNG opcional con `lut_strength`.
 - [x] Mods nativos: `no2_regen`, `rubberband` (`off`/`noboost`/`original`),

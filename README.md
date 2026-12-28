@@ -139,9 +139,10 @@ disponible. Los mods locales (por ejemplo texturas `.tpf`) se colocan en
 
 - **Mods locales** en `mods/` (nunca en git): paquetes de texturas TexMod
   (`.tpf`), overlays de archivos, PostFX con presets y LUT de color, música
-  propia en FLAC y mods nativos (`no2_regen`, `fe_lights`, `unique_visuals`,
-  `rubberband` y `drag_steering`). Ver formato, ejemplos y claves en
-  [docs/MODS.md](docs/MODS.md).
+  propia en FLAC mapeada al catálogo EA Trax (FE/IG) y mods nativos (`no2_regen`,
+  `fe_lights`, `unique_visuals`, `rubberband` y `drag_steering`). Ver formato,
+  ejemplos y claves en [docs/MODS.md](docs/MODS.md) y
+  [docs/SOUNDTRACK.md](docs/SOUNDTRACK.md).
 - **Preservar el juego original:** todos los mods son opt-in. En la
   configuración local recomendada `no-rubberband` y `drag-steering` quedan
   desactivados (`enabled = 0`) para no alterar la IA ni la conducción original;
@@ -217,8 +218,10 @@ tests/              tests CTest y escenarios funcionales
   respecto de `haldx`.
 - [docs/CARTRIDGE.md](docs/CARTRIDGE.md): contrato del cartucho, `game_root`,
   manifiesto y compilación/instalación.
-- [docs/MODS.md](docs/MODS.md): mods de texturas, overlays, PostFX/LUT, mods
-  nativos, editor de guardado y `save_tool.py`.
+- [docs/MODS.md](docs/MODS.md): mods de texturas, overlays, PostFX/LUT, música
+  propia en FLAC, mods nativos, editor de guardado y `save_tool.py`.
+- [docs/SOUNDTRACK.md](docs/SOUNDTRACK.md): catálogo real de 27 pistas EA Trax
+  (FE/IG) y reglas de mapeo de archivos FLAC.
 - [docs/ROADMAP.md](docs/ROADMAP.md): estado y próximos pasos.
 - [docs/RELEASE.md](docs/RELEASE.md): límites de publicación y tarball
   source-only.

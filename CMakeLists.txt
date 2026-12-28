@@ -144,6 +144,7 @@ if(NFSU2_WITH_RUNTIME)
         runtime/mods.cpp
         runtime/flac_decoder.cpp
         runtime/music_player.cpp
+        runtime/soundtrack_catalog.cpp
         runtime/png_lut.cpp
         runtime/tpf.cpp
         runtime/overrides.c
@@ -232,6 +233,7 @@ if(NFSU2_WITH_RUNTIME AND NFSU2_BUILD_PLAYER AND UNIX AND NOT APPLE)
             runtime/mods.cpp
             runtime/flac_decoder.cpp
             runtime/music_player.cpp
+            runtime/soundtrack_catalog.cpp
             runtime/png_lut.cpp
             runtime/tpf.cpp
             runtime/overrides.c

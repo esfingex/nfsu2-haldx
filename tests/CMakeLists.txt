@@ -64,6 +64,7 @@ add_executable(test_mods test_mods.cpp
     "${CMAKE_CURRENT_SOURCE_DIR}/../runtime/mods.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../runtime/music_player.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../runtime/flac_decoder.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../runtime/soundtrack_catalog.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../runtime/png_lut.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../runtime/tpf.cpp"
 )
@@ -90,6 +91,7 @@ if(NFSU2_FLAC_FOUND)
     add_executable(test_music test_music.cpp
         "${CMAKE_CURRENT_SOURCE_DIR}/../runtime/music_player.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/../runtime/flac_decoder.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../runtime/soundtrack_catalog.cpp"
     )
     target_include_directories(test_music PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/../runtime"

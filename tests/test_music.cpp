@@ -3,12 +3,15 @@
 #include "audio_bus.h"
 #include "flac_decoder.h"
 #include "music_player.h"
+#include "soundtrack_catalog.h"
 
+#include <FLAC/metadata.h>
 #include <FLAC/stream_encoder.h>
 
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -41,11 +44,39 @@ bool waitForAdded(size_t count, int timeoutMs = 5000) {
 }
 
 bool writeFlac(const std::filesystem::path& path, uint32_t channels, uint32_t sampleRate,
-               const std::vector<int32_t>& interleaved) {
+               const std::vector<int32_t>& interleaved, const std::string& title = "",
+               const std::string& artist = "") {
     const uint32_t frames = static_cast<uint32_t>(interleaved.size() / channels);
     FLAC__StreamEncoder* encoder = FLAC__stream_encoder_new();
     if (!encoder)
         return false;
+    FLAC__StreamMetadata* comments = nullptr;
+    if (!title.empty() || !artist.empty()) {
+        comments = FLAC__metadata_object_new(FLAC__METADATA_TYPE_VORBIS_COMMENT);
+        if (!comments) {
+            FLAC__stream_encoder_delete(encoder);
+            return false;
+        }
+        auto append = [&](const char* key, const std::string& value) {
+            if (value.empty())
+                return true;
+            FLAC__StreamMetadata_VorbisComment_Entry entry{};
+            if (!FLAC__metadata_object_vorbiscomment_entry_from_name_value_pair(&entry, key,
+                                                                                 value.c_str()))
+                return false;
+            if (!FLAC__metadata_object_vorbiscomment_append_comment(comments, entry, false)) {
+                std::free(entry.entry);
+                return false;
+            }
+            return true;
+        };
+        if (!append("TITLE", title) || !append("ARTIST", artist)) {
+            FLAC__metadata_object_delete(comments);
+            FLAC__stream_encoder_delete(encoder);
+            return false;
+        }
+        FLAC__stream_encoder_set_metadata(encoder, &comments, 1);
+    }
     FLAC__stream_encoder_set_channels(encoder, channels);
     FLAC__stream_encoder_set_bits_per_sample(encoder, 16);
     FLAC__stream_encoder_set_sample_rate(encoder, sampleRate);
@@ -53,6 +84,8 @@ bool writeFlac(const std::filesystem::path& path, uint32_t channels, uint32_t sa
     const FLAC__StreamEncoderInitStatus init =
         FLAC__stream_encoder_init_file(encoder, path.c_str(), nullptr, nullptr);
     if (init != FLAC__STREAM_ENCODER_INIT_STATUS_OK) {
+        if (comments)
+            FLAC__metadata_object_delete(comments);
         FLAC__stream_encoder_delete(encoder);
         return false;
     }
@@ -60,6 +93,8 @@ bool writeFlac(const std::filesystem::path& path, uint32_t channels, uint32_t sa
         FLAC__stream_encoder_process_interleaved(encoder, interleaved.data(), frames);
     const FLAC__bool finish = FLAC__stream_encoder_finish(encoder);
     FLAC__stream_encoder_delete(encoder);
+    if (comments)
+        FLAC__metadata_object_delete(comments);
     return ok && finish;
 }
 
@@ -141,6 +176,7 @@ int main() {
     config.volume = 0.5f;
     config.loop = true;
     config.shuffle = false;
+    config.map_soundtrack = false;
     nfsu2::musicModStart(config);
     if (!waitForAdded(1)) {
         nfsu2::musicModShutdown();
@@ -226,6 +262,136 @@ int main() {
         nfsu2::musicModShutdown();
         std::filesystem::remove_all(root, ec);
         return 16;
+    }
+    nfsu2::musicModShutdown();
+
+    const auto mappedDir = root / "mapped";
+    std::filesystem::create_directories(mappedDir, ec);
+    if (ec) {
+        std::filesystem::remove_all(root, ec);
+        return 17;
+    }
+    std::vector<int32_t> feAudio(300, 555);
+    std::vector<int32_t> igAudio;
+    igAudio.reserve(400 * 2);
+    for (uint32_t i = 0; i < 400; ++i) {
+        igAudio.push_back(777);
+        igAudio.push_back(-888);
+    }
+    const std::filesystem::path fePath = mappedDir / "generic-title.flac";
+    const std::filesystem::path igPath = mappedDir / "Fluke - Switch Twitch.flac";
+    if (!writeFlac(fePath, 1, 44100, feAudio, "LAX", "Xzibit") ||
+        !writeFlac(igPath, 2, 22050, igAudio)) {
+        std::filesystem::remove_all(root, ec);
+        return 18;
+    }
+
+    nfsu2::FlacMetadata tags;
+    std::string tagError;
+    if (!nfsu2::readFlacMetadata(fePath.string(), tags, tagError) || tags.title != "LAX" ||
+        tags.artist != "Xzibit" || tags.sample_rate != 44100 || tags.channels != 1) {
+        std::filesystem::remove_all(root, ec);
+        return 19;
+    }
+    const auto& catalog = nfsu2::soundtrackTracks();
+    if (catalog.size() != 27) {
+        std::filesystem::remove_all(root, ec);
+        return 27;
+    }
+    for (const auto& entry : catalog) {
+        nfsu2::FlacMetadata entryMeta;
+        entryMeta.title = entry.title;
+        entryMeta.artist = entry.artist;
+        entryMeta.album = entry.album;
+        const auto* byTags = nfsu2::matchSoundtrackTrack(entryMeta, "track.flac");
+        const std::string filename = std::string(entry.artist) + " - " + entry.title + ".flac";
+        const auto* byName = nfsu2::matchSoundtrackTrack({}, filename);
+        if (!byTags || byTags->index != entry.index || !byName ||
+            byName->index != entry.index) {
+            std::filesystem::remove_all(root, ec);
+            return 27;
+        }
+    }
+    nfsu2::FlacMetadata meta;
+    meta.title = "Riders on the Storm (Fredwreck Remix)";
+    meta.artist = "Snoop Dogg feat. The Doors";
+    const auto* track = nfsu2::matchSoundtrackTrack(meta, "unknown.flac");
+    if (!track || track->index != 0 ||
+        track->category != nfsu2::SoundtrackCategory::Frontend ||
+        !nfsu2::matchSoundtrackTrack({}, "Chingy - I Do.flac") ||
+        nfsu2::matchSoundtrackTrack({}, "Chingy - I Do.flac")->index != 2 ||
+        !nfsu2::matchSoundtrackTrack({}, "Xzibit - LAX.flac") ||
+        nfsu2::matchSoundtrackTrack({}, "Xzibit - LAX.flac")->index != 4 ||
+        !nfsu2::matchSoundtrackTrack({}, "Ministry - No W.flac") ||
+        nfsu2::matchSoundtrackTrack({}, "Ministry - No W.flac")->index != 17 ||
+        nfsu2::matchSoundtrackTrack({}, "unrelated custom song.flac") != nullptr) {
+        std::filesystem::remove_all(root, ec);
+        return 20;
+    }
+
+    const size_t baseAdded = g_added.size();
+    config.directory = mappedDir.string();
+    config.volume = 0.4f;
+    config.loop = true;
+    config.shuffle = false;
+    config.map_soundtrack = true;
+    nfsu2::musicModStart(config);
+    if (!waitForAdded(baseAdded + 1)) {
+        nfsu2::musicModShutdown();
+        std::filesystem::remove_all(root, ec);
+        return 21;
+    }
+    std::shared_ptr<PcmVoice> feVoice;
+    {
+        std::lock_guard<std::mutex> lock(g_audioMutex);
+        feVoice = g_added[baseAdded];
+    }
+    if (!feVoice || feVoice->rate != 44100 || feVoice->samples.size() != 300 * 4 ||
+        std::abs(feVoice->left.load() - 0.4f) > 0.001f) {
+        nfsu2::musicModShutdown();
+        std::filesystem::remove_all(root, ec);
+        return 22;
+    }
+
+    nfsu2::musicModTick(6u); // gameplay -> IG playlist
+    if (!waitForAdded(baseAdded + 2)) {
+        nfsu2::musicModShutdown();
+        std::filesystem::remove_all(root, ec);
+        return 23;
+    }
+    std::shared_ptr<PcmVoice> igVoice;
+    bool removedFe = false;
+    {
+        std::lock_guard<std::mutex> lock(g_audioMutex);
+        igVoice = g_added[baseAdded + 1];
+        removedFe = !g_removed.empty() && g_removed.back() == feVoice;
+    }
+    if (!removedFe || !igVoice || igVoice->rate != 22050 ||
+        igVoice->samples.size() != 400 * 4 || pcmSample(igVoice, 0) != 777 ||
+        pcmSample(igVoice, 1) != -888) {
+        nfsu2::musicModShutdown();
+        std::filesystem::remove_all(root, ec);
+        return 24;
+    }
+
+    nfsu2::musicModTick(3u); // frontend -> FE playlist
+    if (!waitForAdded(baseAdded + 3)) {
+        nfsu2::musicModShutdown();
+        std::filesystem::remove_all(root, ec);
+        return 25;
+    }
+    std::shared_ptr<PcmVoice> feVoiceAgain;
+    bool removedIg = false;
+    {
+        std::lock_guard<std::mutex> lock(g_audioMutex);
+        feVoiceAgain = g_added[baseAdded + 2];
+        removedIg = !g_removed.empty() && g_removed.back() == igVoice;
+    }
+    if (!removedIg || !feVoiceAgain || feVoiceAgain->rate != 44100 ||
+        feVoiceAgain->samples.size() != 300 * 4) {
+        nfsu2::musicModShutdown();
+        std::filesystem::remove_all(root, ec);
+        return 26;
     }
     nfsu2::musicModShutdown();
     std::filesystem::remove_all(root, ec);

@@ -2,6 +2,7 @@
 #include "flac_decoder.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstring>
 #include <limits>
 
@@ -16,8 +17,47 @@ namespace {
 
 constexpr uint32_t kMaxFrames = 50'000'000; // ~19 min at 44.1 kHz stereo
 
+std::string lowerCopy(std::string value) {
+    for (char& c : value)
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return value;
+}
+
+std::string trimCopy(std::string value) {
+    size_t start = 0;
+    while (start < value.size() && std::isspace(static_cast<unsigned char>(value[start])))
+        ++start;
+    size_t end = value.size();
+    while (end > start && std::isspace(static_cast<unsigned char>(value[end - 1])))
+        --end;
+    return value.substr(start, end - start);
+}
+
+void parseComments(const FLAC__StreamMetadata_VorbisComment& comments, FlacMetadata& metadata) {
+    for (uint32_t i = 0; i < comments.num_comments; ++i) {
+        const auto& entry = comments.comments[i];
+        if (!entry.entry || !entry.length)
+            continue;
+        std::string text(reinterpret_cast<const char*>(entry.entry), entry.length);
+        const size_t equals = text.find('=');
+        if (equals == std::string::npos)
+            continue;
+        const std::string key = lowerCopy(trimCopy(text.substr(0, equals)));
+        const std::string value = trimCopy(text.substr(equals + 1));
+        if (key == "title" && metadata.title.empty())
+            metadata.title = value;
+        else if (key == "artist" && metadata.artist.empty())
+            metadata.artist = value;
+        else if (key == "album" && metadata.album.empty())
+            metadata.album = value;
+        else if (key == "tracknumber" && metadata.track_number.empty())
+            metadata.track_number = value;
+    }
+}
+
 struct DecodeState {
     DecodedAudio* output = nullptr;
+    FlacMetadata* metadata = nullptr;
     std::string* error = nullptr;
     uint32_t channels = 0;
     uint32_t bits = 0;
@@ -35,6 +75,11 @@ void metadataCallback(const FLAC__StreamDecoder* decoder, const FLAC__StreamMeta
                       void* clientData) {
     (void)decoder;
     auto& state = *static_cast<DecodeState*>(clientData);
+    if (metadata->type == FLAC__METADATA_TYPE_VORBIS_COMMENT) {
+        if (state.metadata != nullptr)
+            parseComments(metadata->data.vorbis_comment, *state.metadata);
+        return;
+    }
     if (metadata->type != FLAC__METADATA_TYPE_STREAMINFO)
         return;
     const auto& info = metadata->data.stream_info;
@@ -57,7 +102,13 @@ void metadataCallback(const FLAC__StreamDecoder* decoder, const FLAC__StreamMeta
     state.channels = info.channels;
     state.bits = info.bits_per_sample;
     state.rate = info.sample_rate;
-    state.output->sample_rate = info.sample_rate;
+    if (state.output != nullptr)
+        state.output->sample_rate = info.sample_rate;
+    if (state.metadata != nullptr) {
+        state.metadata->sample_rate = info.sample_rate;
+        state.metadata->channels = info.channels;
+        state.metadata->bits_per_sample = info.bits_per_sample;
+    }
 }
 
 FLAC__StreamDecoderWriteStatus writeCallback(const FLAC__StreamDecoder* decoder,
@@ -133,6 +184,43 @@ void errorCallback(const FLAC__StreamDecoder* decoder, FLAC__StreamDecoderErrorS
 
 } // namespace
 #endif
+
+bool readFlacMetadata(const std::string& path, FlacMetadata& metadata, std::string& error) {
+    metadata = {};
+    error.clear();
+#ifdef NFS_HAVE_FLAC
+    FLAC__StreamDecoder* decoder = FLAC__stream_decoder_new();
+    if (!decoder) {
+        error = "cannot create FLAC decoder";
+        return false;
+    }
+    FLAC__stream_decoder_set_metadata_respond(decoder, FLAC__METADATA_TYPE_VORBIS_COMMENT);
+    DecodeState state;
+    state.metadata = &metadata;
+    state.error = &error;
+    const FLAC__StreamDecoderInitStatus init = FLAC__stream_decoder_init_file(
+        decoder, path.c_str(), writeCallback, metadataCallback, errorCallback, &state);
+    if (init != FLAC__STREAM_DECODER_INIT_STATUS_OK) {
+        error = FLAC__StreamDecoderInitStatusString[init];
+        FLAC__stream_decoder_delete(decoder);
+        return false;
+    }
+    const FLAC__bool ok = FLAC__stream_decoder_process_until_end_of_metadata(decoder);
+    FLAC__stream_decoder_finish(decoder);
+    FLAC__stream_decoder_delete(decoder);
+    if (!ok || state.failed || metadata.sample_rate == 0) {
+        if (error.empty())
+            error = "cannot read FLAC metadata";
+        metadata = {};
+        return false;
+    }
+    return true;
+#else
+    (void)path;
+    error = "libFLAC support was not available at build time";
+    return false;
+#endif
+}
 
 bool decodeFlacFile(const std::string& path, DecodedAudio& output, std::string& error) {
     output = {};

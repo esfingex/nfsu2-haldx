@@ -26,9 +26,9 @@ plataforma D3D9 → DXVK y el host SDL3.
 - `libFLAC` y `libmpg123` con cabeceras (`flac`/`mpg123` en Arch,
   `libflac-dev`/`libmpg123-dev` en Debian/Ubuntu, `flac-devel`/`mpg123-devel`
   en Fedora/openSUSE, `flac-dev`/`mpg123-dev` en Alpine,
-  `libflac-devel`/`mpg123-devel` en Void) para música propia en FLAC y el
-  fallback de temas originales desde `SDATA/sdat.viv`; el bootstrap los
-  instala.
+  `libflac-devel`/`mpg123-devel` en Void) para música propia en FLAC integrada
+  a EA Trax y el fallback/aleatorio del reproductor independiente desde
+  `SDATA/sdat.viv`; el bootstrap los instala.
 - `haldx` como checkout vecino (`../haldx`); el bootstrap también lo compila e
   instala. Si ya lo tenés instalado, podés usar `--skip-haldx --haldx-prefix`.
 
@@ -142,7 +142,9 @@ disponible. Los mods locales (por ejemplo texturas `.tpf`) se colocan en
 
 - **Mods locales** en `mods/` (nunca en git): paquetes de texturas TexMod
   (`.tpf`), overlays de archivos, PostFX con presets y LUT de color, música
-  propia en FLAC mapeada al catálogo EA Trax (FE/IG) y mods nativos (`no2_regen`,
+  propia en FLAC integrada de forma nativa al stream EA Trax del juego (con
+  playlists FE/IG, volumen y pausa del juego, fallback al tema original, y
+  reproductor independiente/aleatorio opcional) y mods nativos (`no2_regen`,
   `fe_lights`, `unique_visuals`, `rubberband` y `drag_steering`). Ver formato,
   ejemplos y claves en [docs/MODS.md](docs/MODS.md) y
   [docs/SOUNDTRACK.md](docs/SOUNDTRACK.md).

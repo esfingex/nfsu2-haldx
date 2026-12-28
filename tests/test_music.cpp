@@ -2,6 +2,7 @@
 // Standalone tests for the FLAC decoder and custom-music playlist mod.
 #include "audio_bus.h"
 #include "ea_music.h"
+#include "ea_trax_music.h"
 #include "flac_decoder.h"
 #include "music_player.h"
 #include "soundtrack_catalog.h"
@@ -501,6 +502,114 @@ int main() {
         return 33;
     }
     nfsu2::musicModShutdown();
+
+    // Native EA Trax path: FLAC PCM goes through the game's stream reader for
+    // mapped tracks; missing tracks keep the original output or silence.
+    if (nfs_ea_trax_start(mappedDir.string().c_str(), 1) != 1 ||
+        !nfs_ea_trax_active()) {
+        std::filesystem::remove_all(root, ec);
+        return 40;
+    }
+    nfs_ea_trax_on_song_start(4u); // LAX (FE), mono 44100 Hz sample 555
+    float nativeSample = 0.0f;
+    bool ready = false;
+    const auto nativeDeadline =
+        std::chrono::steady_clock::now() + std::chrono::milliseconds(5000);
+    while (std::chrono::steady_clock::now() < nativeDeadline) {
+        nativeSample = 0.0f;
+        if (nfs_ea_trax_fill_side(0, 1u, &nativeSample, 44100u, 0, 32768.0f) &&
+            nativeSample != 0.0f) {
+            ready = true;
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    if (!ready || std::abs(nativeSample - 555.0f * 32768.0f) > 1.0f) {
+        nfs_ea_trax_shutdown();
+        std::filesystem::remove_all(root, ec);
+        return 41;
+    }
+    float rightSample = 0.0f;
+    if (!nfs_ea_trax_fill_side(1, 1u, &rightSample, 44100u, 0, 32768.0f) ||
+        std::abs(rightSample - 555.0f * 32768.0f) > 1.0f) {
+        nfs_ea_trax_shutdown();
+        std::filesystem::remove_all(root, ec);
+        return 42;
+    }
+
+    // IG track: stereo channels stay separated, volume scale and pause keep
+    // the read position.
+    nfs_ea_trax_on_song_start(6u); // Switch/Twitch, stereo 22050 Hz
+    float left = 0.0f;
+    ready = false;
+    const auto nativeDeadline2 =
+        std::chrono::steady_clock::now() + std::chrono::milliseconds(5000);
+    while (std::chrono::steady_clock::now() < nativeDeadline2) {
+        left = 0.0f;
+        if (nfs_ea_trax_fill_side(0, 1u, &left, 44100u, 0, 16384.0f) && left != 0.0f) {
+            ready = true;
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    if (!ready || std::abs(left - 777.0f * 16384.0f) > 1.0f) {
+        nfs_ea_trax_shutdown();
+        std::filesystem::remove_all(root, ec);
+        return 43;
+    }
+    rightSample = 0.0f;
+    if (!nfs_ea_trax_fill_side(1, 1u, &rightSample, 44100u, 0, 16384.0f) ||
+        std::abs(rightSample - (-888.0f) * 16384.0f) > 1.0f) {
+        nfs_ea_trax_shutdown();
+        std::filesystem::remove_all(root, ec);
+        return 44;
+    }
+    float pausedSample = 1.0f;
+    if (!nfs_ea_trax_fill_side(0, 16u, &pausedSample, 44100u, 1, 16384.0f) ||
+        pausedSample != 0.0f) {
+        nfs_ea_trax_shutdown();
+        std::filesystem::remove_all(root, ec);
+        return 45;
+    }
+    // Missing catalog track with fallback_original=1: leave original output.
+    nfs_ea_trax_on_song_start(0u); // Riders on the Storm (no FLAC here)
+    float untouched = 123.0f;
+    if (nfs_ea_trax_fill_side(0, 1u, &untouched, 44100u, 0, 32768.0f) != 0 ||
+        untouched != 123.0f) {
+        nfs_ea_trax_shutdown();
+        std::filesystem::remove_all(root, ec);
+        return 46;
+    }
+    // Stopping the song leaves the game's original audio alone.
+    nfs_ea_trax_on_song_start(4u);
+    nfs_ea_trax_on_song_stop();
+    untouched = 321.0f;
+    if (nfs_ea_trax_fill_side(0, 1u, &untouched, 44100u, 0, 32768.0f) != 0 ||
+        untouched != 321.0f) {
+        nfs_ea_trax_shutdown();
+        std::filesystem::remove_all(root, ec);
+        return 47;
+    }
+    nfs_ea_trax_shutdown();
+    if (nfs_ea_trax_active()) {
+        std::filesystem::remove_all(root, ec);
+        return 48;
+    }
+    // fallback_original=0: missing catalog tracks are silent.
+    if (nfs_ea_trax_start(mappedDir.string().c_str(), 0) != 1) {
+        std::filesystem::remove_all(root, ec);
+        return 49;
+    }
+    nfs_ea_trax_on_song_start(0u);
+    float silent = 55.0f;
+    if (nfs_ea_trax_fill_side(0, 1u, &silent, 44100u, 0, 32768.0f) != 1 ||
+        silent != 0.0f) {
+        nfs_ea_trax_shutdown();
+        std::filesystem::remove_all(root, ec);
+        return 50;
+    }
+    nfs_ea_trax_shutdown();
+
     std::filesystem::remove_all(root, ec);
     return 0;
 }

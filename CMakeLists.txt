@@ -159,6 +159,8 @@ if(NFSU2_WITH_RUNTIME)
         runtime/flac_decoder.cpp
         runtime/music_player.cpp
         runtime/ea_music.cpp
+        runtime/ea_trax_music.cpp
+        runtime/ea_trax_hook.c
         runtime/soundtrack_catalog.cpp
         runtime/png_lut.cpp
         runtime/tpf.cpp
@@ -256,6 +258,8 @@ if(NFSU2_WITH_RUNTIME AND NFSU2_BUILD_PLAYER AND UNIX AND NOT APPLE)
             runtime/flac_decoder.cpp
             runtime/music_player.cpp
             runtime/ea_music.cpp
+            runtime/ea_trax_music.cpp
+            runtime/ea_trax_hook.c
             runtime/soundtrack_catalog.cpp
             runtime/png_lut.cpp
             runtime/tpf.cpp
@@ -330,6 +334,7 @@ if(NFSU2_WITH_RUNTIME AND NFSU2_BUILD_PLAYER AND UNIX AND NOT APPLE)
         if(NFSU2_MPG123_FOUND)
             target_link_libraries(nfsu2-player PRIVATE "${NFSU2_MPG123_LIBRARY}")
         endif()
+        target_link_options(nfsu2-player PRIVATE -Wl,--wrap=sub_004580E0)
         if(NFSU2_GUEST_LINK_OPTIONS)
             target_link_options(nfsu2-player PRIVATE ${NFSU2_GUEST_LINK_OPTIONS})
         endif()
@@ -375,6 +380,7 @@ if(NFSU2_WITH_RUNTIME AND NFSU2_BUILD_PLAYER AND UNIX AND NOT APPLE)
             if(NFSU2_MPG123_FOUND)
                 target_link_libraries(nfsu2_cartridge PRIVATE "${NFSU2_MPG123_LIBRARY}")
             endif()
+            target_link_options(nfsu2_cartridge PRIVATE -Wl,--wrap=sub_004580E0)
             if(NFSU2_GUEST_LINK_OPTIONS)
                 target_link_options(nfsu2_cartridge PRIVATE ${NFSU2_GUEST_LINK_OPTIONS})
             endif()
@@ -390,10 +396,12 @@ endif()
 if(NFSU2_WITH_RUNTIME AND NOT TARGET nfsu2_player_core)
     target_compile_definitions(nfsu2_cartridge PRIVATE NFSU2_WITH_RUNTIME=1)
     target_link_libraries(nfsu2_cartridge PRIVATE nfsu2_runtime $<TARGET_OBJECTS:nfsu2_guest>)
+    target_link_options(nfsu2_cartridge PRIVATE -Wl,--wrap=sub_004580E0)
 endif()
 if(NFSU2_WITH_RUNTIME AND TARGET nfsu2_player_core AND NOT NFSU2_BUILD_PLAYER)
     target_compile_definitions(nfsu2_cartridge PRIVATE NFSU2_WITH_RUNTIME=1)
     target_link_libraries(nfsu2_cartridge PRIVATE nfsu2_runtime $<TARGET_OBJECTS:nfsu2_guest>)
+    target_link_options(nfsu2_cartridge PRIVATE -Wl,--wrap=sub_004580E0)
 endif()
 
 enable_testing()

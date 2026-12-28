@@ -179,12 +179,12 @@ saturación `0..2.5`, nitidez `0..2.5`, brillo `-0.5..0.5` y
 
 ## Música propia en FLAC
 
-`type = music` reproduce una lista local de archivos `.flac` a través del mismo
-mezclador PCM del bloque de audio (salida estéreo float a 48 kHz con
-resampling sinc). Sirve para escuchar música propia sin tocar archivos del
-juego; la música original del juego se apaga con el slider **Music Volume** de
-*Opciones → Audio* (o dejando el volumen de música original en 0), mientras
-que el mod aporta la pista nueva.
+`type = music` toma una carpeta local de archivos `.flac` y los integra con la
+música del juego. Por defecto (`native = 1`, `map = 1`, `random = 0`) los temas
+reconocidos se inyectan en el propio stream de música de **EA Trax**, así que
+el juego sigue controlando el orden, las playlists FE/IG, los sliders **Menu
+Music Volume** y **Game Music Volume**, la pausa, el cambio de tema y el cartel
+del tema. **No hace falta bajar Music Volume a 0** ni tocar archivos del juego.
 
 ```text
 mods/custom-music/
@@ -198,9 +198,10 @@ mods/custom-music/
 id = custom-music
 type = music
 dir = music          # carpeta con .flac, relativa al mod (default: music)
-volume = 0.8         # 0..1 (default: 0.8)
-loop = 1             # repetir la lista al terminar (default: 1)
-shuffle = 0          # orden aleatorio (default: 0)
+native = 1           # inyectar en el stream EA Trax del juego (default: 1)
+volume = 0.8         # 0..1 (solo reproductor independiente; default: 0.8)
+loop = 1             # repetir la lista al terminar (independiente; default: 1)
+shuffle = 0          # orden aleatorio (independiente; default: 0)
 map = 1              # mapear por tags/nombre al catálogo EA Trax (default: 1)
 fallback_original = 1 # usar el tema original si falta un FLAC del catálogo (default: 1)
 random = 0           # elegir cualquier tema disponible al azar (default: 0)
@@ -211,41 +212,64 @@ priority = 30
 Detalles:
 
 - Se buscan archivos `.flac` (sin distinguir mayúsculas/minúsculas) de forma
-  recursiva dentro de `dir` y se ordenan por ruta; con `shuffle = 1` se mezcla
-  el orden. Solo se usa el mod `music` de mayor prioridad.
+  recursiva dentro de `dir` y se ordenan por ruta. Solo se usa el mod `music`
+  de mayor prioridad.
 - Con `map = 1` (por defecto), los FLAC se asocian al catálogo real de 27
   pistas de EA Trax usando las etiquetas `TITLE`/`ARTIST`/`ALBUM` y el nombre
-  del archivo. Los temas reconocidos se ordenan según el índice del juego y se
-  separan automáticamente en playlist **FE** (menús/frontend, flujo 3) e
-  **IG** (carreras/gameplay, flujo 6); el mod cambia de playlist según el
-  flujo del juego. Los archivos no reconocidos se agregan como extras al final
-  de ambas listas. Ver el catálogo completo y ejemplos de nombres en
-  [`SOUNDTRACK.md`](SOUNDTRACK.md). Con `map = 0` se reproduce toda la carpeta
-  como una sola lista, sin separar FE/IG.
-- Con `fallback_original = 1` (por defecto), si falta el FLAC de alguno de los
-  27 temas del catálogo, el mod decodifica ese tema original desde
-  `SDATA/sdat.viv` de la copia legal del usuario (`libmpg123` + EALayer3) y lo
-  reproduce como cualquier pista del mod. Así no hay huecos ni superposición
-  con la música del juego. Si `libmpg123` no estaba al compilar o falta
-  `sdat.viv`, esos temas se omiten con un aviso. Con `fallback_original = 0`
-  solo se reproducen los FLAC presentes.
+  del archivo. Ver el catálogo completo y ejemplos de nombres en
+  [`SOUNDTRACK.md`](SOUNDTRACK.md). Con `map = 0` se usa la carpeta completa
+  como una única lista, sin catálogo.
+- **Modo nativo (`native = 1`, `map = 1`, `random = 0`, valor por defecto):**
+  el runtime engancha el arranque de canción del juego (`0x004580E0`) y el
+  lector del stream de música (`0x0072D18D`). Cuando el juego inicia un tema del
+  catálogo, el lector entrega PCM del FLAC mapeado en lugar del audio original,
+  pero mantiene el reloj y el fin de stream del lector original del juego. Así
+  EA Trax conserva sus playlists FE/IG, volumen de menú/juego, pausa y paso al
+  siguiente tema. Si el FLAC falta, está corrupto o no se puede decodificar:
+  - con `fallback_original = 1` (default) se deja intacta la salida del lector
+    original, así que el juego reproduce su propio tema EALayer3 original
+    (desde `SDATA/sdat.viv` de la copia legal del usuario; en este camino no
+    interviene `libmpg123`);
+  - con `fallback_original = 0` ese tema queda en silencio.
+  El fin de cada canción lo marca el stream original del juego: si el FLAC es
+  más corto queda silencio hasta el fin del tema original, y si es más largo se
+  corta en el fin del tema original. La decodificación del FLAC empieza al
+  iniciar la canción en segundo plano; puede haber un silencio muy breve hasta
+  que está lista. Si no hay ningún FLAC reconocido del catálogo, el mod vuelve
+  automáticamente al reproductor independiente.
+- **Reproductor independiente (`native = 0`, `map = 0` o `random = 1`):**
+  reproduce una playlist propia por el mezclador PCM del mod (salida estéreo
+  float a 48 kHz con resampling) con `volume`, `loop` y `shuffle`. En este modo
+  el runtime silencia automáticamente el stream de música del juego (solo la
+  música; los SFX no se tocan), por lo que tampoco hace falta poner Music
+  Volume en 0. El volumen lo controla la clave `volume` del mod y la pausa /
+  cambio de pista los controla la playlist del mod, no EA Trax.
+- Con `map = 1` y `native = 0`, el reproductor independiente ordena los FLAC
+  reconocidos según el índice del catálogo y los separa en playlists **FE**
+  (menús/frontend, flujo 3) e **IG** (carreras/gameplay, flujo 6), cambiando
+  según el flujo del juego; los archivos no reconocidos se agregan como extras
+  al final de ambas listas.
+- Con `fallback_original = 1` en modo independiente, si falta el FLAC de alguno
+  de los 27 temas, el mod decodifica el tema original desde
+  `SDATA/sdat.viv` (BIG4 + EALayer3 v1a con `libmpg123`) y lo reproduce como
+  cualquier pista. Si `libmpg123` no estaba al compilar o falta `sdat.viv`,
+  esos temas se omiten con un aviso. Con `fallback_original = 0` solo se
+  reproducen los FLAC presentes.
 - Con `random = 1`, se ignora la separación FE/IG y se elige un tema al azar
   del conjunto completo disponible (FLAC + fallback original, o todos los FLAC
   si `map = 0`), sin repetir ninguno hasta recorrer todos; al terminar el ciclo
-  se vuelve a mezclar. `loop = 1` repite el ciclo; `loop = 0` lo termina.
+  se vuelve a mezclar. `loop = 1` repite el ciclo; `loop = 0` lo termina. El
+  modo aleatorio usa el reproductor independiente y silencia el stream de
+  música del juego, porque el orden de EA Trax pertenece al juego.
 - La decodificación es con `libFLAC` (sin pérdida) y se convierte a PCM estéreo
   de 16 bits; se aceptan FLAC mono o estéreo de 8 a 32 bits y 8–192 kHz (los
-  de más de 16 bits se reducen a 16 bits para el mezclador, que ya trabaja en
-  float y remuestrea a 48 kHz). Cada pista se decodifica en segundo plano con
-  un prefetch de una pista, así que cambiar de tema no bloquea el frame.
+  de más de 16 bits se reducen a 16 bits). En el modo nativo el remuestreo al
+  rate del mezclador del juego (`0x8b44c6`, normalmente 44100 Hz) es lineal por
+  canal; en el independiente el mezclador del runtime remuestrea a 48 kHz.
 - Archivos corruptos o con más de 2 canales se omiten con un aviso en el log;
   si no hay pistas válidas el mod queda inactivo. Los assets `.flac` son
   locales y nunca se versionan; el audio original se lee de la copia del
   usuario en tiempo de ejecución y tampoco se distribuye.
-- El mod no silencia por sí solo la música original del motor del juego: bajá
-  **Music Volume** en las opciones de audio del juego para evitar que ambas
-  suenen a la vez (el fallback original del mod ya suena por su propio
-  mezclador).
 
 ## Mods nativos
 

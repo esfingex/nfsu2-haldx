@@ -20,6 +20,7 @@ struct MusicConfig {
 };
 
 void musicModStart(const MusicConfig& config);
+bool musicModActive();
 void musicModShutdown();
 void musicModTick(uint32_t flow = 0xffffffffu);
 

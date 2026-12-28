@@ -65,6 +65,7 @@ add_executable(test_mods test_mods.cpp
     "${CMAKE_CURRENT_SOURCE_DIR}/../runtime/music_player.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../runtime/flac_decoder.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../runtime/ea_music.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../runtime/ea_trax_music.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../runtime/soundtrack_catalog.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../runtime/png_lut.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../runtime/tpf.cpp"
@@ -100,6 +101,7 @@ if(NFSU2_FLAC_FOUND)
         "${CMAKE_CURRENT_SOURCE_DIR}/../runtime/music_player.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/../runtime/flac_decoder.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/../runtime/ea_music.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../runtime/ea_trax_music.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/../runtime/soundtrack_catalog.cpp"
     )
     target_include_directories(test_music PRIVATE
@@ -117,6 +119,21 @@ if(NFSU2_FLAC_FOUND)
     endif()
     add_test(NAME nfsu2.music COMMAND test_music)
 endif()
+
+
+add_executable(test_ea_trax_hook test_ea_trax_hook.c
+    "${CMAKE_CURRENT_SOURCE_DIR}/../runtime/ea_trax_hook.c"
+)
+target_include_directories(test_ea_trax_hook PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/stub_recomp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../runtime"
+)
+if(MSVC)
+    target_compile_options(test_ea_trax_hook PRIVATE /W4 /WX)
+else()
+    target_compile_options(test_ea_trax_hook PRIVATE -Wall -Wextra -Werror)
+endif()
+add_test(NAME nfsu2.ea_trax_hook COMMAND test_ea_trax_hook)
 
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)

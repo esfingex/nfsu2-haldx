@@ -40,11 +40,13 @@ genéricas de plataforma viven en `haldx`.
 - `scripts/play.sh`, `scripts/check.sh`, `scripts/qa_static.sh`,
   `scripts/install.sh` y `scripts/save-editor.sh`: lanzamiento, gates,
   instalación de escritorio y editor de guardado.
-- `runtime/flac_decoder.*`, `runtime/ea_music.*` y `runtime/music_player.*` son
-  código propio (MIT); `libFLAC` y `libmpg123` se enlazan como dependencias
-  externas del sistema y no se redistribuyen. El fallback de temas originales
-  lee `SDATA/sdat.viv` de la copia legal del usuario en runtime; no se
-  incluyen audio ni datos del juego.
+- `runtime/flac_decoder.*`, `runtime/ea_music.*`, `runtime/music_player.*`,
+  `runtime/ea_trax_music.*` y `runtime/ea_trax_hook.c` son código propio (MIT,
+  con la atribución MIT de `th0mk/nfsu2-web` para las direcciones/enganche de
+  EA Trax indicada en `THIRD_PARTY_NOTICES.md`); `libFLAC` y `libmpg123` se
+  enlazan como dependencias externas del sistema y no se redistribuyen. El
+  fallback de temas originales lee `SDATA/sdat.viv` de la copia legal del
+  usuario en runtime; no se incluyen audio ni datos del juego.
 - Documentación pública: `README.md` y `docs/` (arquitectura, contrato,
   mods/PostFX/LUT, hoja de ruta y límites de publicación).
 - `config/` contiene configuración y metadata de interoperabilidad, no código

@@ -52,8 +52,10 @@ un gate de verificación o evidencia de QA.
 
 - [x] Mods locales en `mods/`: texturas TexMod `.tpf` (DXT y BMP con
       mipmaps), overlays de archivos, `exclude_texture`, `hide_texture` y
-      música propia en FLAC (`type = music`) mapeada al catálogo EA Trax
-      FE/IG, con fallback al tema original EALayer3 y modo aleatorio.
+      música propia en FLAC (`type = music`) integrada nativamente al stream
+      EA Trax del juego (playlists FE/IG, volumen, pausa y cambio de tema del
+      juego), con fallback al tema original, reproductor independiente y modo
+      aleatorio.
 - [x] PostFX nativo con presets (`subtle`, `vivid`, `cinematic`, `sharp`,
       `neutral`) y LUT de color PNG opcional con `lut_strength`.
 - [x] Mods nativos: `no2_regen`, `rubberband` (`off`/`noboost`/`original`),

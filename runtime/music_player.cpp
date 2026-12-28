@@ -363,6 +363,11 @@ void musicModStart(const MusicConfig& config) {
                     int(g_music.randomMode));
 }
 
+bool musicModActive() {
+    std::lock_guard<std::mutex> lock(g_music.mutex);
+    return g_music.active;
+}
+
 void musicModShutdown() {
     std::thread worker;
     std::shared_ptr<PcmVoice> current;

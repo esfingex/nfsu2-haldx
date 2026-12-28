@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "mods.h"
 
+#include "ea_trax_music.h"
 #include "music_player.h"
 #include "png_lut.h"
 #include "runtime_log.h"
@@ -47,6 +48,7 @@ struct ModEntry {
     bool music_map = true;
     bool music_fallback = true;
     bool music_random = false;
+    bool music_native = true;
     float contrast = 1.0f;
     float saturation = 1.0f;
     float sharpen = 0.0f;
@@ -448,6 +450,9 @@ void modsInit(const std::string& game_root) {
                     if (const auto random_it = values.find("random");
                         random_it != values.end())
                         mod.music_random = parseBool(random_it->second, false);
+                    if (const auto native_it = values.find("native");
+                        native_it != values.end())
+                        mod.music_native = parseBool(native_it->second, true);
                 }
             } else if (type == "native") {
                 const auto feature_it = values.find("feature");
@@ -622,7 +627,29 @@ void modsInit(const std::string& game_root) {
         config.map_soundtrack = music->music_map;
         config.fallback_original = music->music_fallback;
         config.random = music->music_random;
-        musicModStart(config);
+        const bool nativeMode =
+            music->music_native && music->music_map && !music->music_random;
+        bool nativeStarted = false;
+        if (nativeMode) {
+            nativeStarted =
+                nfs_ea_trax_start(config.directory.c_str(), config.fallback_original ? 1 : 0) != 0;
+            if (!nativeStarted)
+                NFS_RUNTIME_LOG(ANDROID_LOG_WARN, "NFSU2-Music",
+                                "native EA Trax found no mapped FLAC tracks; using independent player");
+        }
+        if (nativeStarted) {
+            nfs_ea_trax_set_original_muted(0);
+        } else {
+            musicModStart(config);
+            const bool active = musicModActive();
+            nfs_ea_trax_set_original_muted(active ? 1 : 0);
+            if (active)
+                NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "NFSU2-Music",
+                                "independent music player active; game music stream muted");
+        }
+    } else {
+        nfs_ea_trax_set_original_muted(0);
+        nfs_ea_trax_shutdown();
     }
 }
 
@@ -635,6 +662,8 @@ void modsShutdown() {
     setD3D9TextureOverride(nullptr, nullptr);
     setD3D9PostFx(nullptr);
 #endif
+    nfs_ea_trax_set_original_muted(0);
+    nfs_ea_trax_shutdown();
     musicModShutdown();
     std::lock_guard<std::mutex> lock(g_state.mutex);
     g_state.mods.clear();

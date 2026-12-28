@@ -16,6 +16,8 @@
 #include "recomp_types.h"
 #include "nfs_runtime.h"
 
+extern void nfs_ea_trax_reader_override(void);
+
 /* 0x006F5FC5: Cyrix detection.
  *   xor eax,eax; sahf; mov eax,5; mov ebx,2; div bl; lahf; cmp ah,2; ...
  * Cyrix parts leave the flags untouched across DIV, so AH reads back 2 (the
@@ -47,6 +49,7 @@ static void ov_crt_memmove(void) {
 
 static const struct { uint32_t va; nfs_override_fn fn; } k_overrides[] = {
     { 0x006F5FC5u, ov_is_cyrix },
+    { 0x0072D18Du, nfs_ea_trax_reader_override },
     { 0x0075CFD0u, ov_crt_memmove },
 };
 

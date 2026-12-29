@@ -77,7 +77,7 @@ mipmaps generados. No hace falta TexMod, ReShade ni DLLs ASI de Windows; el
 juego original y sus archivos no se modifican.
 
 Las texturas decodificadas se guardan en una caché LRU por memoria
-(`NFSU2_TEXTURE_CACHE_MB`, default 128 MiB) para no volver a descifrar e
+(`NFSU2_TEXTURE_CACHE_MB`, default 256 MiB) para no volver a descifrar e
 inflar el TPF en cada cambio de pantalla. Si una carga tarda, la telemetría
 emite una línea `spike max_ms=... hash_ms=... tpf_ms=... cb_ms=... dec=...
 hit=... ev=... cache_mb=... file_kb=...` que separa hash/callback TPF,

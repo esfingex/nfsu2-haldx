@@ -90,7 +90,7 @@ struct ModState {
     std::unordered_map<uint32_t, std::unique_ptr<CachedTexture>> cache;
     std::list<uint32_t> cache_lru;
     uint64_t cache_bytes = 0;
-    uint64_t cache_budget_bytes = 128ULL * 1024ULL * 1024ULL;
+    uint64_t cache_budget_bytes = 256ULL * 1024ULL * 1024ULL;
     uint64_t perf_texture_callbacks = 0;
     uint64_t perf_texture_callback_ns = 0;
     uint64_t perf_texture_hash_ns = 0;
@@ -240,7 +240,7 @@ uint64_t textureCacheBudgetBytes() {
         if (errno == 0 && end != env && *end == '\0' && mb >= 1 && mb <= 8192)
             return static_cast<uint64_t>(mb) * 1024ULL * 1024ULL;
     }
-    return 128ULL * 1024ULL * 1024ULL;
+    return 256ULL * 1024ULL * 1024ULL;
 }
 
 uint64_t cachedTextureBytes(const CachedTexture& entry) {

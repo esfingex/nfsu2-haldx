@@ -355,10 +355,20 @@ bool decodeDds(const std::vector<uint8_t>& bytes, std::vector<uint8_t>& bgra, ui
 } // namespace
 
 uint32_t TpfArchive::texmodCrc(const uint8_t* data, size_t bytes) {
-    uint32_t crc = 0xFFFFFFFFu;
-    for (size_t i = 0; i < bytes; ++i)
-        crc = crcTableEntry((crc ^ data[i]) & 0xFFu) ^ (crc >> 8);
-    return crc;
+    if (!data || !bytes)
+        return 0xFFFFFFFFu;
+    // TexMod hashes are CRC32 with init 0xFFFFFFFF and no final xor; zlib's
+    // crc32 uses init 0 and final xor, so invert the final result. zlib uses
+    // slicing tables and is an order of magnitude faster than a byte loop.
+    uLong crc = crc32(0L, Z_NULL, 0);
+    size_t offset = 0;
+    while (offset < bytes) {
+        const size_t remaining = bytes - offset;
+        const uInt chunk = static_cast<uInt>(remaining > 0x40000000u ? 0x40000000u : remaining);
+        crc = crc32(crc, data + offset, chunk);
+        offset += chunk;
+    }
+    return static_cast<uint32_t>(crc) ^ 0xFFFFFFFFu;
 }
 
 float TpfArchive::texmodBpp(uint32_t format) {

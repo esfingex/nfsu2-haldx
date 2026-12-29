@@ -78,9 +78,10 @@ políticas del juego. Ver [`MODS.md`](MODS.md).
 
 ## Compilación
 
-- `scripts/bootstrap.sh` detecta el sistema/gestor de paquetes, instala las
-  dependencias, compila e instala haldx, prepara DXVK Native y ejecuta el
-  lift/compilación/instalación del juego.
+- `scripts/prepare.sh` muestra el plan y pide confirmación, detecta el
+  sistema/gestor de paquetes, instala las dependencias, compila e instala
+  haldx, prepara DXVK Native y ejecuta el lift/compilación/instalación del
+  juego.
 - `scripts/lift_game.sh` valida `SPEED2.EXE`, genera `gen/` (local), compila
   el cartucho/player y lo instala.
 - `scripts/install.sh` prepara la instalación de escritorio; `scripts/check.sh`

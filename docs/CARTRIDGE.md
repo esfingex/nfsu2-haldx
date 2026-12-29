@@ -66,23 +66,23 @@ solo en el entorno local y no se versionan.
 El camino recomendado es un solo comando:
 
 ```bash
-scripts/bootstrap.sh \
+scripts/prepare.sh \
   --game-root "/ruta/Need for Speed Underground 2" \
   --dxvk-tarball ~/Descargas/dxvk-native-3.1.1-steamrt-sniper.tar.gz
 ```
 
-El script instala las dependencias del sistema según la distribución, compila
-e instala `haldx`, extrae DXVK Native en `work/dxvk-native`, ejecuta
-`scripts/lift_game.sh` (si falta `gen/`) y deja el juego instalado con
-`scripts/install.sh`. Ver el detalle y las opciones en el
-[`README.md`](../README.md#instalación-un-comando). `work/` y `gen/` son
-locales y regenerables; no se versionan.
+El script muestra el plan y pide confirmación, instala las dependencias del
+sistema según la distribución, compila e instala `haldx`, extrae DXVK Native
+en `work/dxvk-native`, ejecuta `scripts/lift_game.sh` (si falta `gen/`) y deja
+el juego instalado con `scripts/install.sh`. Ver el detalle y las opciones en
+el [`README.md`](../README.md#1-preparar-el-juego-una-vez). `work/` y `gen/`
+son locales y regenerables; no se versionan.
 
 Para recompilar cambios de código o correr los gates con los artefactos ya
 preparados:
 
 ```bash
-scripts/bootstrap.sh --skip-deps --skip-haldx --skip-lift
+scripts/prepare.sh --skip-deps --skip-haldx --skip-lift
 scripts/check.sh
 ```
 

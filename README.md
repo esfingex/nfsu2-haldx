@@ -27,29 +27,36 @@ Video de demostración: <https://www.youtube.com/watch?v=lSNbAA0Vp5Q>
 - Conexión a internet la primera vez (paquetes del sistema, `pcrecomp` y
   DXVK Native).
 
-## Instalación (un comando)
+## 1. Preparar el juego (una vez)
 
 ```bash
 # En una carpeta nueva con ambos repos lado a lado:
 git clone https://github.com/esfingex/haldx.git haldx
 git clone https://github.com/esfingex/nfsu2-haldx.git
 cd nfsu2-haldx
-./scripts/bootstrap.sh \
+./scripts/prepare.sh \
   --game-root "/ruta/Need for Speed Underground 2" \
   --dxvk-tarball ~/Descargas/dxvk-native-3.1.1-steamrt-sniper.tar.gz
 ```
 
-Ese comando instala las dependencias del sistema, compila e instala `haldx`
-en `../haldx-install`, extrae DXVK Native, levanta `SPEED2.EXE` si falta
-`gen/`, compila el cartucho/player y deja el juego instalado en
-`~/.local/share/nfsu2-haldx` (lanzador `bin/nfsu2-player` y entrada de
-escritorio). Agregá `--run` para abrirlo al terminar. Todas las opciones están
-en `./scripts/bootstrap.sh --help`.
+`prepare.sh` primero muestra el plan y pide confirmación (se puede saltear con
+`--yes`):
 
-Para recompilar cambios de código con todo ya instalado:
+- instala las dependencias del sistema que falten;
+- compila e instala `haldx` en `../haldx-install`;
+- extrae DXVK Native en `work/dxvk-native`;
+- analiza tu copia legal `SPEED2.EXE`, levanta el código C local con `pcrecomp`
+  + los parches de `haldx` (`gen/`) si falta, sin modificar tu carpeta del juego;
+- compila el cartucho/player y lo instala en `~/.local/share/nfsu2-haldx`
+  (lanzador `bin/nfsu2-player` y entrada de escritorio).
+
+Lo generado en `gen/` y `work/` queda solo en tu equipo y no se sube a GitHub.
+Todas las opciones están en `./scripts/prepare.sh --help`.
+
+Para recompilar cambios de código con todo ya preparado:
 
 ```bash
-./scripts/bootstrap.sh --skip-deps --skip-haldx --skip-lift
+./scripts/prepare.sh --skip-deps --skip-haldx --skip-lift
 ```
 
 Si falta `haldx` instalado en `../haldx-install` (o `--haldx-prefix`), los
@@ -60,27 +67,53 @@ scripts lo avisan y muestran cómo instalarlo:
 > Debian/Ubuntu antiguos), instalá SDL3 3.2+ y las herramientas de compilación
 > a mano y volvé a correr el script con `--skip-deps`.
 
+## 2. Jugar
+
+```bash
+./scripts/play.sh
+# o pasando el ejecutable del juego:
+./scripts/play.sh "/ruta/al/juego/SPEED2.EXE"
+```
+
+`play.sh` usa el build local si existe; si no, ejecuta el juego instalado
+(`~/.local/share/nfsu2-haldx/bin/nfsu2-player` o la entrada de escritorio). Si
+todavía no preparaste el juego, avisa y muestra el comando de preparación.
+El cartucho lee `nfsu2-player.conf` (o `NFSU2_CONFIG`); copiá el ejemplo y
+completá `game_root` y `language` si hace falta:
+
+```bash
+cp nfsu2-player.conf.example nfsu2-player.conf
+```
+
+Los mods locales (por ejemplo texturas `.tpf`) se colocan en `mods/`; ver
+[docs/MODS.md](docs/MODS.md). Para el host headless de contrato:
+
+```bash
+../haldx-install/bin/haldx-console --project . --ticks 3 \
+  --game-root "/ruta/Need for Speed Underground 2"
+```
+
 ## Qué es `work/` (y por qué no está en GitHub)
 
 `work/`, `gen/` y `build/` son locales y están en `.gitignore`: contienen
 derivados de tu copia legal del juego (código liftado, ejecutable de análisis,
 capturas, logs) y artefactos de compilación que no deben publicarse. **No hace
 falta subirlos para compilar en otro equipo**: se regeneran al correr
-`./scripts/bootstrap.sh` con la copia del juego y el tarball de DXVK Native.
+`./scripts/prepare.sh` con la copia del juego y el tarball de DXVK Native.
 
 | Ruta local | Cómo se genera | ¿Necesaria para compilar? |
 |---|---|---|
-| `work/dxvk-native/` | `scripts/prepare_dxvk.sh <tarball>` (lo llama el bootstrap) | Sí, desde tu tarball de DXVK Native |
+| `work/dxvk-native/` | `scripts/prepare_dxvk.sh <tarball>` (lo llama `prepare.sh`) | Sí, desde tu tarball de DXVK Native |
 | `work/pcrecomp-upstream/`, `work/pcrecomp-patched/` | `scripts/lift_game.sh` clona upstream y aplica los parches de `../haldx/patches/pcrecomp` | Sí, automático |
 | `gen/` | `scripts/lift_game.sh` a partir de tu `SPEED2.EXE` | Sí, automático (requiere tu copia legal) |
 | `work/rust-target/release/libgraphics_cache.so` | opcional (crate externo + `patches/graphics_cache/`) | No: sin él se usa el fallback C++ (funciona, más lento) |
 | `work/catalog.json`, `work/forge/`, `work/funcional/`, `work/action.log`, capturas, `work/release/` | resultados de lift, tests, QA y publicación | No |
 
 En otro equipo alcanza con clonar `haldx` y `nfsu2-haldx`, tener tu copia legal
-del juego y el tarball de DXVK Native, y ejecutar `./scripts/bootstrap.sh` con
+del juego y el tarball de DXVK Native, y ejecutar `./scripts/prepare.sh` con
 `--game-root` y `--dxvk-tarball`.
 
-## Instalación manual (avanzada)
+## Preparación manual (avanzada)
 
 ```bash
 # 1. Dependencias (ejemplo Arch/CachyOS; usá el gestor de tu distro)
@@ -90,8 +123,8 @@ sudo pacman -S --needed base-devel clang cmake ninja git pkgconf python python-p
 # 2. DXVK Native
 scripts/prepare_dxvk.sh ~/Descargas/dxvk-native-3.1.1-steamrt-sniper.tar.gz
 
-# 3. haldx (si no usás scripts/bootstrap.sh del vecino)
-../haldx/scripts/bootstrap.sh --skip-deps \
+# 3. haldx (si no usás scripts/prepare.sh del vecino)
+../haldx/scripts/prepare.sh --skip-deps \
   --prefix ../haldx-install \
   --dxvk-include "$PWD/work/dxvk-native/usr/include/dxvk"
 # o, con haldx ya compilado:
@@ -108,44 +141,6 @@ scripts/check.sh
 Si el entorno local ya dispone de los artefactos de ejecución, CMake habilita
 el runtime completo; si faltan, genera un cartucho stub válido para pruebas de
 contrato.
-
-## Ejecutar
-
-El cartucho lee `nfsu2-player.conf` (o `NFSU2_CONFIG`). Copiá el ejemplo y
-completá `game_root` (y `language` si corresponde):
-
-```bash
-cp nfsu2-player.conf.example nfsu2-player.conf
-```
-
-La forma más simple de lanzar el build local:
-
-```bash
-./scripts/play.sh
-# o pasando el ejecutable del juego:
-./scripts/play.sh "/ruta/al/juego/SPEED2.EXE"
-```
-
-`play.sh` configura `LD_LIBRARY_PATH` y llama a `haldx` con el proyecto o con el
-manifiesto. También se puede lanzar directamente:
-
-```bash
-LD_LIBRARY_PATH="$PWD/build/bin:$PWD/work/dxvk-native/usr/lib" \
-  ../haldx-install/bin/haldx --project .
-
-HALDX_CARTRIDGE_PATH="$PWD" \
-LD_LIBRARY_PATH="$PWD/build/bin:$PWD/work/dxvk-native/usr/lib" \
-  ../haldx-install/bin/haldx "/ruta/al/juego/SPEED2.EXE"
-```
-
-El wrapper compatible `./build/bin/nfsu2-player` usa el mismo host y sigue
-disponible. Los mods locales (por ejemplo texturas `.tpf`) se colocan en
-`mods/`; ver [docs/MODS.md](docs/MODS.md). Para el host headless de contrato:
-
-```bash
-../haldx-install/bin/haldx-console --project . --ticks 3 \
-  --game-root "/ruta/Need for Speed Underground 2"
-```
 
 ## Mods y herramientas locales
 
@@ -169,7 +164,9 @@ disponible. Los mods locales (por ejemplo texturas `.tpf`) se colocan en
   `work/release/` sin assets ni historia de git; ver
   [docs/RELEASE.md](docs/RELEASE.md).
 
-### Instalación como juego de escritorio
+### Instalación de escritorio manual
+
+`scripts/prepare.sh` ya la hace al final; si querés invocarla aparte:
 
 ```bash
 scripts/install.sh --prefix ~/.local/share/nfsu2-haldx \

@@ -65,8 +65,9 @@ un gate de verificación o evidencia de QA.
 - [x] Editor gráfico de guardado y CLI `save_tool.py`: pestañas por auto,
       categorías bloqueadas/editables, métricas de física, optimización de
       reglaje con piezas actuales, backups/restauración y limpieza de mods.
-- [x] Bootstrap por sistema operativo (`scripts/bootstrap.sh`), script de
-      instalación de escritorio y documentación de compilación simplificada.
+- [x] Preparación por sistema operativo (`scripts/prepare.sh`), script de
+      ejecución (`scripts/play.sh`), instalación de escritorio y documentación
+      simplificada en dos pasos: preparar y jugar.
 
 ## Plataformas futuras
 

@@ -34,7 +34,7 @@ El repositorio incluye las fuentes del cartucho, la integración con `haldx`, la
 configuración, los tests y los scripts de build y verificación. Las herramientas
 genéricas de plataforma viven en `haldx`.
 
-- `scripts/bootstrap.sh`, `scripts/prepare_dxvk.sh` y
+- `scripts/prepare.sh`, `scripts/prepare_dxvk.sh` y
   `scripts/lift_game.sh`: preparación de dependencias, DXVK Native, lift local,
   build e instalación del juego.
 - `scripts/play.sh`, `scripts/check.sh`, `scripts/qa_static.sh`,

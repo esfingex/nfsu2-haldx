@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# Instala dependencias del sistema, compila haldx y el cartucho NFSU2, levanta
-# el juego del usuario (si falta gen/) e instala el jugador de escritorio.
+# Prepara NFSU2: instala dependencias del sistema, compila haldx y el cartucho,
+# levanta el juego del usuario con pcrecomp + parches de haldx (si falta gen/)
+# e instala el jugador de escritorio.
 set -euo pipefail
 
 cd "$(dirname "$0")/.." || exit 1
@@ -24,14 +25,16 @@ run_player=false
 skip_input_group=false
 reuse_catalog=false
 force_lift=false
+assume_yes=false
 
 usage() {
     cat <<'USAGE'
-usage: scripts/bootstrap.sh [options]
+usage: scripts/prepare.sh [options]
 
-Instala las librerías del sistema según la distribución, compila e instala
-haldx, prepara DXVK Native, levanta el SPEED2.EXE del usuario (si hace falta),
-compila el cartucho/player y lo instala como juego de escritorio.
+Prepara NFSU2: instala las librerías del sistema según la distribución,
+compila e instala haldx, prepara DXVK Native, levanta el SPEED2.EXE del
+usuario (si hace falta gen/) con pcrecomp y los parches de haldx, compila el
+cartucho/player y lo instala como juego de escritorio.
 
 Requisitos: Linux, una copia legal de NFSU2 (SPEED2.EXE) y DXVK Native
 (dxvk-native-3.1.1-steamrt-sniper.tar.gz o ya extraído en work/dxvk-native).
@@ -54,24 +57,27 @@ Opciones:
   --skip-input-group     no ofrece agregar el usuario al grupo input
   --no-install           compila sin instalar el juego de escritorio
   --run                  lanza el jugador instalado al terminar
+  -y, --yes              no pide confirmación al mostrar el plan
   -h, --help             muestra esta ayuda
 
 Ejemplo:
-  scripts/bootstrap.sh --game-root "/ruta/Need for Speed Underground 2" \
+  scripts/prepare.sh --game-root "/ruta/Need for Speed Underground 2" \
       --dxvk-tarball ~/Descargas/dxvk-native-3.1.1-steamrt-sniper.tar.gz
 
-Después de la primera compilación, para recompilar cambios de código:
-  scripts/bootstrap.sh --skip-deps --skip-haldx --skip-lift
+Después de la primera preparación, para recompilar cambios de código:
+  scripts/prepare.sh --skip-deps --skip-haldx --skip-lift
+Para jugar ya preparado:
+  scripts/play.sh
 USAGE
 }
 
 die() {
-    echo "nfsu2 bootstrap: $*" >&2
+    echo "nfsu2 prepare: $*" >&2
     exit 1
 }
 
 die_usage() {
-    echo "nfsu2 bootstrap: $*" >&2
+    echo "nfsu2 prepare: $*" >&2
     usage >&2
     exit 2
 }
@@ -131,6 +137,7 @@ while (($#)); do
     --skip-input-group) skip_input_group=true; shift ;;
     --no-install) no_install=true; shift ;;
     --run) run_player=true; shift ;;
+    -y | --yes) assume_yes=true; shift ;;
     -h | --help) usage; exit 0 ;;
     *) die_usage "unknown option: $1" ;;
     esac
@@ -183,7 +190,7 @@ install_dependencies() {
     local pm os_name
     pm="$(detect_pm)"
     if [[ $(uname -s) != Linux ]]; then
-        die "este bootstrap es para Linux (DXVK Native/SDL3 del player); en macOS usá ../haldx/scripts/bootstrap.sh"
+        die "este preparador es para Linux (DXVK Native/SDL3 del player); en macOS usá ../haldx/scripts/prepare.sh"
     fi
     os_name="$(. /etc/os-release 2>/dev/null && echo "${PRETTY_NAME:-${NAME:-Linux}}" || echo Linux)"
     echo "[nfsu2] sistema: $os_name (gestor: $pm)"
@@ -232,6 +239,46 @@ install_dependencies() {
     fi
 }
 
+print_plan() {
+    echo "[prepare] Esto es lo que se va a hacer:"
+    $skip_deps || echo "  - instalar dependencias del sistema que falten (compilador, cmake, SDL3, FLAC/MPG123, Rust...)"
+    if $skip_haldx; then
+        echo "  - usar haldx ya instalado en $haldx_prefix"
+    else
+        echo "  - compilar e instalar haldx en $haldx_prefix"
+    fi
+    if [[ -n $dxvk_tarball ]]; then
+        echo "  - extraer DXVK Native en $work_dir/dxvk-native"
+    else
+        echo "  - usar DXVK Native en $work_dir/dxvk-native"
+    fi
+    if $skip_lift; then
+        echo "  - reutilizar el C liftado actual en $gen_dir"
+    else
+        echo "  - analizar tu copia legal del juego: '${game_root:-<falta --game-root>}/SPEED2.EXE'"
+        echo "    y levantar el código C local con pcrecomp + los parches de haldx (gen/)"
+        echo "    tu carpeta del juego original no se modifica"
+    fi
+    echo "  - compilar el cartucho y el player"
+    if $no_install; then
+        echo "  - no instalar (--no-install)"
+    else
+        echo "  - instalar el juego en $prefix (lanzador + entrada de escritorio)"
+    fi
+    echo "  - lo generado en gen/ y work/ queda solo en este equipo; no se sube a GitHub"
+    echo "  - puede tardar varios minutos y usar bastante RAM"
+    $run_player && echo "  - al terminar, abrir el juego"
+}
+
+print_plan
+if ! $assume_yes && [[ -t 0 && -t 1 ]]; then
+    read -r -p "[prepare] ¿Continuar? [Y/n] " answer
+    if [[ $answer =~ ^[nN] ]]; then
+        echo "[prepare] cancelado"
+        exit 1
+    fi
+fi
+
 if ! $skip_deps; then
     install_dependencies
 fi
@@ -275,10 +322,10 @@ dxvk_include="$dxvk_root/usr/include/dxvk"
 if ! $skip_haldx; then
     [[ -d $haldx_source ]] || die "no encuentro el checkout de haldx en '$haldx_source'
        cloná haldx al lado del repo (../haldx) o pasá --haldx-source DIR"
-    [[ -x "$haldx_source/scripts/bootstrap.sh" || -f "$haldx_source/scripts/bootstrap.sh" ]] ||
-        die "haldx no tiene scripts/bootstrap.sh en '$haldx_source'"
+    [[ -x "$haldx_source/scripts/prepare.sh" || -f "$haldx_source/scripts/prepare.sh" ]] ||
+        die "haldx no tiene scripts/prepare.sh en '$haldx_source'"
     echo "[nfsu2] compilando e instalando haldx en $haldx_prefix..."
-    "$haldx_source/scripts/bootstrap.sh" --skip-deps --prefix "$haldx_prefix" \
+    "$haldx_source/scripts/prepare.sh" --skip-deps --prefix "$haldx_prefix" \
         --dxvk-include "$dxvk_include" --jobs "$jobs"
 fi
 [[ -f "$haldx_prefix/lib/libhaldx.so.0" || -f "$haldx_prefix/lib/libhaldx.so" ]] ||
@@ -333,4 +380,8 @@ else
         fi
     fi
 fi
-echo "[nfsu2] listo"
+if $no_install; then
+    echo "[nfsu2] compilado sin instalar; para jugar desde el build local: ./scripts/play.sh"
+else
+    echo "[nfsu2] listo. Para jugar: ./scripts/play.sh (o $prefix/bin/nfsu2-player)"
+fi

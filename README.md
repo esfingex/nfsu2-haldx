@@ -47,7 +47,8 @@ cd nfsu2-haldx
 - extrae DXVK Native en `work/dxvk-native`;
 - analiza tu copia legal `SPEED2.EXE`, levanta el código C local con `pcrecomp`
   + los parches de `haldx` (`gen/`) si falta, sin modificar tu carpeta del juego;
-- compila el cartucho/player y lo instala en `~/.local/share/nfsu2-haldx`
+- compila el cartucho/player con paralelismo automático según CPU y RAM
+  (`--jobs N` lo fija a mano) y lo instala en `~/.local/share/nfsu2-haldx`
   (lanzador `bin/nfsu2-player` y entrada de escritorio).
 
 Lo generado en `gen/` y `work/` queda solo en tu equipo y no se sube a GitHub.

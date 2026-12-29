@@ -16,7 +16,7 @@ prefix="${HOME}/.local/share/nfsu2-haldx"
 work_dir="work"
 gen_dir="gen"
 pcrecomp="${NFSU2_PCRECOMP:-}"
-jobs="${NFSU2_JOBS:-2}"
+jobs="${NFSU2_JOBS:-}"
 skip_deps=false
 skip_haldx=false
 skip_lift=false
@@ -48,7 +48,7 @@ Opciones:
   --pcrecomp DIR         checkout de pcrecomp (default: $NFSU2_PCRECOMP o ../pcrecomp)
   --work-dir DIR         carpeta de trabajo/DXVK (default: work)
   --gen-dir DIR          C liftado (default: gen)
-  --jobs N               paralelismo (default: 2; el C liftado usa mucha RAM)
+  --jobs N               paralelismo de compilación (default: automático según CPU y RAM)
   --skip-deps            no instala paquetes del sistema
   --skip-haldx           usa el haldx ya instalado en --haldx-prefix
   --skip-lift            no vuelve a levantar el juego; compila el gen/ actual
@@ -80,6 +80,23 @@ die_usage() {
     echo "nfsu2 prepare: $*" >&2
     usage >&2
     exit 2
+}
+
+detect_jobs() {
+    local cpus mem_kb mem_gb by_mem
+    cpus="$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)"
+    [[ $cpus =~ ^[1-9][0-9]*$ ]] || cpus=1
+    mem_kb="$(awk '/^MemTotal:/ {print $2}' /proc/meminfo 2>/dev/null || echo 0)"
+    if [[ $mem_kb =~ ^[0-9]+$ ]] && ((mem_kb > 0)); then
+        mem_gb=$((mem_kb / 1024 / 1024))
+        # Un TU de gen/recomp_*.c puede usar varios GB al optimizar con clang.
+        by_mem=$((mem_gb / 6))
+        ((by_mem < 1)) && by_mem=1
+        if ((by_mem < cpus)); then
+            cpus=$by_mem
+        fi
+    fi
+    echo "$cpus"
 }
 
 while (($#)); do
@@ -143,6 +160,9 @@ while (($#)); do
     esac
 done
 
+if [[ -z $jobs ]]; then
+    jobs="$(detect_jobs)"
+fi
 [[ $jobs =~ ^[1-9][0-9]*$ ]] || die_usage "--jobs must be a positive integer"
 if $run_player && $no_install; then
     die_usage "--run necesita instalación; quitá --no-install"
@@ -265,9 +285,13 @@ print_plan() {
     else
         echo "  - instalar el juego en $prefix (lanzador + entrada de escritorio)"
     fi
+    echo "  - paralelismo de compilación: $jobs jobs (automático según CPU/RAM; fijalo con --jobs N)"
     echo "  - lo generado en gen/ y work/ queda solo en este equipo; no se sube a GitHub"
     echo "  - puede tardar varios minutos y usar bastante RAM"
-    $run_player && echo "  - al terminar, abrir el juego"
+    if $run_player; then
+        echo "  - al terminar, abrir el juego"
+    fi
+    return 0
 }
 
 print_plan

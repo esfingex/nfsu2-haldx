@@ -20,7 +20,7 @@ haldx_prefix="${HALD_X_PREFIX:-../haldx-install}"
 prefix="${HOME}/.local/share/nfsu2-haldx"
 work_dir="work"
 gen_dir="gen"
-jobs=2
+jobs="${NFSU2_JOBS:-}"
 do_build=true
 do_install=true
 do_run=false
@@ -48,7 +48,7 @@ Options:
   --prefix DIR           install prefix (default ~/.local/share/nfsu2-haldx)
   --work-dir DIR         analysis/catalog/deps directory (default work)
   --gen-dir DIR          lifted C output directory (default gen)
-  --jobs N               build parallelism (default 2; gen TUs use lots of RAM)
+  --jobs N               build parallelism (default: auto from CPU and RAM)
   --reuse-catalog        reuse work/catalog.json if it already exists
   --force                regenerate gen/ even if it already exists
   --no-build             stop after lifting
@@ -128,6 +128,18 @@ while (($#)); do
     esac
 done
 
+if [[ -z $jobs ]]; then
+    jobs="$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)"
+    [[ $jobs =~ ^[1-9][0-9]*$ ]] || jobs=1
+    mem_kb="$(awk '/^MemTotal:/ {print $2}' /proc/meminfo 2>/dev/null || echo 0)"
+    if [[ $mem_kb =~ ^[0-9]+$ ]] && ((mem_kb > 0)); then
+        by_mem=$((mem_kb / 1024 / 1024 / 6))
+        ((by_mem < 1)) && by_mem=1
+        if ((by_mem < jobs)); then
+            jobs=$by_mem
+        fi
+    fi
+fi
 [[ $jobs =~ ^[1-9][0-9]*$ ]] || die "--jobs must be a positive integer"
 if ! $do_build; then
     do_install=false

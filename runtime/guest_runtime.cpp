@@ -1418,6 +1418,16 @@ extern "C" recomp_func_t recomp_lookup_manual(uint32_t va) {
     // RECOMP_ICALL does not repeat the lookup, and skip the guest-memory
     // interval-map check (unmapped stub addresses) on every D3D9 call.
     if(memory){
+        if(va>=importBase&&((va-importBase)&15u)==0){
+            const uint32_t index=(va-importBase)>>4;
+            if(index<imports.size()){
+                checkGuestProgress();
+                lastImport=va;
+                if(++imports[index].calls<=3)
+                    NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Guest import %s from %08x",imports[index].name.c_str(),g_cur_func);
+                return imports[index].function;
+            }
+        }
         if(va>=soundMethodBase+0x1000&&va<soundMethodBase+0x3000&&!(va%16)){checkGuestProgress();soundToken=va;return soundDispatch;}
         if(va>=inputMethodBase+0x1000&&va<inputMethodBase+0x6000&&!(va%16)){checkGuestProgress();inputToken=va;return inputDispatch;}
         if(va>=ddrawMethodBase+0x1000&&va<ddrawMethodBase+0x3000&&!(va%16)){checkGuestProgress();ddrawToken=va;return ddrawDispatch;}

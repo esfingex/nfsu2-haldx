@@ -15,6 +15,8 @@ plataforma D3D9 → DXVK y el host SDL3.
 > cartucho compila como stub. QA manual general satisfactoria; quedan mejoras
 > opcionales de paridad visual, reflejos/garaje y plataformas.
 
+Video de demostración: <https://www.youtube.com/watch?v=lSNbAA0Vp5Q>
+
 ## Requisitos
 
 - Linux (el player usa SDL3 + DXVK Native; es Linux-first).

@@ -75,7 +75,8 @@ El script instala las dependencias del sistema según la distribución, compila
 e instala `haldx`, extrae DXVK Native en `work/dxvk-native`, ejecuta
 `scripts/lift_game.sh` (si falta `gen/`) y deja el juego instalado con
 `scripts/install.sh`. Ver el detalle y las opciones en el
-[`README.md`](../README.md#compilación-e-instalación-rápida).
+[`README.md`](../README.md#instalación-un-comando). `work/` y `gen/` son
+locales y regenerables; no se versionan.
 
 Para recompilar cambios de código o correr los gates con los artefactos ya
 preparados:

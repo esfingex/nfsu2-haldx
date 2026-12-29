@@ -20,65 +20,67 @@ Video de demostración: <https://www.youtube.com/watch?v=lSNbAA0Vp5Q>
 ## Requisitos
 
 - Linux (el player usa SDL3 + DXVK Native; es Linux-first).
-- Una copia legal del juego en una carpeta propia (no se incluye aquí).
-- Conexión a internet la primera vez si el script debe instalar paquetes o
-  clonar/levantar el juego.
-- Un tarball de DXVK Native (`dxvk-native-3.1.1-steamrt-sniper.tar.gz`); el
-  bootstrap lo extrae automáticamente en `work/dxvk-native`.
-- `libFLAC` y `libmpg123` con cabeceras (`flac`/`mpg123` en Arch,
-  `libflac-dev`/`libmpg123-dev` en Debian/Ubuntu, `flac-devel`/`mpg123-devel`
-  en Fedora/openSUSE, `flac-dev`/`mpg123-dev` en Alpine,
-  `libflac-devel`/`mpg123-devel` en Void) para música propia en FLAC integrada
-  a EA Trax y el fallback/aleatorio del reproductor independiente desde
-  `SDATA/sdat.viv`; el bootstrap los instala.
-- `haldx` como checkout vecino (`../haldx`); el bootstrap también lo compila e
-  instala. Si ya lo tenés instalado, podés usar `--skip-haldx --haldx-prefix`.
+- Una copia legal del juego en una carpeta con `SPEED2.EXE` (no se incluye).
+- `haldx` clonado al lado de este repo (`../haldx`).
+- El tarball de DXVK Native
+  (`dxvk-native-3.1.1-steamrt-sniper.tar.gz`).
+- Conexión a internet la primera vez (paquetes del sistema, `pcrecomp` y
+  DXVK Native).
 
-Los artefactos locales de ejecución no se distribuyen con el repositorio y
-quedan fuera de git.
-
-## Compilación e instalación rápida
-
-Con el repositorio `haldx` clonado al lado de `nfsu2-haldx`:
+## Instalación (un comando)
 
 ```bash
-cd /ruta/a/nfsu2-haldx
+# En una carpeta nueva con ambos repos lado a lado:
+git clone https://github.com/esfingex/haldx.git haldx
+git clone https://github.com/esfingex/nfsu2-haldx.git
+cd nfsu2-haldx
 ./scripts/bootstrap.sh \
   --game-root "/ruta/Need for Speed Underground 2" \
   --dxvk-tarball ~/Descargas/dxvk-native-3.1.1-steamrt-sniper.tar.gz
 ```
 
-El script:
+Ese comando instala las dependencias del sistema, compila e instala `haldx`
+en `../haldx-install`, extrae DXVK Native, levanta `SPEED2.EXE` si falta
+`gen/`, compila el cartucho/player y deja el juego instalado en
+`~/.local/share/nfsu2-haldx` (lanzador `bin/nfsu2-player` y entrada de
+escritorio). Agregá `--run` para abrirlo al terminar. Todas las opciones están
+en `./scripts/bootstrap.sh --help`.
 
-1. Detecta el sistema operativo/gestor de paquetes e instala las librerías de
-   compilación (clang, cmake, ninja, git, python3, zlib, SDL3, Vulkan loader,
-   etc.) y los módulos Python `capstone`/`pefile`.
-2. Compila e instala `haldx` (Release) en `../haldx-install`.
-3. Extrae DXVK Native en `work/dxvk-native`.
-4. Levanta `SPEED2.EXE` (si falta `gen/`) con `scripts/lift_game.sh`, compila el
-   cartucho/player y lo instala en `~/.local/share/nfsu2-haldx` como juego de
-   escritorio.
-
-Para lanzar el juego al terminar, agregá `--run`. Si solo querés recompilar
-cambios de código ya con todo instalado:
+Para recompilar cambios de código con todo ya instalado:
 
 ```bash
 ./scripts/bootstrap.sh --skip-deps --skip-haldx --skip-lift
 ```
 
-Opciones principales: `--prefix DIR` (instalación del juego), `--haldx-prefix
-DIR`, `--haldx-source DIR`, `--pcrecomp DIR`, `--jobs N`, `--force`
-(regenerar `gen/`), `--no-install`, `--skip-deps`, `--skip-haldx`,
-`--skip-lift`, `--run`. Ver `scripts/bootstrap.sh --help`. Si `haldx` no está
-instalado en `../haldx-install` (o en `--haldx-prefix`), los scripts
-(`bootstrap.sh`, `check.sh`, `install.sh`, `lift_game.sh`, `play.sh`) lo avisan
-y muestran el instalador: `../haldx/scripts/install.sh --prefix <prefijo>`.
+Si falta `haldx` instalado en `../haldx-install` (o `--haldx-prefix`), los
+scripts lo avisan y muestran cómo instalarlo:
+`../haldx/scripts/install.sh --prefix ../haldx-install`.
 
-> En distribuciones sin paquete SDL3 reciente (por ejemplo Debian/Ubuntu
-> antiguos) instalá SDL3 3.2+ y las herramientas de compilación manualmente y
-> ejecutá de nuevo el script con `--skip-deps`.
+> En distribuciones sin SDL3 de desarrollo reciente (por ejemplo
+> Debian/Ubuntu antiguos), instalá SDL3 3.2+ y las herramientas de compilación
+> a mano y volvé a correr el script con `--skip-deps`.
 
-### Pasos manuales equivalentes
+## Qué es `work/` (y por qué no está en GitHub)
+
+`work/`, `gen/` y `build/` son locales y están en `.gitignore`: contienen
+derivados de tu copia legal del juego (código liftado, ejecutable de análisis,
+capturas, logs) y artefactos de compilación que no deben publicarse. **No hace
+falta subirlos para compilar en otro equipo**: se regeneran al correr
+`./scripts/bootstrap.sh` con la copia del juego y el tarball de DXVK Native.
+
+| Ruta local | Cómo se genera | ¿Necesaria para compilar? |
+|---|---|---|
+| `work/dxvk-native/` | `scripts/prepare_dxvk.sh <tarball>` (lo llama el bootstrap) | Sí, desde tu tarball de DXVK Native |
+| `work/pcrecomp-upstream/`, `work/pcrecomp-patched/` | `scripts/lift_game.sh` clona upstream y aplica los parches de `../haldx/patches/pcrecomp` | Sí, automático |
+| `gen/` | `scripts/lift_game.sh` a partir de tu `SPEED2.EXE` | Sí, automático (requiere tu copia legal) |
+| `work/rust-target/release/libgraphics_cache.so` | opcional (crate externo + `patches/graphics_cache/`) | No: sin él se usa el fallback C++ (funciona, más lento) |
+| `work/catalog.json`, `work/forge/`, `work/funcional/`, `work/action.log`, capturas, `work/release/` | resultados de lift, tests, QA y publicación | No |
+
+En otro equipo alcanza con clonar `haldx` y `nfsu2-haldx`, tener tu copia legal
+del juego y el tarball de DXVK Native, y ejecutar `./scripts/bootstrap.sh` con
+`--game-root` y `--dxvk-tarball`.
+
+## Instalación manual (avanzada)
 
 ```bash
 # 1. Dependencias (ejemplo Arch/CachyOS; usá el gestor de tu distro)
@@ -211,7 +213,7 @@ runtime/            runtime invitado, GameProfile de NFSU2, registro y hooks
 linux/              player/glue SDL3, input_mapper y overrides de escritorio
 android/            fuentes Android aisladas (no se compilan en Linux)
 config/             configuración y parámetros locales
-work/               dependencias y artefactos locales (gitignored)
+work/               artefactos locales regenerables (DXVK, pcrecomp, logs; gitignored)
 docs/               arquitectura, contrato, roadmap y publicación
 scripts/            play.sh, check.sh, qa_static.sh, install.sh…
 tests/              tests CTest y escenarios funcionales

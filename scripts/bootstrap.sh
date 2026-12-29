@@ -282,9 +282,11 @@ if ! $skip_haldx; then
         --dxvk-include "$dxvk_include" --jobs "$jobs"
 fi
 [[ -f "$haldx_prefix/lib/libhaldx.so.0" || -f "$haldx_prefix/lib/libhaldx.so" ]] ||
-    die "no encuentro haldx instalado en '$haldx_prefix'; corré sin --skip-haldx o pasá --haldx-prefix"
+    die "no encuentro haldx instalado en '$haldx_prefix'
+       instalalo con: ../haldx/scripts/install.sh --prefix $haldx_prefix
+       (o corré sin --skip-haldx / pasá --haldx-prefix DIR)"
 [[ -x "$haldx_prefix/bin/haldx" ]] ||
-    die "no encuentro '$haldx_prefix/bin/haldx'; corré sin --skip-haldx o pasá --haldx-prefix"
+    die "no encuentro '$haldx_prefix/bin/haldx'; instalalo con ../haldx/scripts/install.sh --prefix $haldx_prefix (o corré sin --skip-haldx)"
 if [[ -f "$haldx_prefix/lib/libhaldx_d3d9.a" || -f "$haldx_prefix/lib/libhaldx_d3d9.so" ]]; then
     :
 else

@@ -13,10 +13,12 @@ if [[ -z $haldx_bin ]]; then
     if [[ -x "$haldx_prefix/bin/haldx" ]]; then
         haldx_bin="$haldx_prefix/bin/haldx"
     elif [[ -x "../haldx/build/release/bin/haldx" ]]; then
+        echo "play: warning: haldx is not installed at '$haldx_prefix'; using ../haldx/build/release/bin/haldx" >&2
+        echo "      install it with: ../haldx/scripts/install.sh --prefix $haldx_prefix" >&2
         haldx_bin="../haldx/build/release/bin/haldx"
     else
-        echo "play: haldx not found; install it with:" >&2
-        echo "      cmake --install ../haldx/build/release --prefix ../haldx-install" >&2
+        echo "play: haldx is not installed at '$haldx_prefix'; install it with:" >&2
+        echo "      ../haldx/scripts/install.sh --prefix $haldx_prefix" >&2
         exit 1
     fi
 fi

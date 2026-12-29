@@ -69,7 +69,10 @@ cambios de código ya con todo instalado:
 Opciones principales: `--prefix DIR` (instalación del juego), `--haldx-prefix
 DIR`, `--haldx-source DIR`, `--pcrecomp DIR`, `--jobs N`, `--force`
 (regenerar `gen/`), `--no-install`, `--skip-deps`, `--skip-haldx`,
-`--skip-lift`, `--run`. Ver `scripts/bootstrap.sh --help`.
+`--skip-lift`, `--run`. Ver `scripts/bootstrap.sh --help`. Si `haldx` no está
+instalado en `../haldx-install` (o en `--haldx-prefix`), los scripts
+(`bootstrap.sh`, `check.sh`, `install.sh`, `lift_game.sh`, `play.sh`) lo avisan
+y muestran el instalador: `../haldx/scripts/install.sh --prefix <prefijo>`.
 
 > En distribuciones sin paquete SDL3 reciente (por ejemplo Debian/Ubuntu
 > antiguos) instalá SDL3 3.2+ y las herramientas de compilación manualmente y
@@ -89,6 +92,8 @@ scripts/prepare_dxvk.sh ~/Descargas/dxvk-native-3.1.1-steamrt-sniper.tar.gz
 ../haldx/scripts/bootstrap.sh --skip-deps \
   --prefix ../haldx-install \
   --dxvk-include "$PWD/work/dxvk-native/usr/include/dxvk"
+# o, con haldx ya compilado:
+../haldx/scripts/install.sh --prefix ../haldx-install
 
 # 4. Levantar, compilar e instalar NFSU2
 scripts/lift_game.sh --game-root "/ruta/Need for Speed Underground 2" \

@@ -140,7 +140,7 @@ if [[ -z $haldx_lift_dir ]]; then
     elif [[ -d "$repo_root/../haldx/tools/lift" ]]; then
         haldx_lift_dir="$repo_root/../haldx/tools/lift"
     else
-        die "haldx lift tools not found (install haldx or set HALD_X_LIFT_DIR)"
+        die "haldx lift tools not found (install haldx with ../haldx/scripts/install.sh --prefix $haldx_prefix or set HALD_X_LIFT_DIR)"
     fi
 fi
 haldx_patches_dir="${HALD_X_PATCHES_DIR:-}"
@@ -150,7 +150,7 @@ if [[ -z $haldx_patches_dir ]]; then
     elif [[ -d "$repo_root/../haldx/patches/pcrecomp" ]]; then
         haldx_patches_dir="$repo_root/../haldx/patches/pcrecomp"
     else
-        die "haldx pcrecomp patches not found (install haldx or set HALD_X_PATCHES_DIR)"
+        die "haldx pcrecomp patches not found (install haldx with ../haldx/scripts/install.sh --prefix $haldx_prefix or set HALD_X_PATCHES_DIR)"
     fi
 fi
 if [[ -z $game_root && -f nfsu2-player.conf ]]; then
@@ -242,9 +242,9 @@ check_tools() {
         command -v pkg-config >/dev/null 2>&1 || die "pkg-config is required"
         pkg-config --exists sdl3 || die "SDL3 development package not found (pkg-config sdl3)"
         [[ -f "$haldx_prefix/lib/libhaldx.so.0" || -f "$haldx_prefix/lib/libhaldx.so" ]] ||
-            die "haldx not installed at '$haldx_prefix'; install haldx and pass --haldx-prefix DIR"
+            die "haldx not installed at '$haldx_prefix'; install it with ../haldx/scripts/install.sh --prefix $haldx_prefix (or pass --haldx-prefix DIR)"
         [[ -x "$haldx_prefix/bin/haldx" ]] ||
-            die "haldx executable not installed at '$haldx_prefix/bin/haldx'"
+            die "haldx executable not installed at '$haldx_prefix/bin/haldx'; install it with ../haldx/scripts/install.sh --prefix $haldx_prefix"
         [[ -f "$work_dir/dxvk-native/usr/lib/libdxvk_d3d9.so" ]] || {
             if [[ -n $dxvk_tarball ]]; then
                 [[ -f $dxvk_tarball ]] || die "DXVK tarball not found: $dxvk_tarball"

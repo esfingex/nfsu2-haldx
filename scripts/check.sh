@@ -5,10 +5,16 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.." || exit 1
 
+haldx_prefix="${HALD_X_PREFIX:-../haldx-install}"
+if [[ ! -f "$haldx_prefix/lib/cmake/haldx/haldxConfig.cmake" ]]; then
+    echo "check: haldx is not installed at '$haldx_prefix' (missing lib/cmake/haldx/haldxConfig.cmake)" >&2
+    echo "       install it first: ../haldx/scripts/install.sh --prefix $haldx_prefix" >&2
+    exit 1
+fi
+
 scripts/qa_static.sh
 scripts/lint.sh
 
-haldx_prefix="${HALD_X_PREFIX:-../haldx-install}"
 haldx_console="${HALD_X_CONSOLE:-}"
 if [[ -z $haldx_console ]]; then
     if [[ -x "$haldx_prefix/bin/haldx-console" ]]; then

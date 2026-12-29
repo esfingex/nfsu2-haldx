@@ -105,9 +105,11 @@ haldx_prefix="${HALD_X_PREFIX:-../haldx-install}"
 haldx_lib="$haldx_prefix/lib/libhaldx.so.0"
 haldx_bin="$haldx_prefix/bin/haldx"
 [[ -f $haldx_lib ]] || die "haldx port kit not found at $haldx_lib
-       install it first: cmake --install ../haldx/build/release --prefix $haldx_prefix"
+       install it first: ../haldx/scripts/install.sh --prefix $haldx_prefix
+       (or: cmake --install ../haldx/build/release --prefix $haldx_prefix)"
 [[ -x $haldx_bin ]] || die "haldx console executable not found at $haldx_bin
-       install it first: cmake --install ../haldx/build/release --prefix $haldx_prefix"
+       install it first: ../haldx/scripts/install.sh --prefix $haldx_prefix
+       (or: cmake --install ../haldx/build/release --prefix $haldx_prefix)"
 
 dxvk_root="${NFSU2_DXVK_ROOT:-work/dxvk-native}"
 dxvk_lib_dir="$dxvk_root/usr/lib"

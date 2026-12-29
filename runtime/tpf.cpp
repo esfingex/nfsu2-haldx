@@ -533,6 +533,16 @@ bool TpfArchive::hasHash(uint32_t hash) const {
     return by_hash_.find(hash) != by_hash_.end();
 }
 
+std::vector<uint32_t> TpfArchive::textureHashes() const {
+    std::vector<uint32_t> hashes;
+    hashes.reserve(entries_.size());
+    for (const auto& entry : entries_) {
+        if (entry.hash)
+            hashes.push_back(entry.hash);
+    }
+    return hashes;
+}
+
 bool TpfArchive::readEntry(const TpfEntry& entry, std::vector<uint8_t>& out,
                            std::string& error) const {
     FILE* file = std::fopen(path_.c_str(), "rb");

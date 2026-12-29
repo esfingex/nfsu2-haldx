@@ -581,13 +581,18 @@ void d3dDispatch(){
                         const double hashMs=double(modsNow.texture_hash_ns-perfLastMods.texture_hash_ns)/1e6;
                         const double tpfMs=double(modsNow.texture_decode_ns-perfLastMods.texture_decode_ns)/1e6;
                         const double cbMs=double(modsNow.texture_callback_ns-perfLastMods.texture_callback_ns)/1e6;
-                        runtimeTelemetryLog("spike max_ms=%.0f hash_ms=%.1f tpf_ms=%.1f cb_ms=%.1f dec=%llu hit=%llu ev=%llu cache_mb=%.1f file_kb=%.0f",
+                        const double readMs=double(fileNow.read_ns-perfLastFile.read_ns)/1e6;
+                        const double openMs=double(fileNow.open_ns-perfLastFile.open_ns)/1e6;
+                        runtimeTelemetryLog("spike max_ms=%.0f hash_ms=%.1f tpf_ms=%.1f cb_ms=%.1f dec=%llu hit=%llu ev=%llu cache_mb=%.1f file_kb=%.0f read_ms=%.0f open_ms=%.0f reads=%llu opens=%llu",
                             perfMaxMs,hashMs,tpfMs,cbMs,
                             (unsigned long long)(modsNow.texture_decodes-perfLastMods.texture_decodes),
                             (unsigned long long)(modsNow.cache_hits-perfLastMods.cache_hits),
                             (unsigned long long)(modsNow.cache_evictions-perfLastMods.cache_evictions),
                             double(modsNow.cache_bytes)/(1024.0*1024.0),
-                            double(fileNow.bytes-perfLastFile.bytes)/1024.0);
+                            double(fileNow.bytes-perfLastFile.bytes)/1024.0,
+                            readMs,openMs,
+                            (unsigned long long)(fileNow.reads-perfLastFile.reads),
+                            (unsigned long long)(fileNow.opens-perfLastFile.opens));
                     }
                     perfLastMods=modsNow;
                     perfLastFile=fileNow;

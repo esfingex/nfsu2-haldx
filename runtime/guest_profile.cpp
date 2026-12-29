@@ -119,6 +119,18 @@ bool skipFile(void*, const std::string& requested_lower) {
 
 std::atomic<uint64_t> g_file_read_bytes{0};
 std::atomic<uint64_t> g_file_read_count{0};
+std::atomic<uint64_t> g_file_opens{0};
+std::atomic<uint64_t> g_file_read_ns{0};
+std::atomic<uint64_t> g_file_open_ns{0};
+
+void observeFileIo(void*, int op, const std::string&, uint64_t, uint64_t ns) {
+    if (op == 0) {
+        g_file_opens.fetch_add(1, std::memory_order_relaxed);
+        g_file_open_ns.fetch_add(ns, std::memory_order_relaxed);
+    } else if (op == 1) {
+        g_file_read_ns.fetch_add(ns, std::memory_order_relaxed);
+    }
+}
 
 void observeFileRead(void*, uint32_t handle, const std::string& probe_path, uint64_t offset,
                      size_t count) {
@@ -168,7 +180,10 @@ void tuneWorkerThread(void*, bool timer) {
 
 NfsFileReadStats nfsFileReadStats() {
     return {g_file_read_bytes.load(std::memory_order_relaxed),
-            g_file_read_count.load(std::memory_order_relaxed)};
+            g_file_read_count.load(std::memory_order_relaxed),
+            g_file_opens.load(std::memory_order_relaxed),
+            g_file_read_ns.load(std::memory_order_relaxed),
+            g_file_open_ns.load(std::memory_order_relaxed)};
 }
 
 void configureNfsu2GameProfile(const std::string& host_game_root) {
@@ -194,6 +209,7 @@ void configureNfsu2GameProfile(const std::string& host_game_root) {
     profile.is_expected_missing_path = isExpectedMissingPath;
     profile.skip_file = skipFile;
     profile.observe_file_read = observeFileRead;
+    profile.observe_file_io = observeFileIo;
     profile.clamp_registry_write = clampRegistryWrite;
     profile.persist_registry = persistRegistry;
     profile.tune_worker_thread = tuneWorkerThread;

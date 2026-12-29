@@ -48,6 +48,7 @@ public:
         return entries_.size();
     }
     bool hasHash(uint32_t hash) const;
+    std::vector<uint32_t> textureHashes() const;
     bool loadHash(uint32_t hash, std::vector<uint8_t>& out, std::string& error) const;
     bool decodeBgra(uint32_t hash, std::vector<uint8_t>& bgra, uint32_t& width, uint32_t& height,
                     std::string& error) const;

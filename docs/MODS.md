@@ -77,11 +77,14 @@ mipmaps generados. No hace falta TexMod, ReShade ni DLLs ASI de Windows; el
 juego original y sus archivos no se modifican.
 
 Las texturas decodificadas se guardan en una caché LRU por memoria
-(`NFSU2_TEXTURE_CACHE_MB`, default 256 MiB) para no volver a descifrar e
-inflar el TPF en cada cambio de pantalla. Si una carga tarda, la telemetría
-emite una línea `spike max_ms=... hash_ms=... tpf_ms=... cb_ms=... dec=...
-hit=... ev=... cache_mb=... file_kb=...` que separa hash/callback TPF,
-decodificación y bytes leídos de archivos del juego.
+(`NFSU2_TEXTURE_CACHE_MB`; por defecto ~RAM/16, acotado a 256 MiB–2 GiB, aquí
+2 GiB) y se pre-decodifican en segundo plano al arrancar con hilos worker
+(`NFSU2_TPF_PREFETCH=0` lo desactiva, `NFSU2_TPF_PREFETCH_THREADS=N` fija los
+hilos) para no volver a descifrar e inflar el TPF en cada cambio de pantalla.
+Si una carga tarda, la telemetría emite una línea `spike max_ms=... hash_ms=...
+tpf_ms=... cb_ms=... dec=... hit=... ev=... cache_mb=... file_kb=...
+read_ms=... open_ms=... reads=... opens=...` que separa hash/callback TPF,
+decodificación y tiempo/bytes de archivos HLE del juego.
 
 `exclude_texture` y `hide_texture` permiten afinar un paquete sin editarlo.
 Por ejemplo, para usar Redux HD pero conservar una textura puntual del juego:

@@ -11,5 +11,8 @@ void configureNfsu2GameProfile(const std::string& host_game_root);
 struct NfsFileReadStats {
     uint64_t bytes = 0;
     uint64_t reads = 0;
+    uint64_t opens = 0;
+    uint64_t read_ns = 0;
+    uint64_t open_ns = 0;
 };
 NfsFileReadStats nfsFileReadStats();

@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <unistd.h>
 #include <cctype>
 #include <cerrno>
 #include <chrono>
@@ -19,6 +20,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -90,7 +92,7 @@ struct ModState {
     std::unordered_map<uint32_t, std::unique_ptr<CachedTexture>> cache;
     std::list<uint32_t> cache_lru;
     uint64_t cache_bytes = 0;
-    uint64_t cache_budget_bytes = 256ULL * 1024ULL * 1024ULL;
+    uint64_t cache_budget_bytes = 512ULL * 1024ULL * 1024ULL;
     uint64_t perf_texture_callbacks = 0;
     uint64_t perf_texture_callback_ns = 0;
     uint64_t perf_texture_hash_ns = 0;
@@ -99,6 +101,10 @@ struct ModState {
     uint64_t perf_cache_hits = 0;
     uint64_t perf_cache_misses = 0;
     uint64_t perf_cache_evictions = 0;
+    std::vector<std::pair<size_t, uint32_t>> prefetch_jobs;
+    std::vector<std::thread> prefetch_threads;
+    std::atomic<size_t> prefetch_next{0};
+    std::atomic<bool> prefetch_stop{false};
 #endif
     std::atomic<bool> has_texture_mods{false};
     std::mutex mutex;
@@ -240,7 +246,21 @@ uint64_t textureCacheBudgetBytes() {
         if (errno == 0 && end != env && *end == '\0' && mb >= 1 && mb <= 8192)
             return static_cast<uint64_t>(mb) * 1024ULL * 1024ULL;
     }
-    return 256ULL * 1024ULL * 1024ULL;
+    unsigned long long ram_mb = 0;
+#if defined(_SC_PHYS_PAGES) && defined(_SC_PAGESIZE)
+    const long pages = sysconf(_SC_PHYS_PAGES);
+    const long page_size = sysconf(_SC_PAGESIZE);
+    if (pages > 0 && page_size > 0)
+        ram_mb = static_cast<unsigned long long>(pages) *
+                 static_cast<unsigned long long>(page_size) / (1024ULL * 1024ULL);
+#endif
+    // Budget proportional to RAM, clamped to a safe desktop range.
+    unsigned long long budget_mb = ram_mb / 16ULL;
+    if (budget_mb < 256)
+        budget_mb = 256;
+    if (budget_mb > 2048)
+        budget_mb = 2048;
+    return budget_mb * 1024ULL * 1024ULL;
 }
 
 uint64_t cachedTextureBytes(const CachedTexture& entry) {
@@ -296,6 +316,91 @@ CachedTexture* insertCachedTexture(ModState& state, uint32_t hash,
 void touchCachedTexture(ModState& state, CachedTexture& entry) {
     state.cache_lru.splice(state.cache_lru.begin(), state.cache_lru, entry.lru);
     entry.lru = state.cache_lru.begin();
+}
+
+void prefetchWorker(ModState* state) {
+    for (;;) {
+        if (state->prefetch_stop.load(std::memory_order_relaxed))
+            break;
+        const size_t index = state->prefetch_next.fetch_add(1, std::memory_order_relaxed);
+        if (index >= state->prefetch_jobs.size())
+            break;
+        const auto job = state->prefetch_jobs[index];
+        if (job.first >= state->mods.size())
+            continue;
+        const ModEntry& mod = state->mods[job.first];
+        if (!mod.has_archive || mod.excluded_textures.count(job.second) != 0 ||
+            mod.hidden_textures.count(job.second) != 0)
+            continue;
+        TpfTextureData data;
+        std::string error;
+        if (!mod.archive.decodeTexture(job.second, data, error))
+            continue;
+        if (state->prefetch_stop.load(std::memory_order_relaxed))
+            break;
+        std::lock_guard<std::mutex> lock(state->mutex);
+        if (state->prefetch_stop.load(std::memory_order_relaxed))
+            break;
+        if (state->cache.find(job.second) != state->cache.end())
+            continue;
+        insertCachedTexture(*state, job.second, makeCachedTexture(std::move(data), job.second));
+    }
+}
+
+void startTexturePrefetch(ModState& state) {
+    if (const char* env = std::getenv("NFSU2_TPF_PREFETCH"); env && *env) {
+        const std::string value = lowerCopy(trim(env));
+        if (value == "0" || value == "false" || value == "off" || value == "no")
+            return;
+    }
+    if (state.cache_budget_bytes < 512ULL * 1024ULL * 1024ULL)
+        return;
+    state.prefetch_jobs.clear();
+    for (size_t i = 0; i < state.mods.size(); ++i) {
+        const ModEntry& mod = state.mods[i];
+        if (!mod.has_archive)
+            continue;
+        for (const uint32_t hash : mod.archive.textureHashes()) {
+            if (mod.excluded_textures.count(hash) != 0 || mod.hidden_textures.count(hash) != 0)
+                continue;
+            state.prefetch_jobs.emplace_back(i, hash);
+        }
+    }
+    if (state.prefetch_jobs.empty())
+        return;
+    unsigned threads = std::thread::hardware_concurrency();
+    if (threads == 0)
+        threads = 1;
+    if (const char* env = std::getenv("NFSU2_TPF_PREFETCH_THREADS"); env && *env) {
+        const int parsed = std::atoi(env);
+        if (parsed >= 1 && parsed <= 8)
+            threads = static_cast<unsigned>(parsed);
+    } else {
+        threads = std::max(1u, std::min(4u, threads / 8u > 0 ? threads / 8u : 1u));
+    }
+    state.prefetch_next.store(0);
+    state.prefetch_stop.store(false);
+    const size_t jobs = state.prefetch_jobs.size();
+    for (unsigned i = 0; i < threads; ++i)
+        state.prefetch_threads.emplace_back(prefetchWorker, &state);
+    NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "NFSU2-Mods",
+                    "texture prefetch: %zu TPF entries with %u worker(s)", jobs, threads);
+}
+
+void stopTexturePrefetch(ModState& state) {
+    state.prefetch_stop.store(true);
+    std::vector<std::thread> threads;
+    {
+        std::lock_guard<std::mutex> lock(state.mutex);
+        threads.swap(state.prefetch_threads);
+    }
+    for (auto& thread : threads) {
+        if (thread.joinable())
+            thread.join();
+    }
+    std::lock_guard<std::mutex> lock(state.mutex);
+    state.prefetch_jobs.clear();
+    state.prefetch_next.store(0);
 }
 
 struct TextureCallbackTimer {
@@ -745,6 +850,7 @@ void modsInit(const std::string& game_root) {
                         g_state.mods.size(), g_state.overlay.size());
 #ifdef NFS_D3D9_BACKEND
     setD3D9TextureOverride(&g_state, textureOverrideCallback);
+    startTexturePrefetch(g_state);
 #endif
     const ModEntry* music = nullptr;
     for (const auto& mod : g_state.mods)
@@ -792,6 +898,7 @@ void modsTick(uint32_t flow) {
 
 void modsShutdown() {
 #ifdef NFS_D3D9_BACKEND
+    stopTexturePrefetch(g_state);
     setD3D9TextureOverride(nullptr, nullptr);
     setD3D9PostFx(nullptr);
 #endif

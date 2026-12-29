@@ -58,9 +58,10 @@ void nfs_ea_trax_set_original_muted(int muted) {
     g_muted = muted != 0;
 }
 void nfs_ea_trax_shutdown(void) {}
-int nfs_ea_trax_start(const char* directory, int fallback_original) {
+int nfs_ea_trax_start(const char* directory, int fallback_original, const char* game_root) {
     (void)directory;
     (void)fallback_original;
+    (void)game_root;
     return 0;
 }
 int nfs_ea_trax_fill_side(int side, uint32_t frames, float* out, uint32_t mixer_rate, int paused,

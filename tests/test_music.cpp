@@ -505,7 +505,7 @@ int main() {
 
     // Native EA Trax path: FLAC PCM goes through the game's stream reader for
     // mapped tracks; missing tracks keep the original output or silence.
-    if (nfs_ea_trax_start(mappedDir.string().c_str(), 1) != 1 ||
+    if (nfs_ea_trax_start(mappedDir.string().c_str(), 1, nullptr) != 1 ||
         !nfs_ea_trax_active()) {
         std::filesystem::remove_all(root, ec);
         return 40;
@@ -596,7 +596,7 @@ int main() {
         return 48;
     }
     // fallback_original=0: missing catalog tracks are silent.
-    if (nfs_ea_trax_start(mappedDir.string().c_str(), 0) != 1) {
+    if (nfs_ea_trax_start(mappedDir.string().c_str(), 0, nullptr) != 1) {
         std::filesystem::remove_all(root, ec);
         return 49;
     }

@@ -61,10 +61,13 @@ Con `map = 1` (valor por defecto del mod de música):
    de ambas playlists en el reproductor independiente; el modo nativo solo
    reemplaza temas del catálogo.
 5. Si falta el FLAC de alguna de las 27 pistas y `fallback_original = 1`
-   (default): en modo nativo se deja pasar el audio original del propio stream
-   del juego; en modo independiente el mod decodifica ese tema desde
-   `SDATA/sdat.viv` (EALayer3 v1a con `libmpg123`). La calidad es la del audio
-   original del juego, aunque no se necesite ese archivo FLAC.
+   (default): tanto en modo nativo como independiente el mod decodifica ese
+   tema en un hilo worker desde `SDATA/sdat.viv` (EALayer3 v1a con
+   `libmpg123`) y lo inyecta en el stream; así el lector EALayer3 liftado del
+   juego no consume CPU durante la reproducción. Si la decodificación host
+   falla, el modo nativo deja pasar el audio original del stream como último
+   recurso. La calidad es la del audio original del juego, aunque no se
+   necesite ese archivo FLAC.
 6. Con `random = 1`, se ignora la división FE/IG y se escoge un tema al azar
    del conjunto completo (FLAC + fallback original) en ciclos sin repetir,
    mezclando de nuevo al completar cada vuelta. Usa el reproductor

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "ea_trax_music.h"
 
+#include "ea_music.h"
 #include "flac_decoder.h"
 #include "runtime_log.h"
 #include "soundtrack_catalog.h"
@@ -32,6 +33,7 @@ struct EaTraxState {
     bool stop = false;
     bool fallbackOriginal = true;
     bool muteOriginal = false;
+    std::string gameRoot;
     std::array<std::string, kSongCount> paths;
     std::array<bool, kSongCount> hasFlac{};
     int currentTrack = -1;
@@ -65,6 +67,8 @@ void workerLoop() {
         const uint32_t generation = g_state.requestGeneration;
         const int index = g_state.requestTrack;
         std::string path;
+        const std::string gameRoot = g_state.gameRoot;
+        const bool fallbackOriginal = g_state.fallbackOriginal;
         if (index >= 0 && size_t(index) < kSongCount && g_state.hasFlac[size_t(index)])
             path = g_state.paths[size_t(index)];
         lock.unlock();
@@ -76,6 +80,13 @@ void workerLoop() {
             if (!ok)
                 NFS_RUNTIME_LOG(ANDROID_LOG_WARN, "NFSU2-Music",
                                 "native EA Trax cannot decode '%s': %s", path.c_str(),
+                                error.c_str());
+        } else if (fallbackOriginal && !gameRoot.empty() && index >= 0 &&
+                   size_t(index) < kSongCount) {
+            ok = decodeOriginalSoundtrack(gameRoot, index, decoded, error);
+            if (!ok)
+                NFS_RUNTIME_LOG(ANDROID_LOG_WARN, "NFSU2-Music",
+                                "native EA Trax original fallback #%d failed: %s", index,
                                 error.c_str());
         }
         lock.lock();
@@ -99,7 +110,8 @@ void workerLoop() {
 
 } // namespace
 
-extern "C" int nfs_ea_trax_start(const char* directory, int fallback_original) {
+extern "C" int nfs_ea_trax_start(const char* directory, int fallback_original,
+                                 const char* game_root) {
     nfs_ea_trax_shutdown();
     if (directory == nullptr || *directory == '\0')
         return 0;
@@ -147,6 +159,7 @@ extern "C" int nfs_ea_trax_start(const char* directory, int fallback_original) {
     g_state.paths = std::move(mapped);
     g_state.hasFlac = has;
     g_state.fallbackOriginal = fallback_original != 0;
+    g_state.gameRoot = game_root != nullptr ? game_root : "";
     g_state.muteOriginal = false;
     g_state.currentTrack = -1;
     g_state.state = DecodeState::None;
@@ -192,6 +205,7 @@ extern "C" void nfs_ea_trax_shutdown() {
     g_state.paths = {};
     g_state.currentTrack = -1;
     g_state.muteOriginal = false;
+    g_state.gameRoot.clear();
     ++g_state.generation;
 }
 
@@ -212,6 +226,18 @@ extern "C" void nfs_ea_trax_on_song_start(uint32_t index) {
         g_state.cv.notify_all();
         NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "NFSU2-Music", "native EA Trax song #%d -> %s",
                         g_state.currentTrack, g_state.paths[size_t(g_state.currentTrack)].c_str());
+    } else if (g_state.currentTrack >= 0 && g_state.fallbackOriginal &&
+               !g_state.gameRoot.empty()) {
+        // Decode the original track on the host worker instead of letting the
+        // lifted EALayer3 reader run heavy guest code during gameplay.
+        g_state.state = DecodeState::Decoding;
+        g_state.requestTrack = g_state.currentTrack;
+        g_state.requestGeneration = g_state.generation;
+        ++g_state.requestSerial;
+        g_state.cv.notify_all();
+        NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "NFSU2-Music",
+                        "native EA Trax song #%d -> original fallback (host decode)",
+                        g_state.currentTrack);
     } else {
         NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "NFSU2-Music", "native EA Trax song #%d -> %s",
                         g_state.currentTrack,
@@ -237,9 +263,13 @@ extern "C" int nfs_ea_trax_fill_side(int side, uint32_t frames, float* out, uint
     std::lock_guard<std::mutex> lock(g_state.mutex);
     if (!g_state.active)
         return 0;
-    const bool hasCurrent = g_state.currentTrack >= 0 &&
-                            size_t(g_state.currentTrack) < kSongCount &&
-                            g_state.hasFlac[size_t(g_state.currentTrack)];
+    const bool trackIndexValid = g_state.currentTrack >= 0 &&
+                                 size_t(g_state.currentTrack) < kSongCount;
+    const bool fallbackHost =
+        g_state.fallbackOriginal && !g_state.gameRoot.empty() && trackIndexValid;
+    const bool hasCurrent =
+        trackIndexValid &&
+        (g_state.hasFlac[size_t(g_state.currentTrack)] || fallbackHost);
     if (!hasCurrent) {
         if (g_state.fallbackOriginal)
             return 0;

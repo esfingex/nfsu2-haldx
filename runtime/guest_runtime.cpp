@@ -1334,6 +1334,16 @@ void testGeneratedCallbacks(){
 }
 } // namespace
 
+extern "C" void nfs_fast_enter_critical(uint32_t address) {
+    enterCriticalAddress(address);
+}
+extern "C" void nfs_fast_leave_critical(uint32_t address) {
+    leaveCriticalAddress(address);
+}
+extern "C" uint32_t nfs_fast_get_current_thread_id() {
+    return guestThreadId;
+}
+
 #include "audio_bus.h"
 
 namespace nfsu2 {

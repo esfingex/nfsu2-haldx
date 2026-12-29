@@ -10,7 +10,7 @@
 extern "C" {
 #endif
 
-int nfs_ea_trax_start(const char* directory, int fallback_original);
+int nfs_ea_trax_start(const char* directory, int fallback_original, const char* game_root);
 void nfs_ea_trax_shutdown(void);
 void nfs_ea_trax_on_song_start(uint32_t index);
 void nfs_ea_trax_on_song_stop(void);

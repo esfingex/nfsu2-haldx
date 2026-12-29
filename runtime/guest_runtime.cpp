@@ -550,6 +550,7 @@ void d3dDispatch(){
                 if(frameMs>33.4)++perfSlow33;
                 const double elapsedMs=std::chrono::duration<double,std::milli>(nowFrame-perfWindowStart).count();
                 if(elapsedMs>=3000.0){
+                    const double avgFrameMs=elapsedMs/perfFrames;
                     const double fps=perfFrames*1000.0/elapsedMs;
                     const double bridgeMs=std::chrono::duration<double,std::milli>(bridgeTime-perfLastBridge).count()/perfFrames;
                     const double presentMs=std::chrono::duration<double,std::milli>(presentTime-perfLastPresent).count()/perfFrames;
@@ -562,14 +563,16 @@ void d3dDispatch(){
                     const haldx::port::SdlAudioStats audioStats=haldx::port::sdlAudioStats();
                     const double audioMs=double(audioStats.render_ns-perfLastAudio.render_ns)/1e6/perfFrames;
                     const double audioCalls=double(audioStats.callbacks-perfLastAudio.callbacks)/perfFrames;
+                    const nfs_perf::ThreadPolicy tunePolicy=nfs_perf::autotuneStep(avgFrameMs,cpuMs);
+                    const int tuneRunning=nfs_perf::autotuneRunning()?1:0;
                     uint32_t flow=0,gm=0,rt=0;
                     if(memory&&memory->readable(0x008654A4u,4))flow=read32(0x008654A4u);
                     if(memory&&memory->readable(0x00850078u,4))gm=read32(0x00850078u);
                     if(memory&&memory->readable(0x0089E7B0u,4))rt=read32(0x0089E7B0u);
-                    runtimeTelemetryLog("perf fps=%.1f frames=%u avg_ms=%.2f cpu_ms=%.2f max_ms=%.2f slow16=%u slow33=%u render=%ux%u display=%ux%u d3d_ms=%.2f present_ms=%.2f calls=%.0f thunk_ms=%.2f thunk_calls=%.0f audio_ms=%.2f audio_calls=%.1f flow=%u gm=%u rt=%u overlay=%d",
-                        fps,perfFrames,elapsedMs/perfFrames,cpuMs,perfMaxMs,perfSlow16,perfSlow33,
+                    runtimeTelemetryLog("perf fps=%.1f frames=%u avg_ms=%.2f cpu_ms=%.2f max_ms=%.2f slow16=%u slow33=%u render=%ux%u display=%ux%u d3d_ms=%.2f present_ms=%.2f calls=%.0f thunk_ms=%.2f thunk_calls=%.0f audio_ms=%.2f audio_calls=%.1f flow=%u gm=%u rt=%u overlay=%d policy=%s tune=%d",
+                        fps,perfFrames,avgFrameMs,cpuMs,perfMaxMs,perfSlow16,perfSlow33,
                         renderWidth.load(),renderHeight.load(),displayWidth.load(),displayHeight.load(),
-                        bridgeMs,presentMs,callsPerFrame,thunkMs,thunkCallsPerFrame,audioMs,audioCalls,flow,gm,rt,guestOverlayKind.load(std::memory_order_relaxed));
+                        bridgeMs,presentMs,callsPerFrame,thunkMs,thunkCallsPerFrame,audioMs,audioCalls,flow,gm,rt,guestOverlayKind.load(std::memory_order_relaxed),nfs_perf::threadPolicyName(tunePolicy),tuneRunning);
                     perfWindowStart=nowFrame;perfFrames=0;perfSlow16=0;perfSlow33=0;perfMaxMs=0;
                     perfLastBridge=bridgeTime;perfLastPresent=presentTime;perfLastCalls=bridgeCalls;
                     perfLastCpuNs=perfCpuNs;perfLastThunkNs=thunkNs;perfLastThunkCalls=thunkCallsNow;
@@ -1406,6 +1409,12 @@ std::string connectGuestRuntime(const char* executable) {
     std::unique_lock<MachineMutex> guard(machine);machineLease=&guard;
     if (memory) return "Guest runtime already initialized";
     initRuntimeDiagnostics();
+    nfs_perf::initTopology();
+    nfs_perf::tuneThread(nfs_perf::ThreadRole::RENDER_MAIN, "NFSU2-Guest");
+    nfs_perf::autotuneStart(false);
+    NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "NFSU2", "Hardware: %s (%s)",
+                    nfs_perf::getHardwareSummary().c_str(),
+                    nfs_perf::getHardwareFingerprint().c_str());
     State original; original.save();
     try {
         stopRequested=false;

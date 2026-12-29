@@ -202,8 +202,11 @@ datos fuera de la máquina. Las líneas `perf` incluyen `fps`, `avg_ms`,
 `cpu_ms`, `d3d_ms`, `present_ms`, `calls`, `thunk_ms`, `thunk_calls`,
 `audio_ms`, `audio_calls`, `policy` y `tune`, útiles para diagnosticar
 rendimiento. Cuando una ventana supera 200 ms aparece además una línea `spike`
-con tiempos de hash/decodificación TPF, caché de texturas y bytes leídos. Para
-un desglose de métodos D3D9, activar `NFSU2_PROFILE_BRIDGE=1`.
+con tiempos de hash/decodificación TPF, caché de texturas, bytes/tiempos de
+I/O HLE y una línea `guest_prof` con las funciones liftadas más muestreadas
+durante el pico (perfilador por `g_cur_func` activo con telemetría;
+`NFSU2_PROFILE_INTERVAL_US` ajusta el intervalo). Para un desglose de métodos
+D3D9, activar `NFSU2_PROFILE_BRIDGE=1`.
 
 ## Estructura
 

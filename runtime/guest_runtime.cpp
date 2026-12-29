@@ -104,6 +104,95 @@ inline void runtimeTelemetryLog(const char* format,...){
     haldx_diag_emit(HALDX_LOG_INFO,"telemetry",buffer);
 }
 
+extern "C" uint32_t g_cur_func;
+// Lightweight sampling profiler for the guest thread. It records g_cur_func
+// every ~1 ms in a ring so a long load frame can report its hottest lifted
+// functions without instrumentation overhead on the hot path.
+struct GuestProfileSample {
+    uint64_t ts_ns = 0;
+    uint32_t func = 0;
+};
+constexpr size_t kGuestProfileSamples = 1u << 16;
+std::array<GuestProfileSample, kGuestProfileSamples> g_guest_profile_ring{};
+std::mutex g_guest_profile_mutex;
+uint64_t g_guest_profile_total = 0;
+std::atomic<bool> g_guest_profile_started{false};
+
+uint64_t guestProfileNowNs(){
+    return uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count());
+}
+
+inline bool guestProfilerRequested(){
+    if(const char* env=std::getenv("NFSU2_PROFILE_GUEST");env&&*env){
+        std::string value(env);
+        std::transform(value.begin(),value.end(),value.begin(),[](unsigned char c){return static_cast<char>(std::tolower(c));});
+        if(value=="0"||value=="false"||value=="off"||value=="no")return false;
+        if(value=="1"||value=="true"||value=="on"||value=="yes")return true;
+    }
+    return runtimeTelemetryRequested();
+}
+
+inline uint64_t guestProfilerIntervalNs(){
+    if(const char* env=std::getenv("NFSU2_PROFILE_INTERVAL_US");env&&*env){
+        const long long us=std::atoll(env);
+        if(us>=100&&us<=100000)return uint64_t(us)*1000ull;
+    }
+    return 1000ull*1000ull;
+}
+
+inline void startGuestProfiler(){
+    if(!guestProfilerRequested())return;
+    bool expected=false;
+    if(!g_guest_profile_started.compare_exchange_strong(expected,true))return;
+    const uint64_t intervalNs=guestProfilerIntervalNs();
+    std::thread([intervalNs]{
+        const auto interval=std::chrono::nanoseconds(intervalNs);
+        for(;;){
+            std::this_thread::sleep_for(interval);
+            uint32_t func=__atomic_load_n(&g_cur_func,__ATOMIC_RELAXED);
+            if(!func)continue;
+            const uint64_t now=guestProfileNowNs();
+            std::lock_guard<std::mutex> lock(g_guest_profile_mutex);
+            g_guest_profile_ring[g_guest_profile_total%kGuestProfileSamples]={now,func};
+            ++g_guest_profile_total;
+        }
+    }).detach();
+}
+
+void logGuestProfile(uint64_t startNs,uint64_t endNs,double maxMs){
+    if(!runtimeTelemetryActive()||!startNs||!endNs||endNs<startNs)return;
+    std::map<uint32_t,uint64_t> counts;
+    uint64_t total=0;
+    {
+        std::lock_guard<std::mutex> lock(g_guest_profile_mutex);
+        total=g_guest_profile_total;
+        const uint64_t available=total<kGuestProfileSamples?total:kGuestProfileSamples;
+        for(uint64_t i=total-available;i<total;++i){
+            const GuestProfileSample& sample=g_guest_profile_ring[i%kGuestProfileSamples];
+            if(sample.ts_ns<startNs||sample.ts_ns>endNs||!sample.func)continue;
+            ++counts[sample.func];
+        }
+    }
+    if(counts.empty())return;
+    std::vector<std::pair<uint64_t,uint32_t>> ranked;
+    ranked.reserve(counts.size());
+    for(const auto& item:counts)ranked.push_back({item.second,item.first});
+    std::sort(ranked.begin(),ranked.end(),[](const auto& a,const auto& b){
+        if(a.first!=b.first)return a.first>b.first;
+        return a.second<b.second;
+    });
+    uint64_t sampled=0;
+    for(const auto& item:ranked)sampled+=item.first;
+    auto get=[&](size_t i)->uint64_t{return i<ranked.size()?ranked[i].first:0;};
+    auto func=[&](size_t i)->uint32_t{return i<ranked.size()?ranked[i].second:0;};
+    runtimeTelemetryLog("guest_prof ms=%.0f samples=%llu top=%08x:%llu,%08x:%llu,%08x:%llu,%08x:%llu,%08x:%llu",
+        maxMs,(unsigned long long)sampled,
+        func(0),(unsigned long long)get(0),func(1),(unsigned long long)get(1),
+        func(2),(unsigned long long)get(2),func(3),(unsigned long long)get(3),
+        func(4),(unsigned long long)get(4));
+}
+
 extern "C" {
 #include "recomp_types.h"
 #include "pe_format.h"
@@ -539,6 +628,7 @@ void d3dDispatch(){
                 static haldx::port::SdlAudioStats perfLastAudio{};
                 static nfsu2::ModPerfStats perfLastMods{};
                 static NfsFileReadStats perfLastFile{};
+                static uint64_t perfSpikeStartNs=0,perfSpikeEndNs=0;
                 struct timespec perfTs{};
                 clock_gettime(CLOCK_THREAD_CPUTIME_ID,&perfTs);
                 const uint64_t perfCpuNs=uint64_t(perfTs.tv_sec)*1000000000ull+uint64_t(perfTs.tv_nsec);
@@ -547,7 +637,14 @@ void d3dDispatch(){
                 const double frameMs=std::chrono::duration<double,std::milli>(nowFrame-perfLastFrame).count();
                 perfLastFrame=nowFrame;
                 ++perfFrames;
-                if(frameMs>perfMaxMs)perfMaxMs=frameMs;
+                if(frameMs>perfMaxMs){
+                    perfMaxMs=frameMs;
+                    if(frameMs>=200.0){
+                        const uint64_t endNs=uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(nowFrame.time_since_epoch()).count());
+                        perfSpikeEndNs=endNs;
+                        perfSpikeStartNs=endNs-uint64_t(frameMs*1000000.0);
+                    }
+                }
                 if(frameMs>16.7)++perfSlow16;
                 if(frameMs>33.4)++perfSlow33;
                 const double elapsedMs=std::chrono::duration<double,std::milli>(nowFrame-perfWindowStart).count();
@@ -593,7 +690,9 @@ void d3dDispatch(){
                             readMs,openMs,
                             (unsigned long long)(fileNow.reads-perfLastFile.reads),
                             (unsigned long long)(fileNow.opens-perfLastFile.opens));
+                        logGuestProfile(perfSpikeStartNs,perfSpikeEndNs,perfMaxMs);
                     }
+                    perfSpikeStartNs=0;perfSpikeEndNs=0;
                     perfLastMods=modsNow;
                     perfLastFile=fileNow;
                     perfWindowStart=nowFrame;perfFrames=0;perfSlow16=0;perfSlow33=0;perfMaxMs=0;
@@ -1432,6 +1531,7 @@ std::string connectGuestRuntime(const char* executable) {
     std::unique_lock<MachineMutex> guard(machine);machineLease=&guard;
     if (memory) return "Guest runtime already initialized";
     initRuntimeDiagnostics();
+    startGuestProfiler();
     nfs_perf::initTopology();
     nfs_perf::tuneThread(nfs_perf::ThreadRole::RENDER_MAIN, "NFSU2-Guest");
     nfs_perf::autotuneStart(false);

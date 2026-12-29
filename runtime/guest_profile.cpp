@@ -5,6 +5,7 @@
 #include "performance_tuner.h"
 #include "runtime_log.h"
 
+#include <atomic>
 #include <cctype>
 #include <cstdint>
 #include <cstdlib>
@@ -116,8 +117,13 @@ bool skipFile(void*, const std::string& requested_lower) {
            requested_lower.compare(requested_lower.size() - 4, 4, ".vp6") == 0;
 }
 
+std::atomic<uint64_t> g_file_read_bytes{0};
+std::atomic<uint64_t> g_file_read_count{0};
+
 void observeFileRead(void*, uint32_t handle, const std::string& probe_path, uint64_t offset,
                      size_t count) {
+    g_file_read_bytes.fetch_add(count, std::memory_order_relaxed);
+    g_file_read_count.fetch_add(1, std::memory_order_relaxed);
     static const bool enabled = std::getenv("NFSU2_MOVIE_TRACE") != nullptr;
     if (!enabled || lowerCopy(probe_path).find(".vp6") == std::string::npos) {
         return;
@@ -159,6 +165,11 @@ void tuneWorkerThread(void*, bool timer) {
 }
 
 } // namespace
+
+NfsFileReadStats nfsFileReadStats() {
+    return {g_file_read_bytes.load(std::memory_order_relaxed),
+            g_file_read_count.load(std::memory_order_relaxed)};
+}
 
 void configureNfsu2GameProfile(const std::string& host_game_root) {
     haldx::runtime::resetGameProfile();

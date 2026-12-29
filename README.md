@@ -200,8 +200,10 @@ La telemetría local (`work/action.log` y `work/crash/`) está **apagada por
 defecto**; se activa con `telemetry = 1` o `NFSU2_TELEMETRY=1` y nunca envía
 datos fuera de la máquina. Las líneas `perf` incluyen `fps`, `avg_ms`,
 `cpu_ms`, `d3d_ms`, `present_ms`, `calls`, `thunk_ms`, `thunk_calls`,
-`audio_ms` y `audio_calls`, útiles para diagnosticar rendimiento. Para un
-desglose de métodos D3D9, activar `NFSU2_PROFILE_BRIDGE=1`.
+`audio_ms`, `audio_calls`, `policy` y `tune`, útiles para diagnosticar
+rendimiento. Cuando una ventana supera 200 ms aparece además una línea `spike`
+con tiempos de hash/decodificación TPF, caché de texturas y bytes leídos. Para
+un desglose de métodos D3D9, activar `NFSU2_PROFILE_BRIDGE=1`.
 
 ## Estructura
 

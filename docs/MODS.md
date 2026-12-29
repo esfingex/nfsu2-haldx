@@ -76,6 +76,13 @@ suben con su cadena de mipmaps original; los BMP se expanden a BGRA8 con
 mipmaps generados. No hace falta TexMod, ReShade ni DLLs ASI de Windows; el
 juego original y sus archivos no se modifican.
 
+Las texturas decodificadas se guardan en una caché LRU por memoria
+(`NFSU2_TEXTURE_CACHE_MB`, default 128 MiB) para no volver a descifrar e
+inflar el TPF en cada cambio de pantalla. Si una carga tarda, la telemetría
+emite una línea `spike max_ms=... hash_ms=... tpf_ms=... cb_ms=... dec=...
+hit=... ev=... cache_mb=... file_kb=...` que separa hash/callback TPF,
+decodificación y bytes leídos de archivos del juego.
+
 `exclude_texture` y `hide_texture` permiten afinar un paquete sin editarlo.
 Por ejemplo, para usar Redux HD pero conservar una textura puntual del juego:
 

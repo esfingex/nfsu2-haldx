@@ -8,11 +8,14 @@
 #include "tpf.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cerrno>
+#include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <list>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -68,6 +71,9 @@ struct ModEntry {
 struct CachedTexture {
     TpfTextureData data;
     std::vector<HaldxD3D9TextureLevel> levels;
+    uint64_t bytes = 0;
+    uint32_t hash = 0;
+    std::list<uint32_t>::iterator lru;
 };
 #endif
 
@@ -82,7 +88,19 @@ struct ModState {
     bool drag_steering = false;
 #ifdef NFS_D3D9_BACKEND
     std::unordered_map<uint32_t, std::unique_ptr<CachedTexture>> cache;
+    std::list<uint32_t> cache_lru;
+    uint64_t cache_bytes = 0;
+    uint64_t cache_budget_bytes = 128ULL * 1024ULL * 1024ULL;
+    uint64_t perf_texture_callbacks = 0;
+    uint64_t perf_texture_callback_ns = 0;
+    uint64_t perf_texture_hash_ns = 0;
+    uint64_t perf_texture_decodes = 0;
+    uint64_t perf_texture_decode_ns = 0;
+    uint64_t perf_cache_hits = 0;
+    uint64_t perf_cache_misses = 0;
+    uint64_t perf_cache_evictions = 0;
 #endif
+    std::atomic<bool> has_texture_mods{false};
     std::mutex mutex;
 };
 
@@ -214,18 +232,112 @@ scanOverlay(const std::filesystem::path& directory) {
 }
 
 #ifdef NFS_D3D9_BACKEND
+uint64_t textureCacheBudgetBytes() {
+    if (const char* env = std::getenv("NFSU2_TEXTURE_CACHE_MB"); env && *env) {
+        char* end = nullptr;
+        errno = 0;
+        const unsigned long long mb = std::strtoull(env, &end, 10);
+        if (errno == 0 && end != env && *end == '\0' && mb >= 1 && mb <= 8192)
+            return static_cast<uint64_t>(mb) * 1024ULL * 1024ULL;
+    }
+    return 128ULL * 1024ULL * 1024ULL;
+}
+
+uint64_t cachedTextureBytes(const CachedTexture& entry) {
+    return entry.data.storage.size() +
+           entry.levels.size() * sizeof(HaldxD3D9TextureLevel) + sizeof(CachedTexture);
+}
+
+void clearTextureCache(ModState& state) {
+    state.cache.clear();
+    state.cache_lru.clear();
+    state.cache_bytes = 0;
+}
+
+void evictOldestTexture(ModState& state) {
+    if (state.cache_lru.empty())
+        return;
+    const uint32_t hash = state.cache_lru.back();
+    state.cache_lru.pop_back();
+    const auto found = state.cache.find(hash);
+    if (found == state.cache.end())
+        return;
+    state.cache_bytes -= found->second->bytes;
+    state.cache.erase(found);
+    ++state.perf_cache_evictions;
+}
+
+std::unique_ptr<CachedTexture> makeCachedTexture(TpfTextureData data, uint32_t hash) {
+    auto entry = std::make_unique<CachedTexture>();
+    entry->data = std::move(data);
+    entry->levels.reserve(entry->data.levels.size());
+    for (const auto& level : entry->data.levels) {
+        entry->levels.push_back({entry->data.storage.data() + level.offset, level.pitch,
+                                 level.size});
+    }
+    entry->hash = hash;
+    entry->bytes = cachedTextureBytes(*entry);
+    return entry;
+}
+
+CachedTexture* insertCachedTexture(ModState& state, uint32_t hash,
+                                   std::unique_ptr<CachedTexture> entry) {
+    const uint64_t new_bytes = entry->bytes;
+    while (state.cache_budget_bytes > 0 && !state.cache_lru.empty() &&
+           state.cache_bytes + new_bytes > state.cache_budget_bytes)
+        evictOldestTexture(state);
+    state.cache_lru.push_front(hash);
+    entry->lru = state.cache_lru.begin();
+    state.cache_bytes += new_bytes;
+    auto inserted = state.cache.emplace(hash, std::move(entry));
+    return inserted.first->second.get();
+}
+
+void touchCachedTexture(ModState& state, CachedTexture& entry) {
+    state.cache_lru.splice(state.cache_lru.begin(), state.cache_lru, entry.lru);
+    entry.lru = state.cache_lru.begin();
+}
+
+struct TextureCallbackTimer {
+    ModState* state;
+    std::chrono::steady_clock::time_point start;
+    ~TextureCallbackTimer() {
+        const uint64_t elapsed = static_cast<uint64_t>(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() -
+                                                                 start)
+                .count());
+        std::lock_guard<std::mutex> lock(state->mutex);
+        ++state->perf_texture_callbacks;
+        state->perf_texture_callback_ns += elapsed;
+    }
+};
+
 int textureOverrideCallback(void* user, const HaldxD3D9TextureUpload* upload,
                             HaldxD3D9TextureReplacement* replacement) {
     if (!user || !upload || !replacement || !upload->pixels || !upload->width || !upload->height)
         return 0;
     auto* state = static_cast<ModState*>(user);
+    if (!state->has_texture_mods.load(std::memory_order_relaxed))
+        return 0;
+    TextureCallbackTimer timer{state, std::chrono::steady_clock::now()};
+    const auto hash_start = std::chrono::steady_clock::now();
     const uint32_t hash = TpfArchive::texmodTextureHash(upload->pixels, upload->size, upload->width,
                                                         upload->height, upload->format);
+    const uint64_t hash_ns = static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now() - hash_start)
+            .count());
     if (!hash)
         return 0;
     std::lock_guard<std::mutex> lock(state->mutex);
+    state->perf_texture_hash_ns += hash_ns;
     auto cached = state->cache.find(hash);
-    if (cached == state->cache.end()) {
+    if (cached != state->cache.end()) {
+        ++state->perf_cache_hits;
+        touchCachedTexture(*state, *cached->second);
+    } else {
+        ++state->perf_cache_misses;
+        CachedTexture* resolved = nullptr;
         const ModEntry* hidden_by = nullptr;
         for (auto it = state->mods.rbegin(); it != state->mods.rend(); ++it) {
             if (it->hidden_textures.count(hash) != 0) {
@@ -237,41 +349,40 @@ int textureOverrideCallback(void* user, const HaldxD3D9TextureUpload* upload,
                 continue;
             TpfTextureData data;
             std::string error;
-            if (!it->archive.decodeTexture(hash, data, error)) {
+            const auto decode_start = std::chrono::steady_clock::now();
+            const bool decoded = it->archive.decodeTexture(hash, data, error);
+            const uint64_t decode_ns = static_cast<uint64_t>(
+                std::chrono::duration_cast<std::chrono::nanoseconds>(
+                    std::chrono::steady_clock::now() - decode_start)
+                    .count());
+            state->perf_texture_decode_ns += decode_ns;
+            if (!decoded) {
                 NFS_RUNTIME_LOG(ANDROID_LOG_WARN, "NFSU2-Mods", "texture 0x%08x in %s failed: %s",
                                 hash, it->id.c_str(), error.c_str());
                 return 0;
             }
-            if (state->cache.size() >= 8)
-                state->cache.clear();
-            auto entry = std::make_unique<CachedTexture>();
-            entry->data = std::move(data);
-            entry->levels.reserve(entry->data.levels.size());
-            for (const auto& level : entry->data.levels) {
-                entry->levels.push_back(
-                    {entry->data.storage.data() + level.offset, level.pitch, level.size});
-            }
-            cached = state->cache.emplace(hash, std::move(entry)).first;
+            ++state->perf_texture_decodes;
+            resolved = insertCachedTexture(*state, hash, makeCachedTexture(std::move(data), hash));
             NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "NFSU2-Mods",
                             "texture 0x%08x replaced by %s (%ux%u format=%08x levels=%zu)", hash,
-                            it->id.c_str(), cached->second->data.width, cached->second->data.height,
-                            cached->second->data.format, cached->second->levels.size());
+                            it->id.c_str(), resolved->data.width, resolved->data.height,
+                            resolved->data.format, resolved->levels.size());
             break;
         }
-        if (cached == state->cache.end() && hidden_by) {
-            if (state->cache.size() >= 8)
-                state->cache.clear();
-            auto entry = std::make_unique<CachedTexture>();
-            entry->data.width = 1;
-            entry->data.height = 1;
-            entry->data.format = 21;
-            entry->data.storage.assign(4, 0); // BGRA8 transparent pixel
-            entry->data.levels.push_back({0, 4, 4});
-            entry->levels.push_back({entry->data.storage.data(), 4, 4});
-            cached = state->cache.emplace(hash, std::move(entry)).first;
+        if (!resolved && hidden_by) {
+            TpfTextureData data;
+            data.width = 1;
+            data.height = 1;
+            data.format = 21;
+            data.storage.assign(4, 0); // BGRA8 transparent pixel
+            data.levels.push_back({0, 4, 4});
+            resolved = insertCachedTexture(*state, hash, makeCachedTexture(std::move(data), hash));
             NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "NFSU2-Mods", "texture 0x%08x hidden by %s", hash,
                             hidden_by->id.c_str());
         }
+        if (!resolved)
+            return 0;
+        cached = state->cache.find(hash);
         if (cached == state->cache.end())
             return 0;
     }
@@ -569,7 +680,24 @@ void modsInit(const std::string& game_root) {
         g_state.mods = std::move(mods);
         g_state.overlay = std::move(overlay);
 #ifdef NFS_D3D9_BACKEND
-        g_state.cache.clear();
+        clearTextureCache(g_state);
+        g_state.perf_texture_callbacks = 0;
+        g_state.perf_texture_callback_ns = 0;
+        g_state.perf_texture_hash_ns = 0;
+        g_state.perf_texture_decodes = 0;
+        g_state.perf_texture_decode_ns = 0;
+        g_state.perf_cache_hits = 0;
+        g_state.perf_cache_misses = 0;
+        g_state.perf_cache_evictions = 0;
+        g_state.cache_budget_bytes = textureCacheBudgetBytes();
+        bool has_texture_mods = false;
+        for (const auto& mod : g_state.mods) {
+            if (mod.has_archive || !mod.hidden_textures.empty()) {
+                has_texture_mods = true;
+                break;
+            }
+        }
+        g_state.has_texture_mods.store(has_texture_mods, std::memory_order_relaxed);
 #endif
     }
 #ifdef NFS_D3D9_BACKEND
@@ -604,6 +732,11 @@ void modsInit(const std::string& game_root) {
     } else {
         setD3D9PostFx(nullptr);
     }
+#endif
+#ifdef NFS_D3D9_BACKEND
+    NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "NFSU2-Mods",
+                    "texture cache budget=%llu MiB (NFSU2_TEXTURE_CACHE_MB)",
+                    static_cast<unsigned long long>(g_state.cache_budget_bytes / (1024ULL * 1024ULL)));
 #endif
     if (g_state.mods.empty())
         NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "NFSU2-Mods", "no active mods");
@@ -674,8 +807,27 @@ void modsShutdown() {
     g_state.fe_lights = false;
     g_state.drag_steering = false;
 #ifdef NFS_D3D9_BACKEND
-    g_state.cache.clear();
+    clearTextureCache(g_state);
+    g_state.has_texture_mods.store(false, std::memory_order_relaxed);
 #endif
+}
+
+ModPerfStats modsPerfStats() {
+    ModPerfStats stats;
+#ifdef NFS_D3D9_BACKEND
+    std::lock_guard<std::mutex> lock(g_state.mutex);
+    stats.texture_callbacks = g_state.perf_texture_callbacks;
+    stats.texture_callback_ns = g_state.perf_texture_callback_ns;
+    stats.texture_hash_ns = g_state.perf_texture_hash_ns;
+    stats.texture_decodes = g_state.perf_texture_decodes;
+    stats.texture_decode_ns = g_state.perf_texture_decode_ns;
+    stats.cache_hits = g_state.perf_cache_hits;
+    stats.cache_misses = g_state.perf_cache_misses;
+    stats.cache_evictions = g_state.perf_cache_evictions;
+    stats.cache_entries = g_state.cache.size();
+    stats.cache_bytes = g_state.cache_bytes;
+#endif
+    return stats;
 }
 
 bool modsResolveFile(const std::string& relative_lower, std::string& host_path) {

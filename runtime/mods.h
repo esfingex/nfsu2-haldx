@@ -18,6 +18,20 @@ bool modsUniqueVisualsEnabled();
 bool modsFeLightsEnabled();
 bool modsDragSteeringEnabled();
 
+struct ModPerfStats {
+    uint64_t texture_callbacks = 0;
+    uint64_t texture_callback_ns = 0;
+    uint64_t texture_hash_ns = 0;
+    uint64_t texture_decodes = 0;
+    uint64_t texture_decode_ns = 0;
+    uint64_t cache_hits = 0;
+    uint64_t cache_misses = 0;
+    uint64_t cache_evictions = 0;
+    uint64_t cache_entries = 0;
+    uint64_t cache_bytes = 0;
+};
+ModPerfStats modsPerfStats();
+
 } // namespace nfsu2
 
 extern "C" void nfs_mods_tick(void);

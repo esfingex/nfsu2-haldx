@@ -482,9 +482,32 @@ inline void ensureOverlayScreenAtFront(uint32_t name) {
 // cleanup (0x558F00) and resets the SMS state. Mirror the screen part here so a
 // later 0x555E80 reopen cannot use stale FEng manager entries.
 inline void closeSmsOverlayScreens() {
+    // The native SMS controller tracks its active screen/state in
+    // 0x83632C/0x836330 and resets the message state plus coordinator event
+    // in 0x4977C0. Mirroring only the screen hide left that stale state around
+    // and a following native pause request crashed in guest memory; run the
+    // real native close sequence, then sweep any leftover node.
+    if (memory->writable(0x836330u, 4)) {
+        const uint32_t configured = read32(0x836330u);
+        if (configured != 0x78F7E4u && configured != 0x78F7C8u)
+            write32(0x836330u, 0x78F7E4u);
+    }
+    bool nativeClosed = false;
+    try {
+        const unsigned saved = g_ecx;
+        callGuest(0x4977C0u, {});
+        g_ecx = saved;
+        nativeClosed = true;
+        inputActionLog("overlay sms native close");
+    } catch (const std::exception& e) {
+        inputActionLog("overlay sms native close failed: %s", e.what());
+    } catch (...) {
+        inputActionLog("overlay sms native close failed unknown");
+    }
     hideOverlayScreen(0x78F7E4u);
     hideOverlayScreen(0x78F7C8u);
-    callGuest(0x558F00, {0x78F7E4u}, 4);
+    if (!nativeClosed)
+        callGuest(0x558F00u, {0x78F7E4u}, 4);
 }
 std::vector<uint32_t> s_mapBaselineNodes;
 int s_mapNativeMissing = 0;
@@ -509,8 +532,19 @@ inline void showMapOverlay() {
 }
 inline void showSmsOverlay() {
     const bool existed = overlayNodeExists(0x78F7E4u);
-    if (!existed)
+    if (!existed) {
+        // Same controller state the native SMS open (0x4976B0) sets for the
+        // mailbox screen, so native close 0x4977C0 / coordinator stay in sync.
+        if (memory->writable(0x83632Cu, 4))
+            write32(0x83632Cu, 2);
+        if (memory->writable(0x836330u, 4))
+            write32(0x836330u, 0x78F7E4u);
+        if (memory->writable(0x7F4434u, 4))
+            write32(0x7F4434u, 1);
+        if (memory->writable(0x836334u, 4))
+            write32(0x836334u, 0);
         callGuest(0x555E80, {0x78F7E4u, 0u}, 8);
+    }
     const bool present = overlayNodeExists(0x78F7E4u);
     const int moved = moveOverlayScreenToFront(0x78F7E4u);
     ensureOverlayScreenAtFront(0x790000u);

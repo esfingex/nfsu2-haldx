@@ -871,8 +871,7 @@ void modsInit(const std::string& game_root) {
         bool nativeStarted = false;
         if (nativeMode) {
             nativeStarted =
-                nfs_ea_trax_start(config.directory.c_str(), config.fallback_original ? 1 : 0,
-                                  config.game_root.c_str()) != 0;
+                nfs_ea_trax_start(config.directory.c_str(), config.fallback_original ? 1 : 0) != 0;
             if (!nativeStarted)
                 NFS_RUNTIME_LOG(ANDROID_LOG_WARN, "NFSU2-Music",
                                 "native EA Trax found no mapped FLAC tracks; using independent player");

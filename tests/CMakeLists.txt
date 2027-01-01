@@ -11,6 +11,17 @@ else()
 endif()
 add_test(NAME nfsu2.generated_hle COMMAND test_generated_hle)
 
+add_executable(test_perf_window test_perf_window.cpp)
+target_include_directories(test_perf_window PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/../runtime"
+)
+if(MSVC)
+    target_compile_options(test_perf_window PRIVATE /W4 /WX)
+else()
+    target_compile_options(test_perf_window PRIVATE -Wall -Wextra -Werror)
+endif()
+add_test(NAME nfsu2.perf_window COMMAND test_perf_window)
+
 if(NOT TARGET nfsu2-player)
     return()
 endif()

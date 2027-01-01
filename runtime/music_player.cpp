@@ -368,6 +368,19 @@ bool musicModActive() {
     return g_music.active;
 }
 
+MusicPlayerStatus musicModStatus() {
+    std::lock_guard<std::mutex> lock(g_music.mutex);
+    MusicPlayerStatus status;
+    status.active = g_music.active;
+    status.mapped = g_music.mapped;
+    status.random = g_music.randomMode;
+    status.context = (g_music.mapped && !g_music.randomMode) ? g_music.activeContext : -1;
+    status.playing =
+        g_music.current && g_music.current->playing.load(std::memory_order_relaxed);
+    status.ready = static_cast<uint32_t>(g_music.ready.size());
+    return status;
+}
+
 void musicModShutdown() {
     std::thread worker;
     std::shared_ptr<PcmVoice> current;

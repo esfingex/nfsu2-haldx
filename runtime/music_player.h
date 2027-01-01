@@ -19,8 +19,18 @@ struct MusicConfig {
     bool random = false;
 };
 
+struct MusicPlayerStatus {
+    bool active = false;
+    bool mapped = false;
+    bool random = false;
+    int context = -1; // 0 FE, 1 IG, -1 when unmapped or random
+    bool playing = false;
+    uint32_t ready = 0;
+};
+
 void musicModStart(const MusicConfig& config);
 bool musicModActive();
+MusicPlayerStatus musicModStatus();
 void musicModShutdown();
 void musicModTick(uint32_t flow = 0xffffffffu);
 

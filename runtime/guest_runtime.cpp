@@ -18,6 +18,8 @@
 #include "performance_tuner.h"
 #include "guest_profile.h"
 #include "mods.h"
+#include "music_telemetry.h"
+#include "perf_window.h"
 #include "nfs_widescreen.h"
 #include "audio_watchdog.h"
 #include "audio_mixer.h"
@@ -160,7 +162,14 @@ inline void startGuestProfiler(){
     }).detach();
 }
 
-void logGuestProfile(uint64_t startNs,uint64_t endNs,double maxMs){
+struct GuestProfileReport {
+    const char* scope="spike";
+    double spanMs=0.0,avgMs=0.0,fps=0.0,maxMs=0.0;
+    uint32_t slow16=0,slow33=0,flow=0,gm=0,rt=0;
+    const char* music="music=game trk=- flc=0 st=- fb=0 muted=0";
+};
+
+void logGuestProfile(uint64_t startNs,uint64_t endNs,const GuestProfileReport& report){
     if(!runtimeTelemetryActive()||!startNs||!endNs||endNs<startNs)return;
     std::map<uint32_t,uint64_t> counts;
     uint64_t total=0;
@@ -186,11 +195,12 @@ void logGuestProfile(uint64_t startNs,uint64_t endNs,double maxMs){
     for(const auto& item:ranked)sampled+=item.first;
     auto get=[&](size_t i)->uint64_t{return i<ranked.size()?ranked[i].first:0;};
     auto func=[&](size_t i)->uint32_t{return i<ranked.size()?ranked[i].second:0;};
-    runtimeTelemetryLog("guest_prof ms=%.0f samples=%llu top=%08x:%llu,%08x:%llu,%08x:%llu,%08x:%llu,%08x:%llu",
-        maxMs,(unsigned long long)sampled,
+    runtimeTelemetryLog("guest_prof ms=%.0f samples=%llu top=%08x:%llu,%08x:%llu,%08x:%llu,%08x:%llu,%08x:%llu scope=%s avg_ms=%.2f fps=%.1f max_ms=%.1f slow16=%u slow33=%u flow=%u gm=%u rt=%u %s",
+        report.spanMs,(unsigned long long)sampled,
         func(0),(unsigned long long)get(0),func(1),(unsigned long long)get(1),
         func(2),(unsigned long long)get(2),func(3),(unsigned long long)get(3),
-        func(4),(unsigned long long)get(4));
+        func(4),(unsigned long long)get(4),report.scope,report.avgMs,report.fps,report.maxMs,
+        report.slow16,report.slow33,report.flow,report.gm,report.rt,report.music);
 }
 
 extern "C" {
@@ -649,6 +659,8 @@ void d3dDispatch(){
                 if(frameMs>33.4)++perfSlow33;
                 const double elapsedMs=std::chrono::duration<double,std::milli>(nowFrame-perfWindowStart).count();
                 if(elapsedMs>=3000.0){
+                    const uint64_t windowEndNs=uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(nowFrame.time_since_epoch()).count());
+                    const uint64_t windowStartNs=uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(perfWindowStart.time_since_epoch()).count());
                     const double avgFrameMs=elapsedMs/perfFrames;
                     const double fps=perfFrames*1000.0/elapsedMs;
                     const double bridgeMs=std::chrono::duration<double,std::milli>(bridgeTime-perfLastBridge).count()/perfFrames;
@@ -668,13 +680,24 @@ void d3dDispatch(){
                     if(memory&&memory->readable(0x008654A4u,4))flow=read32(0x008654A4u);
                     if(memory&&memory->readable(0x00850078u,4))gm=read32(0x00850078u);
                     if(memory&&memory->readable(0x0089E7B0u,4))rt=read32(0x0089E7B0u);
-                    runtimeTelemetryLog("perf fps=%.1f frames=%u avg_ms=%.2f cpu_ms=%.2f max_ms=%.2f slow16=%u slow33=%u render=%ux%u display=%ux%u d3d_ms=%.2f present_ms=%.2f calls=%.0f thunk_ms=%.2f thunk_calls=%.0f audio_ms=%.2f audio_calls=%.1f flow=%u gm=%u rt=%u overlay=%d policy=%s tune=%d",
+                    char musicText[128];
+                    nfs_ea_trax_status eaStatus{};
+                    nfs_ea_trax_get_status(&eaStatus);
+                    const nfsu2::MusicPlayerStatus playerStatus=nfsu2::musicModStatus();
+                    nfsu2::formatMusicTelemetry(eaStatus,playerStatus,musicText,sizeof musicText);
+                    runtimeTelemetryLog("perf fps=%.1f frames=%u avg_ms=%.2f cpu_ms=%.2f max_ms=%.2f slow16=%u slow33=%u render=%ux%u display=%ux%u d3d_ms=%.2f present_ms=%.2f calls=%.0f thunk_ms=%.2f thunk_calls=%.0f audio_ms=%.2f audio_calls=%.1f flow=%u gm=%u rt=%u overlay=%d policy=%s tune=%d %s",
                         fps,perfFrames,avgFrameMs,cpuMs,perfMaxMs,perfSlow16,perfSlow33,
                         renderWidth.load(),renderHeight.load(),displayWidth.load(),displayHeight.load(),
-                        bridgeMs,presentMs,callsPerFrame,thunkMs,thunkCallsPerFrame,audioMs,audioCalls,flow,gm,rt,guestOverlayKind.load(std::memory_order_relaxed),nfs_perf::threadPolicyName(tunePolicy),tuneRunning);
+                        bridgeMs,presentMs,callsPerFrame,thunkMs,thunkCallsPerFrame,audioMs,audioCalls,flow,gm,rt,guestOverlayKind.load(std::memory_order_relaxed),nfs_perf::threadPolicyName(tunePolicy),tuneRunning,musicText);
                     const nfsu2::ModPerfStats modsNow=nfsu2::modsPerfStats();
                     const NfsFileReadStats fileNow=nfsFileReadStats();
-                    if(perfMaxMs>=200.0){
+                    const nfsu2::PerfWindowMetrics metrics{avgFrameMs,fps,perfMaxMs,perfSlow16,perfSlow33};
+                    GuestProfileReport profile;
+                    profile.avgMs=avgFrameMs;profile.fps=fps;profile.maxMs=perfMaxMs;
+                    profile.slow16=perfSlow16;profile.slow33=perfSlow33;
+                    profile.flow=flow;profile.gm=gm;profile.rt=rt;profile.music=musicText;
+                    const bool spike=nfsu2::perfWindowHasSpike(metrics);
+                    if(spike){
                         const double hashMs=double(modsNow.texture_hash_ns-perfLastMods.texture_hash_ns)/1e6;
                         const double tpfMs=double(modsNow.texture_decode_ns-perfLastMods.texture_decode_ns)/1e6;
                         const double cbMs=double(modsNow.texture_callback_ns-perfLastMods.texture_callback_ns)/1e6;
@@ -690,7 +713,16 @@ void d3dDispatch(){
                             readMs,openMs,
                             (unsigned long long)(fileNow.reads-perfLastFile.reads),
                             (unsigned long long)(fileNow.opens-perfLastFile.opens));
-                        logGuestProfile(perfSpikeStartNs,perfSpikeEndNs,perfMaxMs);
+                        GuestProfileReport spikeProfile=profile;
+                        spikeProfile.scope="spike";
+                        spikeProfile.spanMs=perfMaxMs;
+                        logGuestProfile(perfSpikeStartNs,perfSpikeEndNs,spikeProfile);
+                    }
+                    if(nfsu2::perfWindowIsSlow(metrics)&&!(spike&&perfFrames<=1)){
+                        GuestProfileReport slowProfile=profile;
+                        slowProfile.scope="slow";
+                        slowProfile.spanMs=elapsedMs;
+                        logGuestProfile(windowStartNs,windowEndNs,slowProfile);
                     }
                     perfSpikeStartNs=0;perfSpikeEndNs=0;
                     perfLastMods=modsNow;

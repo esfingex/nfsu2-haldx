@@ -34,6 +34,7 @@ struct EaTraxState {
     bool muteOriginal = false;
     std::array<std::string, kSongCount> paths;
     std::array<bool, kSongCount> hasFlac{};
+    unsigned mappedTracks = 0;
     int currentTrack = -1;
     uint32_t generation = 0;
     uint32_t requestSerial = 0;
@@ -146,6 +147,7 @@ extern "C" int nfs_ea_trax_start(const char* directory, int fallback_original) {
     std::lock_guard<std::mutex> lock(g_state.mutex);
     g_state.paths = std::move(mapped);
     g_state.hasFlac = has;
+    g_state.mappedTracks = static_cast<unsigned>(count);
     g_state.fallbackOriginal = fallback_original != 0;
     g_state.muteOriginal = false;
     g_state.currentTrack = -1;
@@ -175,6 +177,7 @@ extern "C" void nfs_ea_trax_shutdown() {
             g_state.audio = {};
             g_state.state = DecodeState::None;
             g_state.currentTrack = -1;
+            g_state.mappedTracks = 0;
             return;
         }
         g_state.active = false;
@@ -190,6 +193,7 @@ extern "C" void nfs_ea_trax_shutdown() {
     g_state.state = DecodeState::None;
     g_state.hasFlac.fill(false);
     g_state.paths = {};
+    g_state.mappedTracks = 0;
     g_state.currentTrack = -1;
     g_state.muteOriginal = false;
     ++g_state.generation;
@@ -297,6 +301,22 @@ extern "C" int nfs_ea_trax_fill_side(int side, uint32_t frames, float* out, uint
 extern "C" int nfs_ea_trax_active() {
     std::lock_guard<std::mutex> lock(g_state.mutex);
     return g_state.active ? 1 : 0;
+}
+
+extern "C" void nfs_ea_trax_get_status(nfs_ea_trax_status* status) {
+    if (status == nullptr)
+        return;
+    std::lock_guard<std::mutex> lock(g_state.mutex);
+    const bool hasCurrent = g_state.currentTrack >= 0 &&
+                            size_t(g_state.currentTrack) < kSongCount &&
+                            g_state.hasFlac[size_t(g_state.currentTrack)];
+    status->active = g_state.active ? 1 : 0;
+    status->fallback_original = g_state.fallbackOriginal ? 1 : 0;
+    status->original_muted = g_state.muteOriginal ? 1 : 0;
+    status->current_track = g_state.currentTrack;
+    status->has_flac = hasCurrent ? 1 : 0;
+    status->decode_state = static_cast<int>(g_state.state);
+    status->mapped_tracks = g_state.mappedTracks;
 }
 
 extern "C" int nfs_ea_trax_fallback_original() {

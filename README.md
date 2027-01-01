@@ -200,11 +200,19 @@ La telemetría local (`work/action.log` y `work/crash/`) está **apagada por
 defecto**; se activa con `telemetry = 1` o `NFSU2_TELEMETRY=1` y nunca envía
 datos fuera de la máquina. Las líneas `perf` incluyen `fps`, `avg_ms`,
 `cpu_ms`, `d3d_ms`, `present_ms`, `calls`, `thunk_ms`, `thunk_calls`,
-`audio_ms`, `audio_calls`, `policy` y `tune`, útiles para diagnosticar
-rendimiento. Cuando una ventana supera 200 ms aparece además una línea `spike`
-con tiempos de hash/decodificación TPF, caché de texturas, bytes/tiempos de
-I/O HLE y una línea `guest_prof` con las funciones liftadas más muestreadas
-durante el pico (perfilador por `g_cur_func` activo con telemetría;
+`audio_ms`, `audio_calls`, `policy`, `tune` y `music=` (fuente `ea`/`player`/
+`game`, tema `trk`, si el tema actual tiene FLAC `flc`, estado de decodificación
+`st`, fallback `fb`, silencio del stream original `muted`, temas mapeados `map`
+y, para el reproductor independiente, contexto `ctx`, reproducción `play` y
+cola `ready`), útiles para diagnosticar rendimiento y correlacionar audio.
+Cuando una ventana supera 200 ms aparece además una línea `spike` con tiempos
+de hash/decodificación TPF, caché de texturas, bytes/tiempos de I/O HLE y una
+línea `guest_prof` (`scope=spike`) con las funciones liftadas más muestreadas
+durante el pico. Las ventanas lentas sostenidas (`avg_ms > 20` o menos de 50
+FPS, aunque no tengan un pico >200 ms) emiten también `guest_prof` con
+`scope=slow` sobre toda la ventana de 3 s, incluyendo `avg_ms`, `fps`,
+`max_ms`, contadores `slow16`/`slow33`, `flow`/`gm`/`rt` y el mismo estado
+`music=` (perfilador por `g_cur_func` activo con telemetría;
 `NFSU2_PROFILE_INTERVAL_US` ajusta el intervalo). Para un desglose de métodos
 D3D9, activar `NFSU2_PROFILE_BRIDGE=1`.
 

@@ -5,6 +5,7 @@
 #include "ea_trax_music.h"
 #include "flac_decoder.h"
 #include "music_player.h"
+#include "music_telemetry.h"
 #include "soundtrack_catalog.h"
 
 #include <FLAC/metadata.h>
@@ -122,6 +123,36 @@ void audioBusRemoveVoice(const std::shared_ptr<PcmVoice>& voice) {
 } // namespace nfsu2
 
 int main() {
+    {
+        nfs_ea_trax_status ea{};
+        ea.active = 1;
+        ea.fallback_original = 1;
+        ea.current_track = 6;
+        ea.has_flac = 1;
+        ea.decode_state = 2;
+        ea.mapped_tracks = 25;
+        nfsu2::MusicPlayerStatus player;
+        char text[128];
+        nfsu2::formatMusicTelemetry(ea, player, text, sizeof(text));
+        if (std::strcmp(text, "music=ea trk=6 flc=1 st=ready fb=1 muted=0 map=25") != 0)
+            return 51;
+        ea.active = 0;
+        ea.original_muted = 1;
+        player.active = true;
+        player.mapped = true;
+        player.context = 0;
+        player.playing = true;
+        player.ready = 2;
+        nfsu2::formatMusicTelemetry(ea, player, text, sizeof(text));
+        if (std::strcmp(text,
+                        "music=player trk=- flc=1 st=- ctx=FE play=1 ready=2 muted=1") != 0)
+            return 52;
+        player.active = false;
+        ea.original_muted = 0;
+        nfsu2::formatMusicTelemetry(ea, player, text, sizeof(text));
+        if (std::strcmp(text, "music=game trk=- flc=0 st=- fb=1 muted=0") != 0)
+            return 53;
+    }
     const auto unique = std::chrono::steady_clock::now().time_since_epoch().count();
     const std::filesystem::path root =
         std::filesystem::temp_directory_path() / ("nfsu2_music_test_" + std::to_string(unique));
@@ -184,6 +215,13 @@ int main() {
         nfsu2::musicModShutdown();
         std::filesystem::remove_all(root, ec);
         return 6;
+    }
+    const nfsu2::MusicPlayerStatus unmappedStatus = nfsu2::musicModStatus();
+    if (!unmappedStatus.active || unmappedStatus.mapped || unmappedStatus.random ||
+        unmappedStatus.context != -1 || !unmappedStatus.playing) {
+        nfsu2::musicModShutdown();
+        std::filesystem::remove_all(root, ec);
+        return 54;
     }
     std::shared_ptr<PcmVoice> firstVoice;
     {
@@ -368,6 +406,13 @@ int main() {
         igVoice = g_added[baseAdded + 1];
         removedFe = !g_removed.empty() && g_removed.back() == feVoice;
     }
+    const nfsu2::MusicPlayerStatus igStatus = nfsu2::musicModStatus();
+    if (!igStatus.active || !igStatus.mapped || igStatus.random || igStatus.context != 1 ||
+        !igStatus.playing) {
+        nfsu2::musicModShutdown();
+        std::filesystem::remove_all(root, ec);
+        return 55;
+    }
     if (!removedFe || !igVoice || igVoice->rate != 22050 ||
         igVoice->samples.size() != 400 * 4 || pcmSample(igVoice, 0) != 777 ||
         pcmSample(igVoice, 1) != -888) {
@@ -388,6 +433,12 @@ int main() {
         std::lock_guard<std::mutex> lock(g_audioMutex);
         feVoiceAgain = g_added[baseAdded + 2];
         removedIg = !g_removed.empty() && g_removed.back() == igVoice;
+    }
+    const nfsu2::MusicPlayerStatus feStatus = nfsu2::musicModStatus();
+    if (!feStatus.active || !feStatus.mapped || feStatus.context != 0 || !feStatus.playing) {
+        nfsu2::musicModShutdown();
+        std::filesystem::remove_all(root, ec);
+        return 56;
     }
     if (!removedIg || !feVoiceAgain || feVoiceAgain->rate != 44100 ||
         feVoiceAgain->samples.size() != 300 * 4) {
@@ -510,6 +561,15 @@ int main() {
         std::filesystem::remove_all(root, ec);
         return 40;
     }
+    nfs_ea_trax_status eaStatus{};
+    nfs_ea_trax_get_status(&eaStatus);
+    if (!eaStatus.active || eaStatus.fallback_original != 1 || eaStatus.original_muted != 0 ||
+        eaStatus.current_track != -1 || eaStatus.has_flac != 0 || eaStatus.decode_state != 0 ||
+        eaStatus.mapped_tracks != 2) {
+        nfs_ea_trax_shutdown();
+        std::filesystem::remove_all(root, ec);
+        return 57;
+    }
     nfs_ea_trax_on_song_start(4u); // LAX (FE), mono 44100 Hz sample 555
     float nativeSample = 0.0f;
     bool ready = false;
@@ -528,6 +588,13 @@ int main() {
         nfs_ea_trax_shutdown();
         std::filesystem::remove_all(root, ec);
         return 41;
+    }
+    nfs_ea_trax_get_status(&eaStatus);
+    if (!eaStatus.active || eaStatus.current_track != 4 || eaStatus.has_flac != 1 ||
+        eaStatus.decode_state != 2 || eaStatus.mapped_tracks != 2) {
+        nfs_ea_trax_shutdown();
+        std::filesystem::remove_all(root, ec);
+        return 58;
     }
     float rightSample = 0.0f;
     if (!nfs_ea_trax_fill_side(1, 1u, &rightSample, 44100u, 0, 1.0f) ||
@@ -573,6 +640,13 @@ int main() {
     }
     // Missing catalog track with fallback_original=1: leave original output.
     nfs_ea_trax_on_song_start(0u); // Riders on the Storm (no FLAC here)
+    nfs_ea_trax_get_status(&eaStatus);
+    if (!eaStatus.active || eaStatus.current_track != 0 || eaStatus.has_flac != 0 ||
+        eaStatus.decode_state != 0) {
+        nfs_ea_trax_shutdown();
+        std::filesystem::remove_all(root, ec);
+        return 59;
+    }
     float untouched = 123.0f;
     if (nfs_ea_trax_fill_side(0, 1u, &untouched, 44100u, 0, 1.0f) != 0 ||
         untouched != 123.0f) {
@@ -591,7 +665,9 @@ int main() {
         return 47;
     }
     nfs_ea_trax_shutdown();
-    if (nfs_ea_trax_active()) {
+    nfs_ea_trax_get_status(&eaStatus);
+    if (nfs_ea_trax_active() || eaStatus.active || eaStatus.current_track != -1 ||
+        eaStatus.mapped_tracks != 0) {
         std::filesystem::remove_all(root, ec);
         return 48;
     }
@@ -599,6 +675,12 @@ int main() {
     if (nfs_ea_trax_start(mappedDir.string().c_str(), 0) != 1) {
         std::filesystem::remove_all(root, ec);
         return 49;
+    }
+    nfs_ea_trax_get_status(&eaStatus);
+    if (!eaStatus.active || eaStatus.fallback_original != 0 || eaStatus.mapped_tracks != 2) {
+        nfs_ea_trax_shutdown();
+        std::filesystem::remove_all(root, ec);
+        return 60;
     }
     nfs_ea_trax_on_song_start(0u);
     float silent = 55.0f;

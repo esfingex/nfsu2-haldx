@@ -118,7 +118,9 @@ constexpr size_t kGuestProfileSamples = 1u << 16;
 std::array<GuestProfileSample, kGuestProfileSamples> g_guest_profile_ring{};
 std::mutex g_guest_profile_mutex;
 uint64_t g_guest_profile_total = 0;
-std::atomic<bool> g_guest_profile_started{false};
+std::mutex g_guest_profile_state_mutex;
+std::thread g_guest_profile_thread;
+std::atomic<bool> g_guest_profile_stop{false};
 
 uint64_t guestProfileNowNs(){
     return uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -145,13 +147,15 @@ inline uint64_t guestProfilerIntervalNs(){
 
 inline void startGuestProfiler(){
     if(!guestProfilerRequested())return;
-    bool expected=false;
-    if(!g_guest_profile_started.compare_exchange_strong(expected,true))return;
+    std::lock_guard<std::mutex> lock(g_guest_profile_state_mutex);
+    if(g_guest_profile_thread.joinable())return;
+    g_guest_profile_stop.store(false,std::memory_order_relaxed);
     const uint64_t intervalNs=guestProfilerIntervalNs();
-    std::thread([intervalNs]{
+    g_guest_profile_thread=std::thread([intervalNs]{
         const auto interval=std::chrono::nanoseconds(intervalNs);
-        for(;;){
+        while(!g_guest_profile_stop.load(std::memory_order_relaxed)){
             std::this_thread::sleep_for(interval);
+            if(g_guest_profile_stop.load(std::memory_order_relaxed))break;
             uint32_t func=__atomic_load_n(&g_cur_func,__ATOMIC_RELAXED);
             if(!func)continue;
             const uint64_t now=guestProfileNowNs();
@@ -159,7 +163,13 @@ inline void startGuestProfiler(){
             g_guest_profile_ring[g_guest_profile_total%kGuestProfileSamples]={now,func};
             ++g_guest_profile_total;
         }
-    }).detach();
+    });
+}
+
+inline void stopGuestProfiler(){
+    std::lock_guard<std::mutex> lock(g_guest_profile_state_mutex);
+    g_guest_profile_stop.store(true,std::memory_order_relaxed);
+    if(g_guest_profile_thread.joinable())g_guest_profile_thread.join();
 }
 
 struct GuestProfileReport {
@@ -402,6 +412,7 @@ struct WaitScope {
 std::atomic<int64_t> lastPresentMs{0};
 int64_t steadyMs(){return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();}
 void startStallWatch();
+void stopStallWatch();
 static void updateDumbAIState();
 void yieldGuestMachine(unsigned milliseconds=0,std::chrono::steady_clock::time_point deadline={}) {
     if(!machineLease||!machineLease->owns_lock())throw GuestStop("Guest scheduler ownership missing");
@@ -854,12 +865,25 @@ static void writeNativeHaltLog(const std::string& dump) {
     }
 }
 
+std::mutex g_stall_watch_mutex;
+std::condition_variable g_stall_watch_cv;
+std::thread g_stall_watch_thread;
+std::atomic<bool> g_stall_watch_started{false};
+
 [[maybe_unused]] void startStallWatch(){
-    static std::once_flag started;
-    std::call_once(started,[]{std::thread([]{
+    if(g_stall_watch_started.load(std::memory_order_acquire))return;
+    std::lock_guard<std::mutex> lock(g_stall_watch_mutex);
+    if(g_stall_watch_started.exchange(true,std::memory_order_acq_rel))return;
+    g_stall_watch_thread=std::thread([]{
         int64_t reportedFor=0;
         while(!stopRequested.load()){
-            std::this_thread::sleep_for(std::chrono::milliseconds(500));
+            {
+                std::unique_lock<std::mutex> wait_lock(g_stall_watch_mutex);
+                if(g_stall_watch_cv.wait_for(wait_lock,std::chrono::milliseconds(500),[&]{
+                    return stopRequested.load();
+                }))break;
+            }
+            if(stopRequested.load())break;
             // Keep synthetic clock alive if audio stream is running so DirectSound calls don't block
             if(!guestPaused.load(std::memory_order_relaxed)){
                 nfs_audio_watchdog::serviceSyntheticClock(soundMixer);
@@ -909,7 +933,18 @@ static void writeNativeHaltLog(const std::string& dump) {
             }
             notifyHaltToHost(("Guest stall detected: " + std::to_string(idle/1000) + "s idle\n" + dump).c_str());
         }
-    }).detach();});
+    });
+}
+void stopStallWatch(){
+    stopRequested.store(true);
+    std::thread thread;
+    {
+        std::lock_guard<std::mutex> lock(g_stall_watch_mutex);
+        if(!g_stall_watch_started.exchange(false,std::memory_order_acq_rel))return;
+        g_stall_watch_cv.notify_all();
+        thread=std::move(g_stall_watch_thread);
+    }
+    if(thread.joinable())thread.join();
 }
 void testGuestScheduling(){
     State original;original.save();uint32_t savedError=lastError,savedTLS=tlsValues[1087];
@@ -1607,6 +1642,7 @@ std::string connectGuestRuntime(const char* executable) {
         diagGuest.host_size=GuestMemory::size;
         diagGuest.guest_base=0;
         haldx_diag_set_guest(&diagGuest);
+        haldx_diag_set_guest_func(&g_cur_func);
         long page_sz = sysconf(_SC_PAGESIZE);
         if (page_sz <= 0) page_sz = 16384;
         size_t null_protect_sz = ((65536 + (size_t)page_sz - 1) / (size_t)page_sz) * (size_t)page_sz;
@@ -1772,6 +1808,7 @@ std::string connectGuestRuntime(const char* executable) {
         fresh.load();
         NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Entering actual lifted CRT entry %08x",entry);
         uint32_t result=callGuest(entry,{});
+        stopStallWatch();stopGuestProfiler();
         joinGuestThreads(guard);machineLease=nullptr;shutdownGuestSound();
         nfsu2::modsShutdown();
 #ifdef NFS_D3D9_BACKEND
@@ -1781,6 +1818,7 @@ std::string connectGuestRuntime(const char* executable) {
         return "Guest entry finished: "+std::to_string(result);
     } catch (const std::exception& e) {
         NFS_RUNTIME_LOG(ANDROID_LOG_WARN,"NFSU2","Guest integration boundary: %s",e.what());
+        stopStallWatch();stopGuestProfiler();
         joinGuestThreads(guard);machineLease=nullptr;shutdownGuestSound();
         nfsu2::modsShutdown();
 #ifdef NFS_D3D9_BACKEND

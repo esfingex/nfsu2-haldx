@@ -10,6 +10,7 @@ cd "$(dirname "$0")/.." || exit 1
 prefix="${HOME}/.local/share/nfsu2-haldx"
 game_root=""
 with_antimicrox=false
+with_uinput=false
 skip_input_group=false
 uninstall_prefix=""
 
@@ -19,7 +20,8 @@ usage: scripts/install.sh [options]
 
   --prefix DIR            install prefix (default ~/.local/share/nfsu2-haldx)
   --game-root PATH        directory holding SPEED2.EXE (written to the new config)
-  --with-antimicrox       install the AntiMicroX package (profile editor)
+  --with-antimicrox       install AntiMicroX and configure /dev/uinput
+  --with-uinput           configure /dev/uinput (module + udev rule + input group)
   --skip-input-group      do not offer the 'input' group fix
   --uninstall [PREFIX]    remove an install and its desktop entry
   -h, --help              this help
@@ -57,6 +59,10 @@ while (($#)); do
         ;;
     --with-antimicrox)
         with_antimicrox=true
+        shift
+        ;;
+    --with-uinput)
+        with_uinput=true
         shift
         ;;
     --skip-input-group)
@@ -231,6 +237,19 @@ if $with_antimicrox; then
         echo "install: no supported package manager; install AntiMicroX manually" >&2
         ;;
     esac
+fi
+
+# --- uinput (AntiMicroX / virtual input) -------------------------------------
+
+if $with_uinput || $with_antimicrox; then
+    setup_args=()
+    $skip_input_group && setup_args+=(--no-group)
+    if [[ -x scripts/setup_uinput.sh ]]; then
+        scripts/setup_uinput.sh "${setup_args[@]}" ||
+            echo "install: warning: no se pudo configurar /dev/uinput; ejecutá scripts/setup_uinput.sh a mano" >&2
+    else
+        echo "install: warning: falta scripts/setup_uinput.sh" >&2
+    fi
 fi
 
 # --- Input group -------------------------------------------------------------

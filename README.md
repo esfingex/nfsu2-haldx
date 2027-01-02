@@ -231,9 +231,24 @@ scripts/install.sh --prefix ~/.local/share/nfsu2-haldx \
 ```
 
 Instala `haldx`, el cartucho, el manifiesto, el player de compatibilidad, el
-lanzador `bin/nfsu2-player` y el diagnóstico `bin/nfsu2-doctor`. El editor
-gráfico de remapeo es `./build/bin/nfsu2-input`. El editor gráfico de guardado
-es `./scripts/save-editor.sh` (ver [docs/MODS.md](docs/MODS.md)).
+lanzador `bin/nfsu2-player`, el editor `bin/nfsu2-input` y el diagnóstico
+`bin/nfsu2-doctor`. El editor gráfico de guardado es
+`./scripts/save-editor.sh` (ver [docs/MODS.md](docs/MODS.md)).
+
+Para gamepads: el player usa SDL3 directamente (basta conectar el mando; se
+mapea con `bin/nfsu2-input` o `padmap`/`padbuttonmap`). Si usás AntiMicroX o
+teclado virtual, configurá `/dev/uinput` con:
+
+```bash
+scripts/setup_uinput.sh              # módulo + regla udev + grupo input
+scripts/install.sh --with-uinput     # lo hace durante la instalación
+scripts/install.sh --with-antimicrox # instala AntiMicroX y configura uinput
+```
+
+`setup_uinput.sh` es idempotente, carga el módulo `uinput`, instala
+`/etc/modules-load.d/uinput.conf` y
+`/etc/udev/rules.d/99-uinput-input.rules`, y agrega tu usuario al grupo
+`input`. Después cerrá sesión y volvé a entrar si se agregó el grupo.
 
 ### Harness funcional
 

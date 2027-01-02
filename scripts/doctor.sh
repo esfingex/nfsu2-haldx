@@ -598,6 +598,15 @@ else
     warn "el usuario no está en el grupo input; los mandos pueden no ser accesibles"
     suggest "sudo usermod -aG input $USER y volvé a iniciar sesión (opcional si usás teclado)"
 fi
+if [[ -e /sys/class/misc/uinput && -e /dev/uinput ]]; then
+    if [[ -r /dev/uinput && -w /dev/uinput ]]; then
+        ok "uinput cargado y accesible (AntiMicroX/teclado virtual)"
+    else
+        info "uinput cargado pero sin permiso de escritura; usá scripts/setup_uinput.sh si usás AntiMicroX"
+    fi
+else
+    info "uinput no cargado; usá scripts/setup_uinput.sh si usás AntiMicroX"
+fi
 
 # --- Mods ------------------------------------------------------------------
 section "Mods"

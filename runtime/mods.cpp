@@ -238,14 +238,20 @@ scanOverlay(const std::filesystem::path& directory) {
 }
 
 #ifdef NFS_D3D9_BACKEND
-uint64_t textureCacheBudgetBytes() {
-    if (const char* env = std::getenv("NFSU2_TEXTURE_CACHE_MB"); env && *env) {
-        char* end = nullptr;
-        errno = 0;
-        const unsigned long long mb = std::strtoull(env, &end, 10);
-        if (errno == 0 && end != env && *end == '\0' && mb >= 1 && mb <= 8192)
-            return static_cast<uint64_t>(mb) * 1024ULL * 1024ULL;
+uint64_t availableMemoryMiB() {
+#if defined(__linux__)
+    std::ifstream meminfo("/proc/meminfo");
+    std::string key;
+    unsigned long long kb = 0;
+    while (meminfo >> key >> kb) {
+        if (key == "MemAvailable:") {
+            meminfo.close();
+            return kb / 1024ULL;
+        }
+        std::string rest;
+        std::getline(meminfo, rest);
     }
+#endif
     unsigned long long ram_mb = 0;
 #if defined(_SC_PHYS_PAGES) && defined(_SC_PAGESIZE)
     const long pages = sysconf(_SC_PHYS_PAGES);
@@ -254,12 +260,27 @@ uint64_t textureCacheBudgetBytes() {
         ram_mb = static_cast<unsigned long long>(pages) *
                  static_cast<unsigned long long>(page_size) / (1024ULL * 1024ULL);
 #endif
-    // Budget proportional to RAM, clamped to a safe desktop range.
-    unsigned long long budget_mb = ram_mb / 16ULL;
+    return ram_mb / 2ULL; // conservative fallback when MemAvailable is unavailable
+}
+
+uint64_t textureCacheBudgetBytes() {
+    if (const char* env = std::getenv("NFSU2_TEXTURE_CACHE_MB"); env && *env) {
+        char* end = nullptr;
+        errno = 0;
+        const unsigned long long mb = std::strtoull(env, &end, 10);
+        if (errno == 0 && end != env && *end == '\0' && mb >= 1 && mb <= 16384)
+            return static_cast<uint64_t>(mb) * 1024ULL * 1024ULL;
+    }
+    const unsigned long long available_mb = availableMemoryMiB();
+    // Keep a generous cache (a quarter of currently available memory, clamped)
+    // so the decoded TPF working set stays resident without evictions.
+    unsigned long long budget_mb = available_mb / 4ULL;
     if (budget_mb < 256)
         budget_mb = 256;
-    if (budget_mb > 2048)
-        budget_mb = 2048;
+    if (budget_mb > 8192)
+        budget_mb = 8192;
+    if (available_mb > 0 && budget_mb > available_mb)
+        budget_mb = available_mb;
     return budget_mb * 1024ULL * 1024ULL;
 }
 
@@ -353,7 +374,7 @@ void startTexturePrefetch(ModState& state) {
         if (value == "0" || value == "false" || value == "off" || value == "no")
             return;
     }
-    if (state.cache_budget_bytes < 512ULL * 1024ULL * 1024ULL)
+    if (state.cache_budget_bytes < 128ULL * 1024ULL * 1024ULL)
         return;
     state.prefetch_jobs.clear();
     for (size_t i = 0; i < state.mods.size(); ++i) {
@@ -376,7 +397,7 @@ void startTexturePrefetch(ModState& state) {
         if (parsed >= 1 && parsed <= 8)
             threads = static_cast<unsigned>(parsed);
     } else {
-        threads = std::max(1u, std::min(4u, threads / 8u > 0 ? threads / 8u : 1u));
+        threads = std::max(1u, std::min(8u, threads / 4u > 0 ? threads / 4u : 1u));
     }
     state.prefetch_next.store(0);
     state.prefetch_stop.store(false);
@@ -840,8 +861,9 @@ void modsInit(const std::string& game_root) {
 #endif
 #ifdef NFS_D3D9_BACKEND
     NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "NFSU2-Mods",
-                    "texture cache budget=%llu MiB (NFSU2_TEXTURE_CACHE_MB)",
-                    static_cast<unsigned long long>(g_state.cache_budget_bytes / (1024ULL * 1024ULL)));
+                    "texture cache budget=%llu MiB (available=%llu MiB, auto unless NFSU2_TEXTURE_CACHE_MB)",
+                    static_cast<unsigned long long>(g_state.cache_budget_bytes / (1024ULL * 1024ULL)),
+                    static_cast<unsigned long long>(availableMemoryMiB()));
 #endif
     if (g_state.mods.empty())
         NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "NFSU2-Mods", "no active mods");

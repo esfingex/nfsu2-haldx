@@ -89,11 +89,15 @@ suben con su cadena de mipmaps original; los BMP se expanden a BGRA8 con
 mipmaps generados. No hace falta TexMod, ReShade ni DLLs ASI de Windows; el
 juego original y sus archivos no se modifican.
 
-Las texturas decodificadas se guardan en una caché LRU por memoria
-(`NFSU2_TEXTURE_CACHE_MB`; por defecto ~RAM/16, acotado a 256 MiB–2 GiB, aquí
-2 GiB) y se pre-decodifican en segundo plano al arrancar con hilos worker
-(`NFSU2_TPF_PREFETCH=0` lo desactiva, `NFSU2_TPF_PREFETCH_THREADS=N` fija los
-hilos) para no volver a descifrar e inflar el TPF en cada cambio de pantalla.
+Las texturas decodificadas se guardan en una caché LRU por memoria. El
+presupuesto se calcula automáticamente al arrancar a partir de la **memoria
+disponible** del sistema (`MemAvailable` en Linux: un cuarto, acotado a
+256 MiB–8 GiB), o se fija con `NFSU2_TEXTURE_CACHE_MB` / `texture_cache_mb`
+(hasta 16 GiB). Un prefetch asíncrono en segundo plano decodifica los TPF al
+iniciar, con workers según CPUs (`NFSU2_TPF_PREFETCH=0`/`tpf_prefetch=0` lo
+desactiva y `NFSU2_TPF_PREFETCH_THREADS=N`/`tpf_prefetch_threads=N` fija los
+hilos) para mantener las texturas en memoria y no volver a descifrar e inflar
+el TPF en cada cambio de pantalla.
 Si una carga tarda, la telemetría emite una línea `spike max_ms=... hash_ms=...
 tpf_ms=... cb_ms=... dec=... hit=... ev=... cache_mb=... file_kb=...
 read_ms=... open_ms=... reads=... opens=...` que separa hash/callback TPF,

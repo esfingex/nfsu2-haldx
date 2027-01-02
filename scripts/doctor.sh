@@ -187,6 +187,9 @@ declare -A env_for_key=(
     [depth_of_field]=NFSU2_DEPTH_OF_FIELD
     [car_headlights]=NFSU2_CAR_HEADLIGHTS
     [feng_trace]=NFSU2_FENG_TRACE
+    [texture_cache_mb]=NFSU2_TEXTURE_CACHE_MB
+    [tpf_prefetch]=NFSU2_TPF_PREFETCH
+    [tpf_prefetch_threads]=NFSU2_TPF_PREFETCH_THREADS
 )
 
 declare -A config_values=()

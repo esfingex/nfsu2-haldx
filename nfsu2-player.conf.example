@@ -91,10 +91,10 @@ tpf_prefetch_threads = auto
 # or QA runs (1/true/on, 0/false/off).
 # telemetry = 0
 
-# AntiMicroX .amgp profile. The player reads it directly; AntiMicroX is only
-# the editor. If AntiMicroX is running, live mode disables the reader and lets
-# AntiMicroX inject the keys; closing it switches back to the .amgp file.
-# antimicrox_profile = /home/user/Games/game.gamecontroller.amgp
+# Included gamepad profile (AntiMicroX .amgp format). The player reads it
+# directly; AntiMicroX is only the editor. The installer points this at the
+# installed copy under share/nfsu2-haldx/.
+antimicrox_profile = config/nfsu2-haldx.gamecontroller.amgp
 # antimicrox_live = auto   # auto | 1 (force live) | 0 (force .amgp)
 
 # Automated front-end test aids (off by default).

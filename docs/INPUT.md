@@ -51,11 +51,19 @@ sudo pacman -S antimicrox
 Claves de `nfsu2-player.conf`:
 
 ```ini
-antimicrox_profile = /ruta/a/mi-mando.amgp
+antimicrox_profile = config/nfsu2-haldx.gamecontroller.amgp
 antimicrox_live = auto       # auto | 1 (forzar live) | 0 (forzar .amgp)
 gamepad = 0                  # opcional: evitar doble entrada si AntiMicroX
                              # reenvía el mando como teclado
 ```
+
+El repositorio incluye `config/nfsu2-haldx.gamecontroller.amgp` con el mapeo
+recomendado para NFSU2 (A=acelerar, B=frenar, D-pad=flechas, LB=mirar atrás,
+RB=SMS, Back=mapa, Start=pausa, LS=cámara, RS=reiniciar coche, X=freno de
+mano, Y=nitros, Guide=bocina). `scripts/install.sh` lo copia a
+`<prefijo>/share/nfsu2-haldx/nfsu2-haldx.gamecontroller.amgp` y apunta ahí la
+configuración inicial; también podés editarlo con AntiMicroX y usarlo con
+`antimicrox_profile = config/nfsu2-haldx.gamecontroller.amgp`.
 
 Si el perfil `.amgp` no existe, el player simplemente ignora el lector de
 perfil. Con AntiMicroX en ejecución y `antimicrox_live` activo, el player deja

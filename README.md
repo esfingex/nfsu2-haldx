@@ -53,25 +53,6 @@ cd nfsu2-haldx
   (`--jobs N` lo fija a mano) y lo instala en `~/.local/share/nfsu2-haldx`
   (lanzador `bin/nfsu2-player` y entrada de escritorio).
 
-Lo generado en `gen/` y `work/` queda solo en tu equipo y no se sube a GitHub.
-Todas las opciones están en `./scripts/prepare.sh --help`.
-
-Tiempos esperados (referencia: 28 hilos / 62 GiB, `--jobs 10`, clon limpio con
-el `SPEED2.EXE` v1.3 y DXVK Native ya extraído):
-
-| Etapa | Frío (sin `catalog.json`) | Con `--reuse-catalog` |
-|---|---|---|
-| Normalizar + seeds vtable/RTTI | ~122 s | ~122 s |
-| Catálogo de funciones | ~95 s | 0 s (reutiliza `catalog.json`) |
-| Lift a `gen/` (97 TUs, 27.742 funciones) | ~167 s | ~158 s* |
-| Configure, build e instalación | ~6–7 min (~401 s) | ~6–7 min |
-| Total | **784 s (~13:04)** medido | ~11,3 min estimado |
-
-* Medido en corrida aislada `haldx_lift.py --reuse-catalog`: 279,6 s incluyendo
-normalización, seeds y lift (158 s), sin rebuild. En un solo proceso la
-catalogación tardaba ~7,5 min (451 s); con workers el total frío baja de ~20 min
-a ~13 min sin cambiar `catalog.json`.
-
 Para recompilar cambios de código con todo ya preparado:
 
 ```bash
@@ -149,27 +130,6 @@ Los mods locales (por ejemplo texturas `.tpf`) se colocan en `mods/`; ver
 haldx-console --project . --ticks 3 \
   --game-root "/ruta/Need for Speed Underground 2"
 ```
-
-## Qué es `work/` (y por qué no está en GitHub)
-
-`work/`, `gen/` y `build/` son locales y están en `.gitignore`: contienen
-derivados de tu copia legal del juego (código liftado, ejecutable de análisis,
-capturas, logs) y artefactos de compilación que no deben publicarse. **No hace
-falta subirlos para compilar en otro equipo**: se regeneran al correr
-`./scripts/prepare.sh` con la copia del juego y el tarball de DXVK Native.
-
-| Ruta local | Cómo se genera | ¿Necesaria para compilar? |
-|---|---|---|
-| `work/dxvk-native/` | `scripts/prepare_dxvk.sh <tarball>` (lo llama `prepare.sh`) | Sí, desde tu tarball de DXVK Native |
-| `work/pcrecomp-upstream/`, `work/pcrecomp-patched/` | `scripts/lift_game.sh` clona upstream y aplica los parches de `../haldx/patches/pcrecomp` | Sí, automático |
-| `gen/` | `scripts/lift_game.sh` a partir de tu `SPEED2.EXE` | Sí, automático (requiere tu copia legal) |
-| `work/rust-target/release/libgraphics_cache.so` | opcional (crate externo + `patches/graphics_cache/`) | No: sin él se usa el fallback C++ (funciona, más lento) |
-| `work/catalog.json`, `work/forge/`, `work/funcional/`, `work/action.log`, capturas, `work/release/` | resultados de lift, tests, QA y publicación | No |
-
-En otro equipo alcanza con clonar `haldx` y `nfsu2-haldx`, tener tu copia legal
-del juego y el tarball de DXVK Native, y ejecutar `./scripts/prepare.sh` con
-`--game-root` y `--dxvk-tarball`.
-
 ## Preparación manual (avanzada)
 
 ```bash

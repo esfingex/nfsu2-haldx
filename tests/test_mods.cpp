@@ -297,6 +297,30 @@ bool writeDragSteeringManifest(const std::filesystem::path& path, bool enabled) 
     return static_cast<bool>(out);
 }
 
+bool writeOverlayManifest(const std::filesystem::path& path, const char* id, int priority,
+                          bool enabled, const char* overlay) {
+    std::ofstream out(path, std::ios::trunc);
+    if (!out)
+        return false;
+    out << "id = " << id << "\n"
+        << "type = overlay\n"
+        << "enabled = " << (enabled ? "1" : "0") << "\n"
+        << "priority = " << priority << "\n";
+    if (overlay)
+        out << "overlay = " << overlay << "\n";
+    return static_cast<bool>(out);
+}
+
+bool writeTextFile(const std::filesystem::path& path, const char* text) {
+    std::error_code error;
+    std::filesystem::create_directories(path.parent_path(), error);
+    if (error)
+        return false;
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    out << text;
+    return static_cast<bool>(out);
+}
+
 int runOverride(const std::vector<uint8_t>& pixels,
                 HaldxD3D9TextureReplacement* output = nullptr) {
     HaldxD3D9TextureUpload upload{};
@@ -556,6 +580,42 @@ int main() {
                     status = 33;
                 }
                 nfsu2::modsShutdown();
+            }
+        }
+        if (status == 0) {
+            const std::filesystem::path low_dir = root / "overlay-low";
+            const std::filesystem::path high_dir = root / "overlay-high";
+            const bool setup_ok =
+                writeTextFile(low_dir / "files" / "overlay" / "test.bin", "low") &&
+                writeOverlayManifest(low_dir / "mod.ini", "overlay-low", 10, true, "files") &&
+                writeTextFile(high_dir / "files" / "overlay" / "TEST.BIN", "high") &&
+                writeOverlayManifest(high_dir / "mod.conf", "overlay-high", 20, true, nullptr);
+            if (!setup_ok) {
+                status = 35;
+            } else {
+                std::string host;
+                nfsu2::modsInit("");
+                if (!nfsu2::modsResolveFile("overlay/test.bin", host) ||
+                    host.find("overlay-high") == std::string::npos) {
+                    status = 36; // higher-priority overlay (mod.conf, default files dir) wins
+                } else if (nfsu2::modsResolveFile("overlay/missing.bin", host)) {
+                    status = 37;
+                }
+                nfsu2::modsShutdown();
+            }
+            if (status == 0) {
+                std::string host;
+                if (!writeOverlayManifest(high_dir / "mod.conf", "overlay-high", 20, false,
+                                          nullptr)) {
+                    status = 38;
+                } else {
+                    nfsu2::modsInit("");
+                    if (!nfsu2::modsResolveFile("OVERLAY/TEST.BIN", host) ||
+                        host.find("overlay-low") == std::string::npos) {
+                        status = 39; // case-insensitive request falls back to the enabled overlay
+                    }
+                    nfsu2::modsShutdown();
+                }
             }
         }
         if (status == 0) {

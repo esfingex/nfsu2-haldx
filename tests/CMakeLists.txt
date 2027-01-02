@@ -54,6 +54,34 @@ add_test(NAME nfsu2.doctor
     COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/doctor_selftest.sh"
 )
 
+add_executable(test_guest_profile test_guest_profile.cpp
+    "${CMAKE_CURRENT_SOURCE_DIR}/../runtime/guest_profile.cpp"
+)
+target_include_directories(test_guest_profile PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/../runtime"
+)
+target_link_libraries(test_guest_profile PRIVATE haldx::haldx_port)
+if(MSVC)
+    target_compile_options(test_guest_profile PRIVATE /W4 /WX)
+else()
+    target_compile_options(test_guest_profile PRIVATE -Wall -Wextra -Werror)
+endif()
+add_test(NAME nfsu2.guest_profile COMMAND test_guest_profile)
+
+add_executable(test_native_hooks test_native_hooks.c
+    "${CMAKE_CURRENT_SOURCE_DIR}/../runtime/native_hooks.c"
+)
+target_include_directories(test_native_hooks PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/stub_recomp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../runtime"
+)
+if(MSVC)
+    target_compile_options(test_native_hooks PRIVATE /W4 /WX)
+else()
+    target_compile_options(test_native_hooks PRIVATE -Wall -Wextra -Werror)
+endif()
+add_test(NAME nfsu2.native_hooks COMMAND test_native_hooks)
+
 if(NOT TARGET nfsu2-player)
     return()
 endif()

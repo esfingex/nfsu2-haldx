@@ -26,4 +26,4 @@ Runtime invitado portable y HLE propio de NFSU2.
 
 `runtime/` conserva el bootstrap del runtime/PE, el `GameProfile`, la política
 de registro y los hooks específicos de NFSU2; los mecanismos genéricos viven en
-`../haldx`.
+`../haldx`. Los artefactos locales de ejecución no se versionan.

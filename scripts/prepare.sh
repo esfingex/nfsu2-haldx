@@ -286,6 +286,7 @@ print_plan() {
         echo "  - instalar el juego en $prefix (lanzador + entrada de escritorio)"
     fi
     echo "  - paralelismo de catalogación/compilación: $jobs jobs (automático según CPU/RAM; fijalo con --jobs N)"
+    echo "  - lo generado en gen/ y work/ queda solo en este equipo; no se sube a GitHub"
     echo "  - puede tardar varios minutos y usar bastante RAM"
     if $run_player; then
         echo "  - al terminar, abrir el juego"

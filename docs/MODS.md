@@ -98,6 +98,10 @@ iniciar, con workers según CPUs (`NFSU2_TPF_PREFETCH=0`/`tpf_prefetch=0` lo
 desactiva y `NFSU2_TPF_PREFETCH_THREADS=N`/`tpf_prefetch_threads=N` fija los
 hilos) para mantener las texturas en memoria y no volver a descifrar e inflar
 el TPF en cada cambio de pantalla.
+Si una carga tarda, la telemetría emite una línea `spike max_ms=... hash_ms=...
+tpf_ms=... cb_ms=... dec=... hit=... ev=... cache_mb=... file_kb=...
+read_ms=... open_ms=... reads=... opens=...` que separa hash/callback TPF,
+decodificación y tiempo/bytes de archivos HLE del juego.
 
 `exclude_texture` y `hide_texture` permiten afinar un paquete sin editarlo.
 Por ejemplo, para usar Redux HD pero conservar una textura puntual del juego:

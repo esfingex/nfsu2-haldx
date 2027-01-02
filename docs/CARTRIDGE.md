@@ -55,6 +55,12 @@ export NFSU2_GAME_ROOT="/ruta/Need for Speed Underground 2"
 La carpeta debe contener `SPEED2.EXE` y los datos del juego (`GLOBAL/`,
 `CARS/`, `TRACKS/`, `SOUND/`, `MOVIES/`, `SDATA/`, etc.).
 
+## Artefactos locales
+
+Los artefactos de ejecución preparados localmente se compilan dentro del
+cartucho (`nfsu2_guest`) y del player cuando el runtime está activo. Quedan
+solo en el entorno local y no se versionan.
+
 ## Compilación e instalación
 
 El camino recomendado es un solo comando:
@@ -69,7 +75,8 @@ El script muestra el plan y pide confirmación, instala las dependencias del
 sistema según la distribución, compila e instala `haldx`, extrae DXVK Native
 en `work/dxvk-native`, ejecuta `scripts/lift_game.sh` (si falta `gen/`) y deja
 el juego instalado con `scripts/install.sh`. Ver el detalle y las opciones en
-el [`README.md`](../README.md#1-preparar-el-juego-una-vez).
+el [`README.md`](../README.md#1-preparar-el-juego-una-vez). `work/` y `gen/`
+son locales y regenerables; no se versionan.
 
 Para recompilar cambios de código o correr los gates con los artefactos ya
 preparados:

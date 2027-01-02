@@ -86,11 +86,6 @@ tpf_prefetch_threads = auto
 # also hides warnings.
 # log_level = warn
 
-# Local diagnostic/telemetry log (work/action.log, work/crash and perf rows).
-# Off by default; nothing is sent off the machine. Enable only for debugging
-# or QA runs (1/true/on, 0/false/off).
-# telemetry = 0
-
 # AntiMicroX .amgp profile. The player reads it directly; AntiMicroX is only
 # the editor. If AntiMicroX is running, live mode disables the reader and lets
 # AntiMicroX inject the keys; closing it switches back to the .amgp file.

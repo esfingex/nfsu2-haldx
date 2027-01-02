@@ -21,9 +21,6 @@ un gate de verificación o evidencia de QA.
 - [x] Hilo worker para el invitado y loop SDL3 en el hilo principal.
 - [x] HLE genérico, port kit, host SDL3 y headers de runtime en `haldx`;
       `GameProfile` estándar en `runtime/guest_profile.cpp`.
-- [ ] Mover el bootstrap PE/dispatch restante a `haldx` (opcional, refactor
-      grande).
-- [ ] `init` headless sin bloquear (el player ya usa worker).
 
 ## v0.3 — Gráficos, audio e input
 
@@ -32,21 +29,14 @@ un gate de verificación o evidencia de QA.
 - [x] DirectInput sobre el host SDL3: teclado → DIK, eventos bufferizados y
       perfiles `.amgp`.
 - [x] Front-end renderizado: título, menús y selección.
-- [ ] Audio/input Android.
 
 ## v0.4 — Jugable
 
 - [x] Intros, menús, mundo libre y carrera.
-- [ ] Cierre/reapertura limpia de pausa, mapa y SMS nativos (FEng) y submenús.
-- [ ] Paridad visual con la versión original (post-proceso, MSAA, crowd).
-- [ ] Entrada al garaje y reflejos.
-- [ ] Comparativa general con la versión original.
 
 ## v0.5 — Extras de NFSU2
 
-- [ ] Coches regionales (Peugeot 106, Opel Corsa).
 - [x] Widescreen, minimapa y velocímetro.
-- [ ] Layouts de gamepad/táctil (ya se leen perfiles `.amgp` y remaps).
 
 ## v0.6 — Mods, visuales y herramientas
 
@@ -68,8 +58,3 @@ un gate de verificación o evidencia de QA.
 - [x] Preparación por sistema operativo (`scripts/prepare.sh`), script de
       ejecución (`scripts/play.sh`), instalación de escritorio y documentación
       simplificada en dos pasos: preparar y jugar.
-
-## Plataformas futuras
-
-- [ ] Android: backends de audio/input y build propio.
-- [ ] Windows: build y backends de plataforma.

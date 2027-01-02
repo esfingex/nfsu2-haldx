@@ -55,12 +55,6 @@ genéricas de plataforma viven en `haldx`.
 - `patches/graphics_cache/`: parche opcional del crate Rust compartido
   `libgraphics_cache.so` (el guard en C++ cubre librerías viejas).
 
-## Telemetría
-
-`telemetry` (`NFSU2_TELEMETRY`) está **apagada por defecto**. Encendida escribe
-diagnóstico local en `work/action.log` y `work/crash/`; no envía nada fuera de
-la máquina.
-
 ## Límite conocido
 
 El runtime no implementa 3DNow!: el juego usa las rutas MMX/SSE/SSE2. Es una

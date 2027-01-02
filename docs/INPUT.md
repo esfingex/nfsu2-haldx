@@ -31,8 +31,7 @@ grep -A1 -E 'Name=|Handlers=' /proc/bus/input/devices | grep -i -B1 -A1 'js\|gam
   al grupo `input`. `scripts/doctor.sh` avisa si el usuario no está en
   `input`, aunque los mandos pueden funcionar igual por ACL.
 - Si el mando no aparece en el player, probar `log_keys = 1` o
-  `pad_debug = 1` en la config para ver eventos en `work/input.log` /
-  `work/pad.log`.
+  `pad_debug = 1` en la config para ver los eventos de entrada en el log.
 
 ## 2. AntiMicroX (opcional)
 

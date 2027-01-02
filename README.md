@@ -121,7 +121,7 @@ NFSU2_CAR_HEADLIGHTS / car_headlights
 Aceptan `0/1`, `off/on`, `false/true`; si no están definidas se usa el valor
 guardado del juego. Son overrides **en memoria** (no escriben el registro). Para
 diagnóstico de pantallas FEng: `NFSU2_FENG_TRACE=1` / `feng_trace = 1` registra
-en `work/action.log` las pantallas activas y los cierres `feng hide`.
+las pantallas activas y los cierres `feng hide`.
 
 Los mods locales (por ejemplo texturas `.tpf`) se colocan en `mods/`; ver
 [docs/MODS.md](docs/MODS.md). Para el host headless de contrato:
@@ -220,7 +220,7 @@ mandos, AntiMicroX y diagnóstico de errores.
   propia en FLAC, mods nativos, editor de guardado y `save_tool.py`.
 - [docs/SOUNDTRACK.md](docs/SOUNDTRACK.md): catálogo real de 27 pistas EA Trax
   (FE/IG) y reglas de mapeo de archivos FLAC.
-- [docs/ROADMAP.md](docs/ROADMAP.md): estado y próximos pasos.
+- [docs/ROADMAP.md](docs/ROADMAP.md): estado del proyecto.
 - [docs/RELEASE.md](docs/RELEASE.md): límites de publicación y tarball
   source-only.
 - [`../haldx/docs/GRAPHICS.md`](../haldx/docs/GRAPHICS.md): puente D3D9 → DXVK

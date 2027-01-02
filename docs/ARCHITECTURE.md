@@ -39,7 +39,7 @@ SDL3 host (haldx::sdl3_host)
 - `runtime/native_hooks.c`: hooks de las features nativas (rubberband,
   unique visuals, luces de frontend, drag steering).
 - `linux/sdl3_host.cpp`: política NFSU2 sobre `haldx::sdl3_host` (fast-start,
-  hotkeys de overlay/engage, probes y telemetría).
+  hotkeys de overlay/engage y probes).
 - `tools/save_tool.py` y `tools/save_editor_gui.py` (vía
   `scripts/save-editor.sh`): inspección/edición de perfiles de guardado,
   métricas de física, optimización de reglaje, backups y limpieza de autos y
@@ -63,12 +63,7 @@ target_link_libraries(nfsu2_cartridge PRIVATE haldx::haldx haldx::d3d9 haldx::sd
 
 La dependencia es en un solo sentido: `nfsu2-haldx` → `haldx`.
 
-## Artefactos locales
-
-Los artefactos de ejecución preparados localmente no se versionan ni se
-distribuyen. El repositorio público conserva el código del cartucho, la
-configuración y la integración con haldx; si faltan esos artefactos, el build
-genera un cartucho stub válido para pruebas de contrato.
+## Mods
 
 Los mods y sus assets viven en `mods/` (ignorado): el runtime los descubre al
 arrancar y aplica texturas, overlays, PostFX/LUT y features nativas en memoria.

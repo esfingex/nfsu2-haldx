@@ -22,6 +22,34 @@ else()
 endif()
 add_test(NAME nfsu2.perf_window COMMAND test_perf_window)
 
+add_executable(test_decompress test_decompress.cpp
+    "${CMAKE_CURRENT_SOURCE_DIR}/../runtime/decompress.c"
+)
+target_include_directories(test_decompress PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/../runtime"
+)
+if(MSVC)
+    target_compile_options(test_decompress PRIVATE /W4 /WX)
+else()
+    target_compile_options(test_decompress PRIVATE -Wall -Wextra -Werror)
+endif()
+add_test(NAME nfsu2.decompress COMMAND test_decompress)
+
+add_executable(test_decompress_override test_decompress_override.c
+    "${CMAKE_CURRENT_SOURCE_DIR}/../runtime/overrides.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../runtime/decompress.c"
+)
+target_include_directories(test_decompress_override PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/stub_recomp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../runtime"
+)
+if(MSVC)
+    target_compile_options(test_decompress_override PRIVATE /W4 /WX)
+else()
+    target_compile_options(test_decompress_override PRIVATE -Wall -Wextra -Werror)
+endif()
+add_test(NAME nfsu2.decompress_override COMMAND test_decompress_override)
+
 if(NOT TARGET nfsu2-player)
     return()
 endif()

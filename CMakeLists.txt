@@ -165,6 +165,7 @@ if(NFSU2_WITH_RUNTIME)
         runtime/png_lut.cpp
         runtime/tpf.cpp
         runtime/overrides.c
+        runtime/decompress.c
         runtime/widescreen.c
         runtime/native_hooks.c
         "${NFSU2_PLATFORM_DIR}/headless_stubs.cpp"
@@ -264,6 +265,7 @@ if(NFSU2_WITH_RUNTIME AND NFSU2_BUILD_PLAYER AND UNIX AND NOT APPLE)
             runtime/png_lut.cpp
             runtime/tpf.cpp
             runtime/overrides.c
+            runtime/decompress.c
             "${NFSU2_PLATFORM_DIR}/headless_stubs.cpp"
             "${NFSU2_PLATFORM_DIR}/adpf_stub.cpp"
             runtime/widescreen.c

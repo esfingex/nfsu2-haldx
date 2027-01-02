@@ -4,5 +4,6 @@
 # Desktop/Linux runs the original lifted body of 0x005C68D0 (Bleach Bypass);
 # the Android gamma override lives in android/platform/overrides_android.c.
 # VA        reason
+0x00574670  Decompression dispatcher (JDLZ/COMP/RAWW) hot in load profiles; pure C, HUFF kept lifted
 0x006F5FC5  Cyrix probe (sahf/div/lahf): DIV flags are undefined and not modelled
 0x0075CFD0  CRT memcpy/memmove: computed jumps into unrolled blocks are not all lifted entries

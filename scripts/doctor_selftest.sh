@@ -268,7 +268,7 @@ expect_text "region inválida"
 
 # 6. Local source checkout detection (play.sh path) with fake repo artifacts.
 fake_repo="$tmp/fakerepo"
-fake_prefix="$tmp/haldx-install"
+fake_prefix="$tmp/haldx-anchored"
 fake_pcrecomp="$tmp/pcrecomp"
 mkdir -p "$fake_repo/scripts" "$fake_repo/runtime" "$fake_repo/build/bin" \
     "$fake_repo/gen" "$fake_repo/work/dxvk-native/usr/lib" \

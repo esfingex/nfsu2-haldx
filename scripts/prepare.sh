@@ -10,7 +10,7 @@ repo_root=$PWD
 
 game_root="${NFSU2_GAME_ROOT:-}"
 dxvk_tarball="${NFSU2_DXVK_TARBALL:-}"
-haldx_prefix="${HALD_X_PREFIX:-$repo_root/../haldx-install}"
+haldx_prefix="${HALD_X_PREFIX:-$HOME/.local/share/haldx}"
 haldx_source="${HALD_X_SOURCE:-$repo_root/../haldx}"
 prefix="${HOME}/.local/share/nfsu2-haldx"
 work_dir="work"
@@ -43,7 +43,7 @@ Opciones:
   --game-root DIR        carpeta con SPEED2.EXE (o variable NFSU2_GAME_ROOT)
   --dxvk-tarball FILE    tarball de DXVK Native si no está extraído
   --haldx-source DIR     checkout de haldx (default: ../haldx)
-  --haldx-prefix DIR     prefijo donde se instala haldx (default: ../haldx-install)
+  --haldx-prefix DIR     prefijo donde se instala haldx (default: ~/.local/share/haldx)
   --prefix DIR           prefijo del juego instalado (default: ~/.local/share/nfsu2-haldx)
   --pcrecomp DIR         checkout de pcrecomp (default: $NFSU2_PCRECOMP o ../pcrecomp)
   --work-dir DIR         carpeta de trabajo/DXVK (default: work)

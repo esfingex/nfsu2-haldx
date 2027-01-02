@@ -16,7 +16,7 @@ analysis_sha256=d994613520bff971dee836f1f072580acb2e440832fa51061f8097656d5d04b1
 game_root="${NFSU2_GAME_ROOT:-}"
 pcrecomp="${NFSU2_PCRECOMP:-}"
 dxvk_tarball="${NFSU2_DXVK_TARBALL:-}"
-haldx_prefix="${HALD_X_PREFIX:-../haldx-install}"
+haldx_prefix="${HALD_X_PREFIX:-$HOME/.local/share/haldx}"
 prefix="${HOME}/.local/share/nfsu2-haldx"
 work_dir="work"
 gen_dir="gen"
@@ -44,7 +44,7 @@ Required:
 Options:
   --pcrecomp DIR         pcrecomp checkout (default $NFSU2_PCRECOMP or ../pcrecomp)
   --dxvk-tarball FILE    dxvk-native-3.1.1-steamrt-sniper.tar.gz if not extracted
-  --haldx-prefix DIR     installed haldx prefix (default $HALD_X_PREFIX or ../haldx-install)
+  --haldx-prefix DIR     installed haldx prefix (default $HALD_X_PREFIX or ~/.local/share/haldx)
   --prefix DIR           install prefix (default ~/.local/share/nfsu2-haldx)
   --work-dir DIR         analysis/catalog/deps directory (default work)
   --gen-dir DIR          lifted C output directory (default gen)

@@ -12,7 +12,7 @@ installed_player="$installed_prefix/bin/nfsu2-player"
 
 cartridge="build/bin/libnfsu2_cartridge.so"
 if [[ -f $cartridge ]]; then
-    haldx_prefix="${HALD_X_PREFIX:-../haldx-install}"
+    haldx_prefix="${HALD_X_PREFIX:-$HOME/.local/share/haldx}"
     haldx_bin="${HALD_X_BIN:-}"
     if [[ -z $haldx_bin ]]; then
         if [[ -x "$haldx_prefix/bin/haldx" ]]; then

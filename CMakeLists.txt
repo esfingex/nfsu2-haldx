@@ -29,8 +29,8 @@ option(NFSU2_GUEST_LTO "ThinLTO over the lifted guest C (Clang + lld; slow cold 
 
 # haldx is the console; this project is only the cartridge. Install haldx once
 # and point CMAKE_PREFIX_PATH at the install prefix:
-#   cmake --install ../haldx/build/release --prefix ../haldx-install
-#   cmake -S . -B build -DCMAKE_PREFIX_PATH=../haldx-install
+#   cmake --install ../haldx/build/release --prefix ~/.local/share/haldx
+#   cmake -S . -B build -DCMAKE_PREFIX_PATH=~/.local/share/haldx
 find_package(haldx 0.1 REQUIRED)
 find_package(ZLIB REQUIRED)
 

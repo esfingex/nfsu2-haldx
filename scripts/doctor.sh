@@ -93,7 +93,7 @@ while (($#)); do
 done
 
 if [[ -n $repo_root ]]; then
-    [[ -z $haldx_prefix ]] && haldx_prefix="$repo_root/../haldx-install"
+    [[ -z $haldx_prefix ]] && haldx_prefix="$HOME/.local/share/haldx"
     [[ -z $dxvk_root ]] && dxvk_root="$repo_root/work/dxvk-native"
 fi
 

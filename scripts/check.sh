@@ -5,7 +5,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.." || exit 1
 
-haldx_prefix="${HALD_X_PREFIX:-../haldx-install}"
+haldx_prefix="${HALD_X_PREFIX:-$HOME/.local/share/haldx}"
 if [[ ! -f "$haldx_prefix/lib/cmake/haldx/haldxConfig.cmake" ]]; then
     echo "check: haldx is not installed at '$haldx_prefix' (missing lib/cmake/haldx/haldxConfig.cmake)" >&2
     echo "       install it first: ../haldx/scripts/install.sh --prefix $haldx_prefix" >&2

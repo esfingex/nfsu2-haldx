@@ -98,10 +98,10 @@ player_bin="build/bin/nfsu2-player"
 input_bin="build/bin/nfsu2-input"
 graphics_lib="build/bin/libgraphics_cache.so"
 cartridge_bin="build/bin/libnfsu2_cartridge.so"
-[[ -f $player_bin ]] || die "player not built at $player_bin (run: cmake -S . -B build -DCMAKE_PREFIX_PATH=../haldx-install && cmake --build build)"
+[[ -f $player_bin ]] || die "player not built at $player_bin (run: cmake -S . -B build -DCMAKE_PREFIX_PATH=~/.local/share/haldx && cmake --build build)"
 [[ -f $cartridge_bin ]] || die "cartridge not built at $cartridge_bin (build the nfsu2_cartridge target too)"
 
-haldx_prefix="${HALD_X_PREFIX:-../haldx-install}"
+haldx_prefix="${HALD_X_PREFIX:-$HOME/.local/share/haldx}"
 haldx_lib="$haldx_prefix/lib/libhaldx.so.0"
 haldx_bin="$haldx_prefix/bin/haldx"
 [[ -f $haldx_lib ]] || die "haldx port kit not found at $haldx_lib

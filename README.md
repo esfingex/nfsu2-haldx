@@ -43,7 +43,7 @@ cd nfsu2-haldx
 `--yes`):
 
 - instala las dependencias del sistema que falten;
-- compila e instala `haldx` en `../haldx-install`;
+- compila e instala `haldx` en `~/.local/share/haldx` y enlaza sus binarios en `~/.local/bin`;
 - extrae DXVK Native en `work/dxvk-native`;
 - analiza tu copia legal `SPEED2.EXE`, levanta el código C local con `pcrecomp`
   + los parches de `haldx` (`gen/`) si falta, sin modificar tu carpeta del juego;
@@ -56,15 +56,31 @@ cd nfsu2-haldx
 Lo generado en `gen/` y `work/` queda solo en tu equipo y no se sube a GitHub.
 Todas las opciones están en `./scripts/prepare.sh --help`.
 
+Tiempos esperados (referencia: 28 hilos / 62 GiB, `--jobs 10`, clon limpio con
+el `SPEED2.EXE` v1.3 y DXVK Native ya extraído):
+
+| Etapa | Frío (sin `catalog.json`) | Con `--reuse-catalog` |
+|---|---|---|
+| Normalizar + seeds vtable/RTTI | ~122 s | ~122 s |
+| Catálogo de funciones | ~95 s | 0 s (reutiliza `catalog.json`) |
+| Lift a `gen/` (97 TUs, 27.742 funciones) | ~167 s | ~158 s* |
+| Configure, build e instalación | ~6–7 min (~401 s) | ~6–7 min |
+| Total | **784 s (~13:04)** medido | ~11,3 min estimado |
+
+* Medido en corrida aislada `haldx_lift.py --reuse-catalog`: 279,6 s incluyendo
+normalización, seeds y lift (158 s), sin rebuild. En un solo proceso la
+catalogación tardaba ~7,5 min (451 s); con workers el total frío baja de ~20 min
+a ~13 min sin cambiar `catalog.json`.
+
 Para recompilar cambios de código con todo ya preparado:
 
 ```bash
 ./scripts/prepare.sh --skip-deps --skip-haldx --skip-lift
 ```
 
-Si falta `haldx` instalado en `../haldx-install` (o `--haldx-prefix`), los
+Si falta `haldx` instalado en `~/.local/share/haldx` (o `--haldx-prefix`), los
 scripts lo avisan y muestran cómo instalarlo:
-`../haldx/scripts/install.sh --prefix ../haldx-install`.
+`../haldx/scripts/prepare.sh` (o `../haldx/scripts/install.sh --prefix ~/.local/share/haldx`).
 
 > En distribuciones sin SDL3 de desarrollo reciente (por ejemplo
 > Debian/Ubuntu antiguos), instalá SDL3 3.2+ y las herramientas de compilación
@@ -107,7 +123,7 @@ Los mods locales (por ejemplo texturas `.tpf`) se colocan en `mods/`; ver
 [docs/MODS.md](docs/MODS.md). Para el host headless de contrato:
 
 ```bash
-../haldx-install/bin/haldx-console --project . --ticks 3 \
+haldx-console --project . --ticks 3 \
   --game-root "/ruta/Need for Speed Underground 2"
 ```
 
@@ -143,14 +159,14 @@ scripts/prepare_dxvk.sh ~/Descargas/dxvk-native-3.1.1-steamrt-sniper.tar.gz
 
 # 3. haldx (si no usás scripts/prepare.sh del vecino)
 ../haldx/scripts/prepare.sh --skip-deps \
-  --prefix ../haldx-install \
+  --prefix ~/.local/share/haldx \
   --dxvk-include "$PWD/work/dxvk-native/usr/include/dxvk"
 # o, con haldx ya compilado:
-../haldx/scripts/install.sh --prefix ../haldx-install
+../haldx/scripts/install.sh --prefix ~/.local/share/haldx
 
 # 4. Levantar, compilar e instalar NFSU2
 scripts/lift_game.sh --game-root "/ruta/Need for Speed Underground 2" \
-  --haldx-prefix ../haldx-install
+  --haldx-prefix ~/.local/share/haldx
 
 # Gates: análisis estático, build, ctest y carga headless del cartucho
 scripts/check.sh

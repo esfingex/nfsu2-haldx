@@ -48,7 +48,7 @@ Options:
   --prefix DIR           install prefix (default ~/.local/share/nfsu2-haldx)
   --work-dir DIR         analysis/catalog/deps directory (default work)
   --gen-dir DIR          lifted C output directory (default gen)
-  --jobs N               build parallelism (default: auto from CPU and RAM)
+  --jobs N               catalog/build parallelism (default: auto from CPU and RAM)
   --reuse-catalog        reuse work/catalog.json if it already exists
   --force                regenerate gen/ even if it already exists
   --no-build             stop after lifting
@@ -278,6 +278,9 @@ check_game() {
 lift_game() {
     local args=(--project "$repo_root" --game-root "$game_root"
         --pcrecomp "$pcrecomp_dir" --work-dir "$work_dir" --gen-dir "$gen_dir")
+    if grep -q -- '--jobs' "$haldx_lift_dir/haldx_lift.py"; then
+        args+=(--jobs "$jobs")
+    fi
     if $reuse_catalog; then
         args+=(--reuse-catalog)
     fi

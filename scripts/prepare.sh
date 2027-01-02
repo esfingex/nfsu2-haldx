@@ -48,7 +48,7 @@ Opciones:
   --pcrecomp DIR         checkout de pcrecomp (default: $NFSU2_PCRECOMP o ../pcrecomp)
   --work-dir DIR         carpeta de trabajo/DXVK (default: work)
   --gen-dir DIR          C liftado (default: gen)
-  --jobs N               paralelismo de compilación (default: automático según CPU y RAM)
+  --jobs N               paralelismo de catalogación y compilación (default: automático según CPU y RAM)
   --skip-deps            no instala paquetes del sistema
   --skip-haldx           usa el haldx ya instalado en --haldx-prefix
   --skip-lift            no vuelve a levantar el juego; compila el gen/ actual
@@ -285,7 +285,7 @@ print_plan() {
     else
         echo "  - instalar el juego en $prefix (lanzador + entrada de escritorio)"
     fi
-    echo "  - paralelismo de compilación: $jobs jobs (automático según CPU/RAM; fijalo con --jobs N)"
+    echo "  - paralelismo de catalogación/compilación: $jobs jobs (automático según CPU/RAM; fijalo con --jobs N)"
     echo "  - lo generado en gen/ y work/ queda solo en este equipo; no se sube a GitHub"
     echo "  - puede tardar varios minutos y usar bastante RAM"
     if $run_player; then

@@ -47,6 +47,20 @@
 # Alternative renderer experiments (leave unset for DXVK Native).
 # renderer = vulkan_native
 
+# Visual effects: these override the game's saved options in memory for this
+# run; they never modify the persisted registry file (0/1, on/off). Unset
+# leaves the game's own setting untouched.
+# light_streaks = 0     # star streaks from bright lights (NFSU2_LIGHT_STREAKS)
+# light_glow = 1        # glow/bloom halos (NFSU2_LIGHT_GLOW)
+# overbright = 1        # global overbright (NFSU2_OVERBRIGHT)
+# motion_blur = 0       # motion blur (NFSU2_MOTION_BLUR)
+# bleach_bypass = 1     # bleach-bypass post-process (NFSU2_BLEACH_BYPASS)
+# fog = 1               # fog (NFSU2_FOG)
+# horizon_fog = 1       # horizon fog (NFSU2_HORIZON_FOG)
+# depth_of_field = 0    # depth of field (NFSU2_DEPTH_OF_FIELD)
+# car_headlights = 1    # car headlights (NFSU2_CAR_HEADLIGHTS)
+# feng_trace = 1        # diagnostic: log FEng screen changes (NFSU2_FENG_TRACE)
+
 # Seconds before the "no present" watchdog fires (default 30000 on desktop).
 # stall_ms = 60000
 

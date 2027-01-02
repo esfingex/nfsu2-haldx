@@ -196,7 +196,7 @@ void configureNfsu2GameProfile(const std::string& host_game_root) {
     profile.executable_name_lower = "speed2.exe";
     profile.command_line = "\"C:\\nfsu2\\SPEED2.EXE\"";
     profile.guest_environment_path = "C:\\nfsu2";
-    profile.persisted_registry_file = "android_registry.dat";
+    profile.persisted_registry_file = "nfsu2_registry.dat";
     profile.host_game_root = host_game_root;
     profile.image_base = 0x00400000u;
     profile.image_size = 0x00532000u;

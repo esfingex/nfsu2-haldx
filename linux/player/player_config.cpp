@@ -45,6 +45,16 @@ constexpr haldx::port::ConfigKey configKeys[] = {
     {"auto_shot_ms", "NFSU2_AUTO_SHOT_MS"},
     {"video_driver", "SDL_VIDEODRIVER"},
     {"virtual_pad", "NFSU2_VIRTUAL_PAD"},
+    {"light_streaks", "NFSU2_LIGHT_STREAKS"},
+    {"light_glow", "NFSU2_LIGHT_GLOW"},
+    {"overbright", "NFSU2_OVERBRIGHT"},
+    {"motion_blur", "NFSU2_MOTION_BLUR"},
+    {"bleach_bypass", "NFSU2_BLEACH_BYPASS"},
+    {"fog", "NFSU2_FOG"},
+    {"horizon_fog", "NFSU2_HORIZON_FOG"},
+    {"depth_of_field", "NFSU2_DEPTH_OF_FIELD"},
+    {"car_headlights", "NFSU2_CAR_HEADLIGHTS"},
+    {"feng_trace", "NFSU2_FENG_TRACE"},
 };
 
 } // namespace

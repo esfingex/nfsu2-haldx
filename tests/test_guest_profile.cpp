@@ -2,6 +2,7 @@
 // Standalone tests for the NFSU2 GameProfile facts and policy callbacks.
 #include "guest_profile.h"
 #include "mods.h"
+#include "registry_override.h"
 
 #include <chrono>
 #include <cstdint>
@@ -73,7 +74,7 @@ int main() {
     if (profile.guest_root != "C:\\nfsu2" || profile.guest_executable != "C:\\nfsu2\\SPEED2.EXE" ||
         profile.executable_name != "SPEED2.EXE" || profile.host_game_root != root.string() ||
         profile.image_base != 0x00400000u ||
-        profile.persisted_registry_file != "android_registry.dat" || profile.modules.size() != 1 ||
+        profile.persisted_registry_file != "nfsu2_registry.dat" || profile.modules.size() != 1 ||
         profile.modules[0].name != "server.dll" || !profile.map_guest_path ||
         !profile.resolve_host_path || !profile.is_disc_check_switch ||
         !profile.is_expected_missing_path || !profile.skip_file || !profile.observe_file_read ||
@@ -227,6 +228,28 @@ int main() {
         after.bytes != before.bytes + 64) {
         std::filesystem::remove_all(root, error);
         return 23;
+    }
+
+    std::size_t overrideCount = 0;
+    const nfsu2::RegistryOverride* overrides = nfsu2::registryOverrides(overrideCount);
+    if (!overrides || overrideCount < 9 ||
+        std::strcmp(nfsu2::registryOverrideEnv("g_lightstreaksenable"), "NFSU2_LIGHT_STREAKS") !=
+            0 ||
+        std::strcmp(nfsu2::registryOverrideEnv("g_overbrightenable"), "NFSU2_OVERBRIGHT") != 0 ||
+        nfsu2::registryOverrideEnv("unknown_key") != nullptr) {
+        std::filesystem::remove_all(root, error);
+        return 24;
+    }
+    uint32_t parsed = 2;
+    if (!nfsu2::parseRegistryBool("on", parsed) || parsed != 1 ||
+        !nfsu2::parseRegistryBool(" 0 ", parsed) || parsed != 0 ||
+        !nfsu2::parseRegistryBool("false", parsed) || parsed != 0) {
+        std::filesystem::remove_all(root, error);
+        return 25;
+    }
+    if (nfsu2::parseRegistryBool("2", parsed) || nfsu2::parseRegistryBool("", parsed)) {
+        std::filesystem::remove_all(root, error);
+        return 26;
     }
 
     std::filesystem::remove_all(root, error);

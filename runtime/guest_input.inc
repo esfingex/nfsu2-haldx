@@ -197,7 +197,13 @@ inline int moveOverlayScreenToFront(uint32_t name) {
 // leaves the screen active in the FEng manager, so a pause submenu stays drawn
 // and stuck after Escape. Never call it on shared screens
 // such as UI_PC_Help_Bar.fng.
+inline bool fengTraceEnabled() {
+    const char* value = std::getenv("NFSU2_FENG_TRACE");
+    return value && *value && std::strcmp(value, "0") != 0;
+}
 inline void hideOverlayScreen(uint32_t name) {
+    if (fengTraceEnabled())
+        inputActionLog("feng hide %08x", name);
     for (int i = 0; i < 8 && overlayNodeExists(name); ++i)
         callGuest(0x5379A0, {name}, 4);
     if (overlayNodeExists(name))
@@ -355,6 +361,41 @@ inline void overlayCollectAllNodes(std::vector<uint32_t>& out) {
             break;
         node = next;
     }
+}
+inline void fengTraceScreens() {
+    if (!fengTraceEnabled() || !memory)
+        return;
+    std::vector<uint32_t> nodes;
+    overlayCollectAllNodes(nodes);
+    std::string signature;
+    for (uint32_t node : nodes) {
+        if (!memory->readable(node + 8u, 4))
+            continue;
+        const uint32_t name = read32(node + 8u);
+        char hex[24];
+        std::snprintf(hex, sizeof(hex), "%08x:", name);
+        signature += hex;
+        if (name && memory->readable(name, 1)) {
+            for (unsigned i = 0; i < 64 && memory->readable(name + i, 1); ++i) {
+                const char c = static_cast<char>(*static_cast<uint8_t*>(ptr(name + i, 1)));
+                if (!c)
+                    break;
+                signature += (c >= 32 && c < 127) ? c : '?';
+            }
+        }
+        signature += '|';
+    }
+    static std::string last;
+    static bool haveLast = false;
+    if (haveLast && signature == last)
+        return;
+    haveLast = true;
+    last = signature;
+    inputActionLog("feng trace flow=%u gm=%u rt=%u overlay=%d nodes=%s",
+                   memory->readable(0x8654A4u, 4) ? read32(0x8654A4u) : 0u,
+                   memory->readable(0x850078u, 4) ? read32(0x850078u) : 0u,
+                   memory->readable(0x89E7B0u, 4) ? read32(0x89E7B0u) : 0u,
+                   guestOverlayKind.load(std::memory_order_acquire), signature.c_str());
 }
 // Snapshot of the renderer list before the pause overlay adds its screens.
 // Screens added afterwards by the native pause script (submenus/options/
@@ -1327,6 +1368,10 @@ inline void processOverlayCommands() {
     }
     try {
         maintainEngageState();
+    } catch (...) {
+    }
+    try {
+        fengTraceScreens();
     } catch (...) {
     }
 }

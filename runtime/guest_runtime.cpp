@@ -17,6 +17,7 @@
 #include "thunk_code_guard.h"
 #include "performance_tuner.h"
 #include "guest_profile.h"
+#include "registry_override.h"
 #include "mods.h"
 #include "music_telemetry.h"
 #include "perf_window.h"
@@ -38,6 +39,7 @@
 #include <iomanip>
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
 #include <chrono>
 #include <ctime>
 #include <thread>

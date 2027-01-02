@@ -119,6 +119,29 @@ de mods (archivos faltantes y conflictos), mostrando sugerencias para cada
 ante avisos. Opciones: `--prefix`, `--haldx-prefix`, `--dxvk-root`,
 `--game-root`, `--mods-dir`, `--config` y `--help`.
 
+### Ajustes visuales sin tocar archivos del juego
+
+El registro HLE del juego persiste sus opciones en `nfsu2_registry.dat` (dentro
+de la carpeta del juego; migra automáticamente el viejo
+`android_registry.dat`). Para probar cambios sin editar ese archivo, usá estas
+variables de entorno o sus claves equivalentes en `nfsu2-player.conf`:
+
+```text
+NFSU2_LIGHT_STREAKS / light_streaks       (rayas de luces)
+NFSU2_LIGHT_GLOW / light_glow             (halo/bloom)
+NFSU2_OVERBRIGHT / overbright             (sobre-brillo)
+NFSU2_MOTION_BLUR / motion_blur           (motion blur)
+NFSU2_BLEACH_BYPASS / bleach_bypass       (bleach bypass)
+NFSU2_FOG / fog, NFSU2_HORIZON_FOG / horizon_fog
+NFSU2_DEPTH_OF_FIELD / depth_of_field
+NFSU2_CAR_HEADLIGHTS / car_headlights
+```
+
+Aceptan `0/1`, `off/on`, `false/true`; si no están definidas se usa el valor
+guardado del juego. Son overrides **en memoria** (no escriben el registro). Para
+diagnóstico de pantallas FEng: `NFSU2_FENG_TRACE=1` / `feng_trace = 1` registra
+en `work/action.log` las pantallas activas y los cierres `feng hide`.
+
 Los mods locales (por ejemplo texturas `.tpf`) se colocan en `mods/`; ver
 [docs/MODS.md](docs/MODS.md). Para el host headless de contrato:
 

@@ -13,8 +13,40 @@ bool registryPersisted(const std::string& name){
     const auto& profile=haldx::runtime::gameProfile();
     return profile.persist_registry?profile.persist_registry(profile.user,name):true;
 }
+bool registryEnvOverride(const std::string& name, RegistryValue& value){
+    const char* env = nfsu2::registryOverrideEnv(name);
+    if(!env) return false;
+    const char* text = std::getenv(env);
+    if(!text || !*text) return false;
+    uint32_t parsed = 0;
+    if(!nfsu2::parseRegistryBool(text, parsed)){
+        NFS_RUNTIME_LOG(ANDROID_LOG_WARN, "NFSU2", "Registry override %s='%s' ignored (use 0/1)", env, text);
+        return false;
+    }
+    value.type = 4;
+    value.bytes.assign(4, 0);
+    std::memcpy(value.bytes.data(), &parsed, 4);
+    return true;
+}
 void loadPersistedRegistry(){
-    std::ifstream file(registryFile(),std::ios::binary);if(!file)return;
+    const auto& profile = haldx::runtime::gameProfile();
+    const std::string target = registryFile();
+    const std::string legacy = profile.host_game_root + "/android_registry.dat";
+    std::ifstream file(target,std::ios::binary);
+    if(!file && legacy != target){
+        std::ifstream legacyFile(legacy,std::ios::binary);
+        if(legacyFile){
+            legacyFile.close();
+            if(std::rename(legacy.c_str(), target.c_str()) == 0){
+                NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "NFS", "Registry: migrated android_registry.dat -> nfsu2_registry.dat");
+            }else{
+                NFS_RUNTIME_LOG(ANDROID_LOG_WARN, "NFS", "Registry: could not rename legacy android_registry.dat");
+            }
+            file.open(target,std::ios::binary);
+            if(!file) file.open(legacy,std::ios::binary);
+        }
+    }
+    if(!file)return;
     auto read=[&](void* data,size_t bytes){return bool(file.read(static_cast<char*>(data),std::streamsize(bytes)));};
     uint32_t count=0,restored=0;if(!read(&count,4)||count>4096)return;
     for(uint32_t i=0;i<count;++i){
@@ -113,15 +145,20 @@ void regCloseKey(){ret(registryHandles.erase(arg(0))?0:6,1);}
 void regQueryValueExA(){
     auto name=lower(guestString(arg(1)));NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Registry query %08x value=%s",arg(0),name.c_str());
     if(!registryHandles.count(arg(0))){ret(6,6);return;}
-    auto value=gameRegistry.find(name);if(value==gameRegistry.end()){ret(2,6);return;}
-    if(name=="g_carheadlightenable"&&value->second.bytes.size()>=4){
-        uint32_t val=*reinterpret_cast<const uint32_t*>(value->second.bytes.data());
-        if(val>1){val=1;std::memcpy(const_cast<uint8_t*>(value->second.bytes.data()),&val,4);}
+    auto value=gameRegistry.find(name);
+    RegistryValue overrideValue;
+    RegistryValue* current=nullptr;
+    if(registryEnvOverride(name, overrideValue)) current=&overrideValue;
+    else if(value!=gameRegistry.end()) current=&value->second;
+    else {ret(2,6);return;}
+    if(name=="g_carheadlightenable"&&current->bytes.size()>=4){
+        uint32_t val=*reinterpret_cast<const uint32_t*>(current->bytes.data());
+        if(val>1){val=1;std::memcpy(current->bytes.data(),&val,4);}
     }
-    platformClampRegistryRead(name,value->second);
-    if(!arg(5)){ret(87,6);return;}uint32_t size=read32(arg(5));write32(arg(5),value->second.bytes.size());
-    if(arg(3))write32(arg(3),value->second.type);
-    if(arg(4)){if(size<value->second.bytes.size()){ret(234,6);return;}std::memcpy(ptr(arg(4),value->second.bytes.size()),value->second.bytes.data(),value->second.bytes.size());}
+    platformClampRegistryRead(name,*current);
+    if(!arg(5)){ret(87,6);return;}uint32_t size=read32(arg(5));write32(arg(5),current->bytes.size());
+    if(arg(3))write32(arg(3),current->type);
+    if(arg(4)){if(size<current->bytes.size()){ret(234,6);return;}std::memcpy(ptr(arg(4),current->bytes.size()),current->bytes.data(),current->bytes.size());}
     ret(0,6);
 }
 void regSetValueExA(){

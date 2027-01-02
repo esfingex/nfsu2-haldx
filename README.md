@@ -245,10 +245,8 @@ scripts/install.sh --with-uinput     # lo hace durante la instalación
 scripts/install.sh --with-antimicrox # instala AntiMicroX y configura uinput
 ```
 
-`setup_uinput.sh` es idempotente, carga el módulo `uinput`, instala
-`/etc/modules-load.d/uinput.conf` y
-`/etc/udev/rules.d/99-uinput-input.rules`, y agrega tu usuario al grupo
-`input`. Después cerrá sesión y volvé a entrar si se agregó el grupo.
+Ver [docs/INPUT.md](docs/INPUT.md) para permisos, `/dev/uinput`, detección de
+mandos, AntiMicroX y diagnóstico de errores.
 
 ### Harness funcional
 
@@ -314,6 +312,8 @@ tests/              tests CTest y escenarios funcionales
   respecto de `haldx`.
 - [docs/CARTRIDGE.md](docs/CARTRIDGE.md): contrato del cartucho, `game_root`,
   manifiesto y compilación/instalación.
+- [docs/INPUT.md](docs/INPUT.md): gamepads, `nfsu2-input`, AntiMicroX y
+  `/dev/uinput` (módulo, udev, permisos y errores comunes).
 - [docs/MODS.md](docs/MODS.md): mods de texturas, overlays, PostFX/LUT, música
   propia en FLAC, mods nativos, editor de guardado y `save_tool.py`.
 - [docs/SOUNDTRACK.md](docs/SOUNDTRACK.md): catálogo real de 27 pistas EA Trax

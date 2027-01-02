@@ -468,9 +468,18 @@ int nfsu2_linux_run(const char* executable) {
         if (fast_start) {
             const unsigned epoch = inputMapEpoch.load(std::memory_order_relaxed);
             if (epoch != fast_epoch_seen) {
-                const bool frontend = inputMapPhase.load(std::memory_order_relaxed) == 2;
+                const unsigned phase = inputMapPhase.load(std::memory_order_relaxed);
+                const bool frontend = phase == 2;
                 fast_epoch_seen = epoch;
-                if (frontend && fast_step < fast_keys.size()) {
+                if (phase == 3 && fast_step < fast_keys.size()) {
+                    // Reaching the driving map means the boot menu sequence is
+                    // over. Drop any unused recipe steps so opening pause (which
+                    // installs a frontend action map again) cannot inject stale
+                    // Enter/arrow keys into the pause/garage menu.
+                    fast_step = fast_keys.size();
+                    std::fprintf(stderr,
+                                 "nfsu2-player: fast-start recipe stopped at driving map\n");
+                } else if (frontend && fast_step < fast_keys.size()) {
                     const FastKey& key = fast_keys[fast_step];
                     host.scheduleKey(elapsed_ms + 1500, key.scan, key.hold_ms);
                     std::fprintf(stderr,

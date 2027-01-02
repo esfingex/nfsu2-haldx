@@ -50,6 +50,10 @@ else()
 endif()
 add_test(NAME nfsu2.decompress_override COMMAND test_decompress_override)
 
+add_test(NAME nfsu2.doctor
+    COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/doctor_selftest.sh"
+)
+
 if(NOT TARGET nfsu2-player)
     return()
 endif()

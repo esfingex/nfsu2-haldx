@@ -86,6 +86,21 @@ completá `game_root` y `language` si hace falta:
 cp nfsu2-player.conf.example nfsu2-player.conf
 ```
 
+Para revisar la instalación antes de jugar sin modificar nada:
+
+```bash
+./scripts/doctor.sh
+# o desde la instalación de escritorio:
+~/.local/share/nfsu2-haldx/bin/nfsu2-doctor
+```
+
+El diagnóstico comprueba configuración, `SPEED2.EXE`, haldx/DXVK, build local
+o instalado, bibliotecas de runtime, herramientas de desarrollo y manifiestos
+de mods (archivos faltantes y conflictos), mostrando sugerencias para cada
+`[FAIL]`/`[WARN]`. Sale con código 1 si hay errores y `--strict` también falla
+ante avisos. Opciones: `--prefix`, `--haldx-prefix`, `--dxvk-root`,
+`--game-root`, `--mods-dir`, `--config` y `--help`.
+
 Los mods locales (por ejemplo texturas `.tpf`) se colocan en `mods/`; ver
 [docs/MODS.md](docs/MODS.md). Para el host headless de contrato:
 
@@ -174,10 +189,10 @@ scripts/install.sh --prefix ~/.local/share/nfsu2-haldx \
   --game-root "/ruta/Need for Speed Underground 2"
 ```
 
-Instala `haldx`, el cartucho, el manifiesto, el player de compatibilidad y el
-lanzador `bin/nfsu2-player`. El editor gráfico de remapeo es
-`./build/bin/nfsu2-input`. El editor gráfico de guardado es
-`./scripts/save-editor.sh` (ver [docs/MODS.md](docs/MODS.md)).
+Instala `haldx`, el cartucho, el manifiesto, el player de compatibilidad, el
+lanzador `bin/nfsu2-player` y el diagnóstico `bin/nfsu2-doctor`. El editor
+gráfico de remapeo es `./build/bin/nfsu2-input`. El editor gráfico de guardado
+es `./scripts/save-editor.sh` (ver [docs/MODS.md](docs/MODS.md)).
 
 ### Harness funcional
 
@@ -226,7 +241,7 @@ android/            fuentes Android aisladas (no se compilan en Linux)
 config/             configuración y parámetros locales
 work/               artefactos locales regenerables (DXVK, pcrecomp, logs; gitignored)
 docs/               arquitectura, contrato, roadmap y publicación
-scripts/            play.sh, check.sh, qa_static.sh, install.sh…
+scripts/            play.sh, doctor.sh, check.sh, qa_static.sh, install.sh…
 tests/              tests CTest y escenarios funcionales
 ```
 

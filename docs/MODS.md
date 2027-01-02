@@ -66,6 +66,19 @@ Claves comunes:
 Un mod sin archivos activos (ni texturas, ni overlay, ni postfx, ni música, ni
 feature nativo, ni texturas ocultas) se descarta con un aviso en el log.
 
+Para revisar los manifiestos sin lanzar el juego:
+
+```bash
+./scripts/doctor.sh
+# o tras instalar:
+~/.local/share/nfsu2-haldx/bin/nfsu2-doctor --strict
+```
+
+`doctor` valida `mod.ini`/`mod.conf`, avisa de TPFs, LUT o carpetas de música
+faltantes, líneas inválidas, ids duplicados y conflictos (varios PostFX o mods
+de música activos, o dos mods nativos con el mismo `feature`). Es de solo
+lectura y no modifica manifiestos ni assets.
+
 ## Texturas (TexMod `.tpf`)
 
 `type = texture-tpf` con `file = ruta.tpf` (relativa a la carpeta del mod).

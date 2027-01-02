@@ -37,9 +37,10 @@ genéricas de plataforma viven en `haldx`.
 - `scripts/prepare.sh`, `scripts/prepare_dxvk.sh` y
   `scripts/lift_game.sh`: preparación de dependencias, DXVK Native, lift local,
   build e instalación del juego.
-- `scripts/play.sh`, `scripts/check.sh`, `scripts/qa_static.sh`,
-  `scripts/install.sh` y `scripts/save-editor.sh`: lanzamiento, gates,
-  instalación de escritorio y editor de guardado.
+- `scripts/play.sh`, `scripts/doctor.sh`, `scripts/check.sh`,
+  `scripts/qa_static.sh`, `scripts/install.sh` y `scripts/save-editor.sh`:
+  lanzamiento, diagnóstico de instalación, gates, instalación de escritorio y
+  editor de guardado.
 - `runtime/flac_decoder.*`, `runtime/ea_music.*`, `runtime/music_player.*`,
   `runtime/ea_trax_music.*` y `runtime/ea_trax_hook.c` son código propio (MIT,
   con la atribución MIT de `th0mk/nfsu2-web` para las direcciones/enganche de

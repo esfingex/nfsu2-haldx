@@ -84,8 +84,10 @@ políticas del juego. Ver [`MODS.md`](MODS.md).
   juego.
 - `scripts/lift_game.sh` valida `SPEED2.EXE`, genera `gen/` (local), compila
   el cartucho/player y lo instala.
-- `scripts/install.sh` prepara la instalación de escritorio; `scripts/check.sh`
-  corre los gates de build, `ctest` y carga headless.
+- `scripts/install.sh` prepara la instalación de escritorio; `scripts/doctor.sh`
+  (instalado como `bin/nfsu2-doctor`) diagnostica configuración, runtime,
+  dependencias y mods sin modificar nada; `scripts/check.sh` corre los gates de
+  build, `ctest` y carga headless.
 
 ## Capas
 

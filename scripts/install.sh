@@ -145,6 +145,7 @@ mkdir -p "$prefix/bin" "$prefix/libexec" "$prefix/lib" "$prefix/share/nfsu2-hald
 install -m 755 "$player_bin" "$prefix/libexec/nfsu2-player"
 install -m 755 "$haldx_bin" "$prefix/libexec/haldx"
 install -m 755 "$cartridge_bin" "$prefix/share/nfsu2-haldx/libnfsu2_cartridge.so"
+install -m 755 scripts/doctor.sh "$prefix/bin/nfsu2-doctor"
 sed 's|^library[[:space:]]*=.*|library = libnfsu2_cartridge.so|' haldx.cartridge \
     > "$prefix/share/nfsu2-haldx/haldx.cartridge"
 [[ -f $input_bin ]] && install -m 755 "$input_bin" "$prefix/bin/nfsu2-input"

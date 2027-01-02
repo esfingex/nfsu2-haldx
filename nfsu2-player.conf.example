@@ -12,12 +12,12 @@
 # Defaults to ./mods if it exists, then <game_root>/mods.
 # mods_dir = mods
 
-# TPF texture cache / async prefetch. Unset = auto (quarter of available RAM,
-# 256 MiB..8 GiB); texture_cache_mb = 2048 caps it explicitly. Prefetch runs
-# in background workers at boot; disable with tpf_prefetch = 0.
-# texture_cache_mb = auto
-# tpf_prefetch = 1
-# tpf_prefetch_threads = auto
+# TPF texture cache / async prefetch. "auto" = quarter of available RAM
+# (256 MiB..8 GiB) and workers from CPU count; set a numeric MiB value to cap
+# the cache, or tpf_prefetch = 0 to disable background workers.
+texture_cache_mb = auto
+tpf_prefetch = 1
+tpf_prefetch_threads = auto
 
 # Required unless SPEED2.EXE is passed on the command line.
 # game_root = /path/to/Need for Speed Underground 2
